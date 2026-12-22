@@ -172,6 +172,9 @@
     .btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #ffffff; }
     .btn-danger-solid:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
 
+    .btn-warning { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
+    .btn-warning:hover { background: #fef3c7; border-color: #d97706; }
+
     .btn-ghost { border-color: transparent; background: transparent; color: var(--text-secondary); padding: 0 10px; }
     .btn-ghost:hover { background: var(--bg); border-color: transparent; }
 
@@ -1061,13 +1064,15 @@
     .budget-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
     }
+    /* Bolder teal-accented card outline makes each parent Category container visually distinct */
     .budget-group {
       background: var(--surface);
-      border: 1px solid var(--border);
+      border: 1.5px solid #99f6e4;
+      border-left: 4px solid var(--primary);
       border-radius: var(--radius-md);
-      box-shadow: var(--shadow-sm);
+      box-shadow: 0 2px 6px rgba(15, 118, 110, 0.07);
       overflow: hidden;
       contain: layout style;
     }
@@ -1077,8 +1082,8 @@
       justify-content: space-between;
       gap: 10px;
       padding: 10px 14px;
-      background: var(--surface-subtle);
-      border-bottom: 1px solid var(--border);
+      background: var(--primary-soft);
+      border-bottom: 1.5px solid #99f6e4;
     }
     .budget-group-info {
       min-width: 0;
@@ -1095,13 +1100,14 @@
     }
     .budget-group-header h3 {
       margin: 0;
-      font-size: 0.92rem;
+      font-size: 0.96rem;
       font-weight: 700;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.015em;
+      color: var(--primary-hover);
     }
     .budget-group-desc {
       font-size: 0.78rem;
-      color: var(--text-muted);
+      color: var(--text-secondary);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -1112,7 +1118,7 @@
       flex-wrap: wrap;
       gap: 6px;
       font-size: 0.75rem;
-      color: var(--text-muted);
+      color: var(--text-secondary);
     }
 
     .budget-rows {
@@ -1120,6 +1126,7 @@
       flex-direction: column;
     }
     .budget-row {
+      position: relative;
       width: 100%;
       border: none;
       border-bottom: 1px solid var(--border);
@@ -1131,8 +1138,47 @@
       gap: 5px;
       transition: background 0.12s ease;
     }
+    /* Sub-category rows are slightly indented with a subtle left connector to show parent -> child hierarchy */
+    .budget-row.is-sub {
+      padding-left: 26px;
+    }
+    .budget-row.is-sub::before {
+      content: "";
+      position: absolute;
+      left: 13px;
+      top: 12px;
+      bottom: 12px;
+      width: 2px;
+      border-radius: 999px;
+      background: #ccfbf1;
+    }
     .budget-row:last-child { border-bottom: none; }
     .budget-row:hover { background: var(--surface-subtle); }
+
+    /* Danger Zone / Reset All Data in Settings */
+    .settings-danger-zone {
+      background: #fff5f5;
+      border-color: #fecdd3;
+    }
+    .settings-danger-zone h3 { color: var(--danger); }
+    .reset-confirm-box {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1.5px solid #fda4af;
+      font-size: 0.82rem;
+    }
+    .reset-warning-banner {
+      padding: 9px 10px;
+      border-radius: 6px;
+      background: var(--expense-bg);
+      color: #9f1239;
+      line-height: 1.45;
+    }
+    .reset-warning-banner strong { display: block; margin-bottom: 2px; }
     .budget-row-top {
       display: flex;
       align-items: center;
@@ -1888,12 +1934,38 @@
           </div>
         </div>
 
+        <div class="settings-section settings-danger-zone">
+          <h3>Reset All Data</h3>
+          <p>Permanently erase all transactions, custom accounts, categories, budgets, and settings on this device and return Ledger to a fresh state. You can always restore your data later by importing a JSON backup.</p>
+          <div class="backup-actions">
+            <button type="button" id="openResetBoxBtn" class="btn btn-danger">Reset All Data…</button>
+          </div>
+          <div id="resetConfirmBox" class="reset-confirm-box" hidden>
+            <div class="reset-warning-banner">
+              <strong>Warning: This cannot be undone!</strong>
+              <span id="resetWarningSummary">This will permanently delete all local data on this device.</span>
+              Export a JSON backup first if you may want to restore it later.
+            </div>
+            <div class="backup-actions">
+              <button type="button" id="resetBackupFirstBtn" class="btn btn-sm">Download JSON Backup First</button>
+            </div>
+            <div class="field">
+              <label for="resetConfirmInput">Type <strong>RESET</strong> to confirm</label>
+              <input id="resetConfirmInput" type="text" class="input" placeholder="Type RESET" autocomplete="off" />
+            </div>
+            <div class="backup-actions">
+              <button type="button" id="confirmResetBtn" class="btn btn-danger-solid btn-sm" disabled>Yes, Reset Everything</button>
+              <button type="button" id="cancelResetBtn" class="btn btn-ghost btn-sm">Cancel</button>
+            </div>
+          </div>
+        </div>
+
         <div class="settings-section">
           <h3>About</h3>
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v1.6.1</span>
+              <span id="aboutVersion" class="tabular mono">v1.7.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -1930,7 +2002,7 @@
       // =====================================================================
       // 1. CONFIG, DEFAULTS & CACHED FORMATTERS
       // =====================================================================
-      const APP_VERSION = '1.6.1';
+      const APP_VERSION = '1.7.0';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -1994,6 +2066,7 @@
         budgetEdit: null,
         budgetEditSnapshot: null, // Cached snapshot while budget modal is open so typing stays instant
         confirmingBudgetDelete: false,
+        confirmingRollover: false,
         settings: { ...DEFAULT_SETTINGS },
         filters: {
           query: '',
@@ -2753,6 +2826,7 @@
 
       // Switches the visible top-level tab and renders only that newly active view
       function switchView(viewName) {
+        if (state.activeView !== viewName) resetRolloverConfirm();
         state.activeView = viewName;
         document.querySelectorAll('.nav-btn').forEach((btn) => {
           const active = btn.dataset.view === viewName;
@@ -3181,6 +3255,7 @@
         applyDisplaySettingsUI();
         renderAbout();
         $('importModeBox').hidden = true;
+        closeResetBox();
         state.pendingImport = null;
         $('manageDialog').showModal();
       }
@@ -3522,14 +3597,34 @@
         return `${state.settings.currency || '$'}${moneyFmt.format(allocValue)}`;
       }
 
+      let rolloverConfirmTimer = null;
+      function updateRolloverButtonUI() {
+        const ym = state.budgetMonth || currentMonthISO();
+        const prevLabel = formatMonthLabel(shiftMonth(ym, -1), true);
+        const btn = $('budgetRolloverBtn');
+        if (state.confirmingRollover) {
+          btn.textContent = `Are you sure? Roll over ${prevLabel}`;
+          btn.className = 'btn btn-warning btn-sm';
+        } else {
+          btn.textContent = `Roll over from ${prevLabel}`;
+          btn.className = 'btn btn-sm';
+        }
+      }
+
+      function resetRolloverConfirm() {
+        state.confirmingRollover = false;
+        clearTimeout(rolloverConfirmTimer);
+        rolloverConfirmTimer = null;
+        if ($('budgetRolloverBtn')) updateRolloverButtonUI();
+      }
+
       function renderBudgets() {
         const ym = state.budgetMonth || currentMonthISO();
         const snap = computeBudgetSnapshot(ym);
-        const prevYm = shiftMonth(ym, -1);
 
         $('budgetMonthLabel').textContent = formatMonthLabel(ym);
         $('budgetThisMonthBtn').hidden = ym === currentMonthISO();
-        $('budgetRolloverBtn').textContent = `Roll over from ${formatMonthLabel(prevYm, true)}`;
+        updateRolloverButtonUI();
         $('budgetIncomeCurrency').textContent = state.settings.currency || '$';
 
         const incInput = $('budgetMonthlyIncomeInput');
@@ -3641,7 +3736,7 @@
                 : formatMoney(b.activityCents / 100, { showSign: true });
 
               return `
-                <button type="button" class="budget-row" data-budget-action="edit-item" data-cat-idx="${b.catIdx}" data-sub-idx="${b.subIdx}">
+                <button type="button" class="budget-row${b.subIdx >= 0 ? ' is-sub' : ''}" data-budget-action="edit-item" data-cat-idx="${b.catIdx}" data-sub-idx="${b.subIdx}">
                   <div class="budget-row-top">
                     <div class="budget-row-title">
                       <span class="budget-row-name">${escapeHtml(b.label)}</span>
@@ -3694,9 +3789,20 @@
       }
 
       // Copies every bucket's ending live balance from the previous month into this month's starting balances
+      // Uses two-tap confirmation so an accidental tap won't overwrite custom starting balances
       async function rolloverFromPrevMonth() {
         const ym = state.budgetMonth || currentMonthISO();
         const prevYm = shiftMonth(ym, -1);
+        if (!state.confirmingRollover) {
+          state.confirmingRollover = true;
+          updateRolloverButtonUI();
+          clearTimeout(rolloverConfirmTimer);
+          rolloverConfirmTimer = setTimeout(resetRolloverConfirm, 6000);
+          showToast(`Tap again to overwrite ${formatMonthLabel(ym, true)} starting balances`);
+          return;
+        }
+
+        resetRolloverConfirm();
         const prevSnap = computeBudgetSnapshot(prevYm);
         const entry = getBudgetMonthEntry(ym, true);
         if (!entry.prevBalances) entry.prevBalances = {};
@@ -4187,6 +4293,52 @@
         showToast(mode === 'replace' ? 'Backup restored' : `Merged ${importedTxs.length} transactions`);
       }
 
+      // Multi-step destructive reset: requires opening the warning panel and typing "RESET"
+      function openResetBox() {
+        const txCount = state.transactions.length;
+        const accCount = state.accounts.length;
+        const catCount = state.categories.length;
+        const monthCount = Object.keys(state.budgets.months || {}).length;
+        $('resetWarningSummary').textContent =
+          `This will permanently delete ${txCount} transaction${txCount === 1 ? '' : 's'}, ${accCount} account${accCount === 1 ? '' : 's'}, ${catCount} categor${catCount === 1 ? 'y' : 'ies'}, and ${monthCount} month${monthCount === 1 ? '' : 's'} of budget history on this device.`;
+        $('resetConfirmInput').value = '';
+        $('confirmResetBtn').disabled = true;
+        $('resetConfirmBox').hidden = false;
+        $('resetConfirmInput').focus();
+      }
+
+      function closeResetBox() {
+        $('resetConfirmBox').hidden = true;
+        $('resetConfirmInput').value = '';
+        $('confirmResetBtn').disabled = true;
+      }
+
+      async function handleResetAllData() {
+        if ($('resetConfirmInput').value.trim().toUpperCase() !== 'RESET') return;
+        state.transactions = [];
+        state.accounts = [...DEFAULT_ACCOUNTS];
+        state.categories = cloneDefaultCategories();
+        state.budgets = { defaultIncome: 0, months: {} };
+        state.budgetMonth = currentMonthISO();
+        state.budgetHideZero = false;
+        state.settings = { ...DEFAULT_SETTINGS };
+        state.pendingImport = null;
+        $('importModeBox').hidden = true;
+        closeResetBox();
+        resetRolloverConfirm();
+        enterSelectionMode(false, { render: false });
+
+        await Storage.replaceAll();
+        clearFilters();
+        renderManageAccounts();
+        renderCurrencyUI();
+        renderFilterDropdowns();
+        renderAbout();
+        $('manageDialog').close();
+        switchView('welcome');
+        showToast('All data reset to defaults');
+      }
+
       function clearFilters() {
         state.filters = { query: '', account: '', category: '', subcategory: '', type: '', dateFrom: '', dateTo: '' };
         $('searchInput').value = '';
@@ -4220,7 +4372,7 @@
 
         bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], resetDeleteConfirm);
         bindDialog($('bulkDialog'), ['closeBulkModalBtn', 'cancelBulkBtn']);
-        bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn']);
+        bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn'], closeResetBox);
         bindDialog($('budgetDialog'), ['closeBudgetModalBtn', 'cancelBudgetBtn'], () => {
           resetBudgetDeleteConfirm();
           state.budgetEditSnapshot = null;
@@ -4326,14 +4478,17 @@
         // Budgets Tab Events
         $('budgetPrevMonthBtn').addEventListener('click', () => {
           state.budgetMonth = shiftMonth(state.budgetMonth, -1);
+          resetRolloverConfirm();
           renderBudgets();
         });
         $('budgetNextMonthBtn').addEventListener('click', () => {
           state.budgetMonth = shiftMonth(state.budgetMonth, 1);
+          resetRolloverConfirm();
           renderBudgets();
         });
         $('budgetThisMonthBtn').addEventListener('click', () => {
           state.budgetMonth = currentMonthISO();
+          resetRolloverConfirm();
           renderBudgets();
         });
         $('budgetRolloverBtn').addEventListener('click', rolloverFromPrevMonth);
@@ -4422,6 +4577,15 @@
           state.pendingImport = null;
           $('importModeBox').hidden = true;
         });
+
+        // Reset All Data controls
+        $('openResetBoxBtn').addEventListener('click', openResetBox);
+        $('resetBackupFirstBtn').addEventListener('click', exportJSON);
+        $('resetConfirmInput').addEventListener('input', (e) => {
+          $('confirmResetBtn').disabled = e.target.value.trim().toUpperCase() !== 'RESET';
+        });
+        $('confirmResetBtn').addEventListener('click', handleResetAllData);
+        $('cancelResetBtn').addEventListener('click', closeResetBox);
       }
 
       /*
