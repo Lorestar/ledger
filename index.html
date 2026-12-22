@@ -626,57 +626,6 @@
 
     .inline-rename-input { min-height: 30px; padding: 4px 8px; font-size: 0.86rem; }
 
-    /* Category Tree */
-    .cat-list { display: flex; flex-direction: column; gap: 10px; }
-    .cat-card {
-      border: 1px solid var(--border);
-      border-radius: var(--radius-sm);
-      background: var(--surface);
-      overflow: hidden;
-    }
-    .cat-card-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 9px 12px;
-      background: var(--surface-subtle);
-      border-bottom: 1px solid var(--border);
-    }
-    .cat-card-title {
-      font-size: 0.9rem;
-      font-weight: 700;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .subcat-list { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
-    .subcat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .subcat-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 6px 3px 9px;
-      border-radius: 999px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      font-size: 0.78rem;
-      color: var(--text-secondary);
-    }
-    .subcat-chip button {
-      border: none;
-      background: transparent;
-      padding: 0 3px;
-      color: var(--text-muted);
-      font-size: 0.78rem;
-      line-height: 1;
-      border-radius: 999px;
-    }
-    .subcat-chip button:hover { color: var(--danger); background: var(--expense-bg); }
-    .subcat-add-row { display: flex; gap: 6px; margin-top: 2px; }
-    .subcat-add-row .input { min-height: 30px; padding: 4px 9px; font-size: 0.8125rem; }
-
     /* Settings */
     .settings-section {
       display: flex;
@@ -912,6 +861,347 @@
     .about-rows { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; }
     .about-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
+    /* Budgets View */
+    .budget-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .budget-month-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .budget-month-label {
+      margin: 0;
+      font-size: 1.02rem;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      min-width: 132px;
+      text-align: center;
+    }
+    .budget-toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .budget-summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .budget-income-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .budget-income-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1 1 210px;
+    }
+    .budget-income-field label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+    .budget-income-input-wrap {
+      display: flex;
+      align-items: center;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      padding: 0 10px;
+      max-width: 240px;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .budget-income-input-wrap:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+    }
+    .budget-income-input-wrap .budget-unit {
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-right: 6px;
+      flex-shrink: 0;
+    }
+    .budget-income-input-wrap input {
+      width: 100%;
+      min-height: 36px;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .budget-income-actual {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .budget-kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .budget-kpi {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 11px;
+      min-width: 0;
+    }
+    .budget-kpi-label {
+      font-size: 0.71rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .budget-kpi-value {
+      font-size: 1.02rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .budget-kpi-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .budget-warnings {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      color: #92400e;
+      font-size: 0.81rem;
+      line-height: 1.4;
+    }
+
+    .budget-controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 2px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .budget-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .budget-group {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+    .budget-group-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+    .budget-group-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .budget-group-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+    }
+    .budget-group-header h3 {
+      margin: 0;
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .budget-group-desc {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .budget-group-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .budget-rows {
+      display: flex;
+      flex-direction: column;
+    }
+    .budget-row {
+      width: 100%;
+      border: none;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      padding: 11px 14px;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: background 0.12s ease;
+    }
+    .budget-row:last-child { border-bottom: none; }
+    .budget-row:hover { background: var(--surface-subtle); }
+    .budget-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .budget-row-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .budget-row-name {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .budget-alloc-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      border: 1px solid #ccfbf1;
+      color: var(--primary);
+      font-size: 0.72rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .budget-live {
+      font-size: 0.96rem;
+      font-weight: 700;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .budget-row-desc {
+      font-size: 0.79rem;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+    .budget-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 14px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+    .budget-metrics strong { font-weight: 600; color: var(--text); }
+    .budget-metrics strong.expense-txt { color: var(--expense); }
+    .budget-metrics strong.income-txt { color: var(--income); }
+
+    .budget-progress {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin-top: 2px;
+    }
+    .budget-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.2s ease;
+    }
+    .budget-progress-fill.ok { background: var(--primary); }
+    .budget-progress-fill.warn { background: #d97706; }
+    .budget-progress-fill.over { background: var(--expense); }
+
+    .budget-input-group {
+      display: flex;
+      align-items: center;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      padding: 0 10px;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .budget-input-group:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+    }
+    .budget-input-group .budget-unit {
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-right: 6px;
+      flex-shrink: 0;
+      font-size: 0.9rem;
+    }
+    .budget-input-group input {
+      width: 100%;
+      min-height: 38px;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 0.94rem;
+    }
+    .budget-alloc-preview {
+      padding: 9px 11px;
+      border-radius: var(--radius-sm);
+      background: var(--primary-soft);
+      border: 1px solid #ccfbf1;
+      color: var(--primary-hover);
+      font-size: 0.81rem;
+      font-weight: 500;
+      line-height: 1.4;
+    }
+
     /* Mobile Adjustments */
     @media (max-width: 600px) {
       .header-add-btn { display: none; }
@@ -921,6 +1211,10 @@
       .summary-card { padding: 10px; }
       .summary-value { font-size: 0.95rem; }
       .form-grid, .welcome-grid, .data-grid-2 { grid-template-columns: 1fr; }
+      .budget-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .budget-income-input-wrap { max-width: none; }
+      .budget-month-nav { width: 100%; justify-content: space-between; }
+      .budget-toolbar-actions { width: 100%; justify-content: flex-end; }
 
       dialog.modal {
         width: 100vw;
@@ -951,7 +1245,7 @@
         <h1>Ledger</h1>
       </div>
       <div class="header-actions">
-        <button type="button" id="openManageBtn" class="btn" aria-label="Manage accounts, categories, and settings">
+        <button type="button" id="openManageBtn" class="btn" aria-label="Manage accounts and settings">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -971,6 +1265,7 @@
       <div class="nav-inner">
         <button type="button" class="nav-btn" data-view="welcome">Welcome</button>
         <button type="button" class="nav-btn active" data-view="transactions" aria-current="page">Transactions</button>
+        <button type="button" class="nav-btn" data-view="budgets">Budgets</button>
         <button type="button" class="nav-btn" data-view="data">Raw Data</button>
       </div>
     </nav>
@@ -982,11 +1277,11 @@
       <section class="welcome-card">
         <div class="welcome-hero">
           <h2>Welcome to Ledger</h2>
-          <p>A lightweight, offline-first personal transactions tracker built for Android and desktop browsers. No accounts, no servers, no clutter.</p>
+          <p>A lightweight, offline-first personal transactions and budget tracker built for Android and desktop browsers. No accounts, no servers, no clutter.</p>
           <div class="welcome-actions">
             <button type="button" id="welcomeAddBtn" class="btn btn-primary">+ Add Transaction</button>
             <button type="button" id="welcomeGoTxBtn" class="btn">View Transactions</button>
-            <button type="button" id="welcomeManageBtn" class="btn">Manage Accounts &amp; Categories</button>
+            <button type="button" id="welcomeGoBudgetsBtn" class="btn">Open Budgets</button>
           </div>
         </div>
       </section>
@@ -1112,6 +1407,73 @@
       <section id="txListContainer" class="tx-list density-compact" aria-label="Transactions list"></section>
     </div>
 
+    <!-- Budgets View -->
+    <div id="viewBudgets" class="view-panel" hidden>
+      <section class="budget-toolbar" aria-label="Budget month navigation">
+        <div class="budget-month-nav">
+          <button type="button" id="budgetPrevMonthBtn" class="btn btn-sm" aria-label="Previous month">‹</button>
+          <h2 id="budgetMonthLabel" class="budget-month-label">Month</h2>
+          <button type="button" id="budgetNextMonthBtn" class="btn btn-sm" aria-label="Next month">›</button>
+          <button type="button" id="budgetThisMonthBtn" class="btn btn-ghost btn-sm" hidden>Today</button>
+        </div>
+        <div class="budget-toolbar-actions">
+          <button type="button" id="budgetRolloverBtn" class="btn btn-sm" title="Copy previous month's ending live balances into this month's starting balances">Roll over</button>
+          <button type="button" id="budgetAddCatBtn" class="btn btn-primary btn-sm">+ Category</button>
+        </div>
+      </section>
+
+      <section class="budget-summary-card" aria-label="Monthly budget overview">
+        <div class="budget-income-row">
+          <div class="budget-income-field">
+            <label for="budgetMonthlyIncomeInput">Monthly Income (manual for this month)</label>
+            <div class="budget-income-input-wrap">
+              <span id="budgetIncomeCurrency" class="budget-unit">$</span>
+              <input id="budgetMonthlyIncomeInput" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
+            </div>
+          </div>
+          <div class="budget-income-actual">
+            <span id="budgetActualIncomeText" class="tabular">Actual income: $0.00</span>
+            <button type="button" id="budgetUseActualBtn" class="btn btn-xs" hidden>Use actual</button>
+          </div>
+        </div>
+
+        <div class="budget-kpis">
+          <div class="budget-kpi">
+            <div class="budget-kpi-label">Allocated</div>
+            <div id="budgetSumAllocated" class="budget-kpi-value tabular">$0.00</div>
+            <div id="budgetSumAllocatedSub" class="budget-kpi-sub">Set monthly income</div>
+          </div>
+          <div class="budget-kpi">
+            <div class="budget-kpi-label">Unallocated</div>
+            <div id="budgetSumUnallocated" class="budget-kpi-value tabular">$0.00</div>
+            <div id="budgetSumRemainderSub" class="budget-kpi-sub">Left to allocate</div>
+          </div>
+          <div class="budget-kpi">
+            <div class="budget-kpi-label">Month Txns</div>
+            <div id="budgetSumActivity" class="budget-kpi-value tabular">$0.00</div>
+            <div id="budgetSumPrevSub" class="budget-kpi-sub">Last mo end: $0.00</div>
+          </div>
+          <div class="budget-kpi">
+            <div class="budget-kpi-label">Live Balance</div>
+            <div id="budgetSumLive" class="budget-kpi-value tabular">$0.00</div>
+            <div id="budgetSumLiveSub" class="budget-kpi-sub">Last mo + budget + txns</div>
+          </div>
+        </div>
+
+        <div id="budgetWarnings" class="budget-warnings" hidden></div>
+      </section>
+
+      <div class="budget-controls-row">
+        <label class="inline-toggle" title="Only show categories and sub-categories with a budget, carryover, or activity">
+          <input id="budgetHideZeroToggle" type="checkbox" />
+          Hide unbudgeted ($0)
+        </label>
+        <button type="button" id="budgetExportCsvBtn" class="btn btn-xs">Export Budget CSV</button>
+      </div>
+
+      <section id="budgetListContainer" class="budget-list" aria-label="Category budgets"></section>
+    </div>
+
     <!-- Raw Data View -->
     <div id="viewData" class="view-panel" hidden>
       <section class="data-header-card">
@@ -1189,14 +1551,20 @@
 
       <section class="data-card">
         <div class="data-card-header">
-          <h3>Categories &amp; Sub-categories <span id="rawCatCount" class="count-pill tabular">0</span></h3>
+          <h3>Categories &amp; Budgets <span id="rawCatCount" class="count-pill tabular">0</span></h3>
         </div>
         <div class="data-table-wrap">
           <table class="data-table">
             <thead>
               <tr>
                 <th>Category</th>
-                <th>Sub-categories</th>
+                <th>Sub-category</th>
+                <th>Mode</th>
+                <th class="num">Value</th>
+                <th class="num">Monthly</th>
+                <th class="num">Last Mo End</th>
+                <th class="num">Live</th>
+                <th>Description</th>
               </tr>
             </thead>
             <tbody id="rawCategoriesTableBody"></tbody>
@@ -1321,6 +1689,62 @@
     </form>
   </dialog>
 
+  <!-- Add / Edit Budget & Category Dialog -->
+  <dialog id="budgetDialog" class="modal" aria-labelledby="budgetModalTitle">
+    <div class="modal-header">
+      <h2 id="budgetModalTitle">Edit Budget</h2>
+      <button type="button" id="closeBudgetModalBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+    </div>
+    <form id="budgetItemForm" class="modal-form">
+      <div class="modal-body">
+        <p id="budgetParentHint" class="hint-text" hidden></p>
+        <div class="form-grid">
+          <div class="field full">
+            <label id="budgetNameLabel" for="budgetItemName">Category Name</label>
+            <input id="budgetItemName" type="text" class="input" placeholder="e.g. Groceries" required autocomplete="off" />
+          </div>
+          <div class="field full">
+            <label for="budgetItemDesc">Description (optional)</label>
+            <input id="budgetItemDesc" type="text" class="input" placeholder="What this budget covers, notes, goals..." autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="budgetAllocType">Monthly Allocation Mode</label>
+            <select id="budgetAllocType" class="select">
+              <option value="fixed">Fixed amount ($)</option>
+              <option value="pct_income">% of monthly income</option>
+              <option value="pct_remainder">% of remainder</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="budgetAllocValue">Allocation Value</label>
+            <div class="budget-input-group">
+              <span id="budgetAllocUnit" class="budget-unit">$</span>
+              <input id="budgetAllocValue" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
+            </div>
+          </div>
+          <div class="field full">
+            <label id="budgetPrevLabel" for="budgetPrevBalance">End of last month</label>
+            <div class="budget-input-group">
+              <span id="budgetPrevCurrency" class="budget-unit">$</span>
+              <input id="budgetPrevBalance" type="number" inputmode="decimal" step="0.01" placeholder="0.00 (positive or negative carryover)" class="tabular" />
+            </div>
+          </div>
+          <div class="field full">
+            <div id="budgetAllocPreview" class="budget-alloc-preview tabular"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="deleteBudgetItemBtn" class="btn btn-danger" hidden>Delete</button>
+        <div class="footer-right">
+          <button type="button" id="budgetViewTxBtn" class="btn btn-ghost btn-sm" hidden>View txns</button>
+          <button type="button" id="cancelBudgetBtn" class="btn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Manage & Settings Dialog -->
   <dialog id="manageDialog" class="modal" aria-labelledby="manageModalTitle">
     <div class="modal-header">
@@ -1329,7 +1753,6 @@
     </div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="accounts" role="tab" aria-selected="true">Accounts</button>
-      <button type="button" class="tab-btn" data-tab="categories" role="tab" aria-selected="false">Categories</button>
       <button type="button" class="tab-btn" data-tab="data" role="tab" aria-selected="false">Settings & Backup</button>
     </div>
     <div class="modal-body">
@@ -1339,14 +1762,6 @@
           <button type="submit" class="btn btn-primary">Add</button>
         </form>
         <div id="accountsList" class="manage-list"></div>
-      </div>
-
-      <div id="tabCategories" class="tab-panel" hidden>
-        <form id="addCategoryForm" class="manage-add-row">
-          <input id="newCategoryInput" type="text" class="input" placeholder="New wider category (e.g. Health)" required autocomplete="off" />
-          <button type="submit" class="btn btn-primary">Add</button>
-        </form>
-        <div id="categoriesList" class="cat-list"></div>
       </div>
 
       <div id="tabData" class="tab-panel" hidden>
@@ -1399,7 +1814,7 @@
 
         <div class="settings-section">
           <h3>Export Data</h3>
-          <p>Download your transactions for spreadsheets (CSV) or a complete backup including accounts, categories, and settings (JSON).</p>
+          <p>Download your transactions for spreadsheets (CSV) or a complete backup including accounts, categories, budgets, and settings (JSON).</p>
           <div class="backup-actions">
             <button type="button" id="exportCsvBtn" class="btn">Export CSV</button>
             <button type="button" id="exportJsonBtn" class="btn btn-primary">Export JSON Backup</button>
@@ -1428,7 +1843,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v1.5.0</span>
+              <span id="aboutVersion" class="tabular mono">v1.6.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -1455,7 +1870,7 @@
     (() => {
       'use strict';
 
-      const APP_VERSION = '1.5.0';
+      const APP_VERSION = '1.6.0';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -1495,7 +1910,12 @@
         activeView: 'transactions',
         transactions: [],
         accounts: [],
-        categories: [], // Array of { name: string, subcategories: string[] }
+        categories: [], // Array of { name, description, allocType, allocValue, lastMonthBalance, subcategories: [...] }
+        budgets: { defaultIncome: 0, months: {} },
+        budgetMonth: '',
+        budgetHideZero: false,
+        budgetEdit: null,
+        confirmingBudgetDelete: false,
         settings: { ...DEFAULT_SETTINGS },
         filters: {
           query: '',
@@ -1569,6 +1989,7 @@
                   initialized: true,
                   accounts: state.accounts,
                   categories: state.categories,
+                  budgets: state.budgets,
                   settings: state.settings
                 }
               })
@@ -1632,6 +2053,7 @@
             metaStore.put({ key: 'initialized', value: true });
             metaStore.put({ key: 'accounts', value: state.accounts });
             metaStore.put({ key: 'categories', value: state.categories });
+            metaStore.put({ key: 'budgets', value: state.budgets });
             metaStore.put({ key: 'settings', value: state.settings });
           });
         }
@@ -1680,8 +2102,33 @@
         return el.value;
       }
 
+      function normalizeBudgetItem(raw) {
+        if (typeof raw === 'string') {
+          return {
+            name: raw.trim(),
+            description: '',
+            allocType: 'fixed',
+            allocValue: 0,
+            lastMonthBalance: 0
+          };
+        }
+        if (!raw || typeof raw !== 'object' || typeof raw.name !== 'string') return null;
+        const name = raw.name.trim();
+        if (!name) return null;
+        return {
+          name,
+          description: String(raw.description || '').trim(),
+          allocType: ['fixed', 'pct_income', 'pct_remainder'].includes(raw.allocType) ? raw.allocType : 'fixed',
+          allocValue: Math.max(0, Math.round((Number(raw.allocValue) || 0) * 100) / 100),
+          lastMonthBalance: Math.round((Number(raw.lastMonthBalance) || 0) * 100) / 100
+        };
+      }
+
       function cloneDefaultCategories() {
-        return DEFAULT_CATEGORIES.map((c) => ({ name: c.name, subcategories: [...c.subcategories] }));
+        return DEFAULT_CATEGORIES.map((c) => ({
+          ...normalizeBudgetItem(c.name),
+          subcategories: c.subcategories.map((s) => normalizeBudgetItem(s))
+        }));
       }
 
       function normalizeCategories(raw) {
@@ -1689,36 +2136,88 @@
         const result = [];
         const seen = new Set();
         for (const entry of raw) {
-          const name = typeof entry === 'string'
-            ? entry.trim()
-            : entry && typeof entry.name === 'string' ? entry.name.trim() : '';
-          if (!name || seen.has(name.toLowerCase())) continue;
-          seen.add(name.toLowerCase());
-          const subs = Array.isArray(entry?.subcategories)
-            ? Array.from(new Set(entry.subcategories.map((s) => String(s || '').trim()).filter(Boolean)))
-            : [];
-          result.push({ name, subcategories: subs });
+          const item = normalizeBudgetItem(entry);
+          if (!item || seen.has(item.name.toLowerCase())) continue;
+          seen.add(item.name.toLowerCase());
+          const subs = [];
+          const subSeen = new Set();
+          if (Array.isArray(entry?.subcategories)) {
+            for (const rawSub of entry.subcategories) {
+              const subItem = normalizeBudgetItem(rawSub);
+              if (subItem && !subSeen.has(subItem.name.toLowerCase())) {
+                subSeen.add(subItem.name.toLowerCase());
+                subs.push(subItem);
+              }
+            }
+          }
+          result.push({ ...item, subcategories: subs });
         }
         return result;
       }
 
+      function normalizeBudgets(raw) {
+        const out = { defaultIncome: 0, months: {} };
+        if (!raw || typeof raw !== 'object') return out;
+        out.defaultIncome = Math.max(0, Math.round((Number(raw.defaultIncome) || 0) * 100) / 100);
+        if (raw.months && typeof raw.months === 'object') {
+          for (const [ym, entry] of Object.entries(raw.months)) {
+            if (!/^\d{4}-\d{2}$/.test(ym) || !entry || typeof entry !== 'object') continue;
+            const clean = { prevBalances: {} };
+            if (Number.isFinite(Number(entry.income)) && entry.income !== null && entry.income !== '') {
+              clean.income = Math.max(0, Math.round(Number(entry.income) * 100) / 100);
+            }
+            if (entry.prevBalances && typeof entry.prevBalances === 'object') {
+              for (const [k, v] of Object.entries(entry.prevBalances)) {
+                if (Number.isFinite(Number(v))) clean.prevBalances[k] = Math.round(Number(v) * 100) / 100;
+              }
+            }
+            out.months[ym] = clean;
+          }
+        }
+        return out;
+      }
+
+      function renameBudgetKeys(oldCat, newCat, oldSub, newSub) {
+        for (const entry of Object.values(state.budgets.months)) {
+          if (!entry || !entry.prevBalances) continue;
+          const next = {};
+          for (const [k, v] of Object.entries(entry.prevBalances)) {
+            const sepIdx = k.indexOf('::');
+            const c = sepIdx >= 0 ? k.slice(0, sepIdx) : k;
+            const s = sepIdx >= 0 ? k.slice(sepIdx + 2) : '';
+            let nc = c;
+            let ns = s;
+            if (oldSub === null) {
+              if (c === oldCat) nc = newCat;
+            } else {
+              if (c === oldCat && s === oldSub) ns = newSub;
+            }
+            next[budgetKey(nc, ns)] = v;
+          }
+          entry.prevBalances = next;
+        }
+      }
+
       function mergeCategoryTrees(base, incoming) {
         const map = new Map(
-          base.map((c) => [c.name.toLowerCase(), { name: c.name, subcategories: [...c.subcategories] }])
+          base.map((c) => [
+            c.name.toLowerCase(),
+            { ...c, subcategories: c.subcategories.map((s) => ({ ...s })) }
+          ])
         );
         for (const c of incoming) {
           const key = c.name.toLowerCase();
           if (map.has(key)) {
             const existing = map.get(key);
-            const subSeen = new Set(existing.subcategories.map((s) => s.toLowerCase()));
+            const subSeen = new Set(existing.subcategories.map((s) => s.name.toLowerCase()));
             for (const s of c.subcategories) {
-              if (!subSeen.has(s.toLowerCase())) {
-                subSeen.add(s.toLowerCase());
-                existing.subcategories.push(s);
+              if (!subSeen.has(s.name.toLowerCase())) {
+                subSeen.add(s.name.toLowerCase());
+                existing.subcategories.push({ ...s });
               }
             }
           } else {
-            map.set(key, { name: c.name, subcategories: [...c.subcategories] });
+            map.set(key, { ...c, subcategories: c.subcategories.map((s) => ({ ...s })) });
           }
         }
         return Array.from(map.values());
@@ -1726,7 +2225,7 @@
 
       function getSubcategoriesFor(categoryName) {
         if (!categoryName) return [];
-        return state.categories.find((c) => c.name === categoryName)?.subcategories || [];
+        return (state.categories.find((c) => c.name === categoryName)?.subcategories || []).map((s) => s.name);
       }
 
       function todayISO() {
@@ -1882,7 +2381,7 @@
               ...state.transactions.filter((t) => t.category === selectedCat && t.subcategory).map((t) => t.subcategory)
             ]))
           : Array.from(new Set([
-              ...state.categories.flatMap((c) => c.subcategories),
+              ...state.categories.flatMap((c) => c.subcategories.map((s) => s.name)),
               ...state.transactions.map((t) => t.subcategory).filter(Boolean)
             ]));
 
@@ -2003,6 +2502,7 @@
         renderBulkBar(filtered);
         renderWelcome();
         renderAbout();
+        if (state.activeView === 'budgets') renderBudgets();
         if (state.activeView === 'data') renderRawData();
 
         const container = $('txListContainer');
@@ -2079,7 +2579,7 @@
           .join('');
       }
 
-      // --- Views (Welcome, Raw Data, About) ---
+      // --- Views (Welcome, Budgets, Raw Data, About) ---
       function switchView(viewName) {
         state.activeView = viewName;
         document.querySelectorAll('.nav-btn').forEach((btn) => {
@@ -2090,9 +2590,11 @@
         });
         $('viewWelcome').hidden = viewName !== 'welcome';
         $('viewTransactions').hidden = viewName !== 'transactions';
+        $('viewBudgets').hidden = viewName !== 'budgets';
         $('viewData').hidden = viewName !== 'data';
 
         if (viewName === 'welcome') renderWelcome();
+        else if (viewName === 'budgets') renderBudgets();
         else if (viewName === 'data') renderRawData();
       }
 
@@ -2152,19 +2654,27 @@
           ? state.accounts.map((a, i) => `<tr><td class="tabular text-muted">${i + 1}</td><td>${escapeHtml(a)}</td></tr>`).join('')
           : '<tr><td colspan="2" class="text-muted">No accounts</td></tr>';
 
-        $('rawCatCount').textContent = String(state.categories.length);
-        $('rawCategoriesTableBody').innerHTML = state.categories.length
-          ? state.categories
+        const ym = state.budgetMonth || currentMonthISO();
+        const snap = computeBudgetSnapshot(ym);
+        $('rawCatCount').textContent = String(snap.buckets.length);
+        $('rawCategoriesTableBody').innerHTML = snap.buckets.length
+          ? snap.buckets
               .map(
-                (c) => `
+                (b) => `
                   <tr>
-                    <td class="nowrap"><strong>${escapeHtml(c.name)}</strong></td>
-                    <td>${c.subcategories.length ? escapeHtml(c.subcategories.join(', ')) : '<span class="text-muted">—</span>'}</td>
+                    <td class="nowrap"><strong>${escapeHtml(b.catName)}</strong></td>
+                    <td class="nowrap">${escapeHtml(b.subName || '—')}</td>
+                    <td class="mono nowrap">${escapeHtml(b.allocType)}</td>
+                    <td class="tabular nowrap num">${escapeHtml(String(b.allocValue))}</td>
+                    <td class="tabular nowrap num">${escapeHtml((b.allocCents / 100).toFixed(2))}</td>
+                    <td class="tabular nowrap num">${escapeHtml((b.prevCents / 100).toFixed(2))}</td>
+                    <td class="tabular nowrap num ${b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : ''}">${escapeHtml((b.liveCents / 100).toFixed(2))}</td>
+                    <td>${escapeHtml(b.description || '—')}</td>
                   </tr>
                 `
               )
               .join('')
-          : '<tr><td colspan="2" class="text-muted">No categories</td></tr>';
+          : '<tr><td colspan="8" class="text-muted">No categories</td></tr>';
 
         const settingRows = [
           ['appVersion', APP_VERSION],
@@ -2172,7 +2682,8 @@
           ['currency', state.settings.currency],
           ['density', state.settings.density],
           ['showNotes', String(Boolean(state.settings.showNotes))],
-          ['searchAmounts', String(Boolean(state.settings.searchAmounts))]
+          ['searchAmounts', String(Boolean(state.settings.searchAmounts))],
+          [`budgetIncome (${ym})`, (snap.manualIncomeCents / 100).toFixed(2)]
         ];
         $('rawSettingsTableBody').innerHTML = settingRows
           .map(([k, v]) => `<tr><td class="mono nowrap">${escapeHtml(k)}</td><td class="mono">${escapeHtml(v)}</td></tr>`)
@@ -2229,7 +2740,7 @@
         }
         subSel.disabled = false;
         const subs = categoryVal === '__keep__'
-          ? Array.from(new Set(state.categories.flatMap((c) => c.subcategories)))
+          ? Array.from(new Set(state.categories.flatMap((c) => c.subcategories.map((s) => s.name))))
           : getSubcategoriesFor(categoryVal);
 
         setSelectOptions(subSel, subs, {
@@ -2481,9 +2992,8 @@
 
       // --- Manage & Settings Dialog ---
       function openManageModal(tab = 'accounts') {
-        switchManageTab(tab);
+        switchManageTab(tab === 'categories' ? 'accounts' : tab);
         renderManageAccounts();
-        renderManageCategories();
         renderCurrencyUI();
         applyDisplaySettingsUI();
         renderAbout();
@@ -2499,7 +3009,6 @@
           btn.setAttribute('aria-selected', String(active));
         });
         $('tabAccounts').hidden = tabName !== 'accounts';
-        $('tabCategories').hidden = tabName !== 'categories';
         $('tabData').hidden = tabName !== 'data';
       }
 
@@ -2541,6 +3050,7 @@
           await Storage.saveMeta('accounts', state.accounts);
           renderManageAccounts();
           renderFilterDropdowns();
+          renderAll();
           showToast(`Removed "${currentName}"`);
           return;
         }
@@ -2574,125 +3084,732 @@
         }
       }
 
-      function renderManageCategories() {
-        const el = $('categoriesList');
-        if (!state.categories.length) {
-          el.innerHTML = '<div class="manage-list"><div class="manage-item"><span class="manage-item-name text-muted">No categories yet</span></div></div>';
+      // --- Budgets Engine & UI ---
+      function currentMonthISO() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function shiftMonth(ym, delta) {
+        const [y, m] = ym.split('-').map(Number);
+        const d = new Date(y, (m - 1) + delta, 1);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      }
+
+      function formatMonthLabel(ym, short = false) {
+        const [y, m] = ym.split('-').map(Number);
+        if (!y || !m) return ym;
+        return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+          month: short ? 'short' : 'long',
+          year: 'numeric'
+        });
+      }
+
+      function monthDateBounds(ym) {
+        const [y, m] = ym.split('-').map(Number);
+        const lastDay = new Date(y, m, 0).getDate();
+        return {
+          from: `${ym}-01`,
+          to: `${ym}-${String(lastDay).padStart(2, '0')}`
+        };
+      }
+
+      function budgetKey(catName, subName = '') {
+        return `${catName}::${subName || ''}`;
+      }
+
+      function getBudgetMonthEntry(ym, create = false) {
+        if (!state.budgets.months[ym] && create) {
+          state.budgets.months[ym] = { prevBalances: {} };
+        }
+        return state.budgets.months[ym] || null;
+      }
+
+      function getBudgetMonthIncomeCents(ym) {
+        const entry = state.budgets.months[ym];
+        const raw = entry && Number.isFinite(entry.income) ? entry.income : state.budgets.defaultIncome;
+        return Math.round((Number(raw) || 0) * 100);
+      }
+
+      function getPrevBalanceCents(ym, catName, subName, fallbackVal) {
+        const key = budgetKey(catName, subName);
+        const entry = state.budgets.months[ym];
+        if (entry && entry.prevBalances && Number.isFinite(entry.prevBalances[key])) {
+          return Math.round(entry.prevBalances[key] * 100);
+        }
+        return Math.round((Number(fallbackVal) || 0) * 100);
+      }
+
+      function computeBudgetSnapshot(ym) {
+        const manualIncomeCents = getBudgetMonthIncomeCents(ym);
+        let actualIncomeCents = 0;
+
+        // Aggregate live transaction activity for selected month
+        const activityByKey = new Map();
+        const catSet = new Set(state.categories.map((c) => c.name));
+        const subMapByCat = new Map(
+          state.categories.map((c) => [c.name, new Set(c.subcategories.map((s) => s.name))])
+        );
+        let uncategorizedActivityCents = 0;
+        let uncategorizedTxCount = 0;
+
+        for (const t of state.transactions) {
+          if (!t.date || !t.date.startsWith(ym + '-')) continue;
+          const cents = Math.round((Number(t.amount) || 0) * 100);
+          if (t.type === 'income') actualIncomeCents += cents;
+          const delta = t.type === 'income' ? cents : -cents;
+
+          if (!t.category || !catSet.has(t.category)) {
+            if (t.type === 'expense') {
+              uncategorizedActivityCents += delta;
+              uncategorizedTxCount++;
+            }
+            continue;
+          }
+          const subName = t.subcategory && subMapByCat.get(t.category)?.has(t.subcategory) ? t.subcategory : '';
+          const key = budgetKey(t.category, subName);
+          activityByKey.set(key, (activityByKey.get(key) || 0) + delta);
+        }
+
+        // Collect all active line-item buckets
+        const buckets = [];
+        for (let catIdx = 0; catIdx < state.categories.length; catIdx++) {
+          const cat = state.categories[catIdx];
+          const hasSubs = cat.subcategories.length > 0;
+          const directKey = budgetKey(cat.name, '');
+          const directPrevCents = getPrevBalanceCents(ym, cat.name, '', cat.lastMonthBalance);
+          const directActivityCents = activityByKey.get(directKey) || 0;
+          const includeDirect =
+            !hasSubs ||
+            cat.allocValue > 0 ||
+            directPrevCents !== 0 ||
+            directActivityCents !== 0;
+
+          if (includeDirect) {
+            buckets.push({
+              key: directKey,
+              catIdx,
+              subIdx: -1,
+              catName: cat.name,
+              subName: '',
+              label: hasSubs ? 'General (no sub-category)' : cat.name,
+              description: cat.description || '',
+              allocType: cat.allocType || 'fixed',
+              allocValue: Number(cat.allocValue) || 0,
+              prevCents: directPrevCents,
+              activityCents: directActivityCents,
+              isStandaloneCat: !hasSubs
+            });
+          }
+
+          for (let subIdx = 0; subIdx < cat.subcategories.length; subIdx++) {
+            const sub = cat.subcategories[subIdx];
+            const key = budgetKey(cat.name, sub.name);
+            buckets.push({
+              key,
+              catIdx,
+              subIdx,
+              catName: cat.name,
+              subName: sub.name,
+              label: sub.name,
+              description: sub.description || '',
+              allocType: sub.allocType || 'fixed',
+              allocValue: Number(sub.allocValue) || 0,
+              prevCents: getPrevBalanceCents(ym, cat.name, sub.name, sub.lastMonthBalance),
+              activityCents: activityByKey.get(key) || 0,
+              isStandaloneCat: false
+            });
+          }
+        }
+
+        // Pass 1: Fixed ($) and % of Income
+        let fixedAndPctIncomeCents = 0;
+        let pctIncomeSum = 0;
+        let pctRemainderSum = 0;
+        for (const b of buckets) {
+          if (b.allocType === 'fixed') {
+            b.allocCents = Math.round(b.allocValue * 100);
+            fixedAndPctIncomeCents += b.allocCents;
+          } else if (b.allocType === 'pct_income') {
+            pctIncomeSum += b.allocValue;
+            b.allocCents = Math.round(manualIncomeCents * (b.allocValue / 100));
+            fixedAndPctIncomeCents += b.allocCents;
+          } else if (b.allocType === 'pct_remainder') {
+            pctRemainderSum += b.allocValue;
+            b.allocCents = 0;
+          }
+        }
+
+        // Pass 2: % of Remainder
+        const remainderPoolCents = Math.max(0, manualIncomeCents - fixedAndPctIncomeCents);
+        let pctRemainderCents = 0;
+        for (const b of buckets) {
+          if (b.allocType === 'pct_remainder') {
+            b.allocCents = Math.round(remainderPoolCents * (b.allocValue / 100));
+            pctRemainderCents += b.allocCents;
+          }
+          b.availableCents = b.prevCents + b.allocCents;
+          b.liveCents = b.availableCents + b.activityCents;
+        }
+
+        const totalAllocatedCents = fixedAndPctIncomeCents + pctRemainderCents;
+        const unallocatedCents = manualIncomeCents - totalAllocatedCents;
+
+        let totalPrevCents = 0;
+        let totalActivityCents = 0;
+        let totalLiveCents = 0;
+        for (const b of buckets) {
+          const isTracked = b.allocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0;
+          if (!isTracked) continue;
+          totalPrevCents += b.prevCents;
+          totalActivityCents += b.activityCents;
+          totalLiveCents += b.liveCents;
+        }
+
+        // Group buckets by category index
+        const groups = state.categories.map((cat, catIdx) => {
+          const items = buckets.filter((b) => b.catIdx === catIdx);
+          const groupAllocCents = items.reduce((s, b) => s + b.allocCents, 0);
+          const groupPrevCents = items.reduce((s, b) => s + b.prevCents, 0);
+          const groupActivityCents = items.reduce((s, b) => s + b.activityCents, 0);
+          const groupLiveCents = items.reduce((s, b) => s + b.liveCents, 0);
+          return {
+            cat,
+            catIdx,
+            items,
+            hasSubs: cat.subcategories.length > 0,
+            allocCents: groupAllocCents,
+            prevCents: groupPrevCents,
+            activityCents: groupActivityCents,
+            liveCents: groupLiveCents
+          };
+        });
+
+        return {
+          ym,
+          manualIncomeCents,
+          actualIncomeCents,
+          fixedAndPctIncomeCents,
+          remainderPoolCents,
+          totalAllocatedCents,
+          unallocatedCents,
+          pctIncomeSum,
+          pctRemainderSum,
+          totalPrevCents,
+          totalActivityCents,
+          totalLiveCents,
+          uncategorizedActivityCents,
+          uncategorizedTxCount,
+          buckets,
+          groups
+        };
+      }
+
+      function formatAllocBadge(allocType, allocValue) {
+        if (!allocValue) return '';
+        const cleanVal = Number(allocValue.toFixed(2));
+        if (allocType === 'pct_income') return `${cleanVal}% income`;
+        if (allocType === 'pct_remainder') return `${cleanVal}% remainder`;
+        return `${state.settings.currency || '$'}${moneyFmt.format(allocValue)}`;
+      }
+
+      function renderBudgets() {
+        const ym = state.budgetMonth || currentMonthISO();
+        const snap = computeBudgetSnapshot(ym);
+        const prevYm = shiftMonth(ym, -1);
+
+        $('budgetMonthLabel').textContent = formatMonthLabel(ym);
+        $('budgetThisMonthBtn').hidden = ym === currentMonthISO();
+        $('budgetRolloverBtn').textContent = `Roll over from ${formatMonthLabel(prevYm, true)}`;
+        $('budgetIncomeCurrency').textContent = state.settings.currency || '$';
+
+        const incInput = $('budgetMonthlyIncomeInput');
+        if (document.activeElement !== incInput) {
+          incInput.value = snap.manualIncomeCents ? (snap.manualIncomeCents / 100).toFixed(2) : '';
+        }
+
+        $('budgetActualIncomeText').textContent = `Actual income in ${formatMonthLabel(ym, true)}: ${formatMoney(snap.actualIncomeCents / 100)}`;
+        $('budgetUseActualBtn').hidden =
+          snap.actualIncomeCents <= 0 || snap.actualIncomeCents === snap.manualIncomeCents;
+
+        // KPI Summary
+        const allocPct = snap.manualIncomeCents > 0
+          ? `${Math.round((snap.totalAllocatedCents / snap.manualIncomeCents) * 100)}% of income`
+          : 'Set monthly income';
+        $('budgetSumAllocated').textContent = formatMoney(snap.totalAllocatedCents / 100);
+        $('budgetSumAllocatedSub').textContent = allocPct;
+
+        const unallocEl = $('budgetSumUnallocated');
+        unallocEl.textContent = formatMoney(snap.unallocatedCents / 100, { showSign: snap.unallocatedCents !== 0 });
+        unallocEl.className = 'budget-kpi-value tabular ' + (snap.unallocatedCents < 0 ? 'expense-txt' : snap.unallocatedCents > 0 ? 'income-txt' : '');
+        $('budgetSumRemainderSub').textContent = snap.pctRemainderSum > 0
+          ? `Remainder pool: ${formatMoney(snap.remainderPoolCents / 100)}`
+          : (snap.unallocatedCents < 0 ? 'Over monthly income' : 'Left to allocate');
+
+        const actEl = $('budgetSumActivity');
+        actEl.textContent = formatMoney(snap.totalActivityCents / 100, { showSign: snap.totalActivityCents !== 0 });
+        actEl.className = 'budget-kpi-value tabular ' + (snap.totalActivityCents < 0 ? 'expense-txt' : snap.totalActivityCents > 0 ? 'income-txt' : '');
+        $('budgetSumPrevSub').textContent = `Last mo end: ${formatMoney(snap.totalPrevCents / 100)}`;
+
+        const liveEl = $('budgetSumLive');
+        liveEl.textContent = formatMoney(snap.totalLiveCents / 100);
+        liveEl.className = 'budget-kpi-value tabular ' + (snap.totalLiveCents < 0 ? 'expense-txt' : snap.totalLiveCents > 0 ? 'income-txt' : '');
+        $('budgetSumLiveSub').textContent = 'Last mo + budget + txns';
+
+        // Warnings (over-allocated, >100% remainder, or uncategorized expenses)
+        const warnings = [];
+        if (snap.pctRemainderSum > 100) {
+          warnings.push(`"% of remainder" budgets add up to ${Number(snap.pctRemainderSum.toFixed(1))}% (exceeds 100%).`);
+        }
+        if (snap.manualIncomeCents > 0 && snap.unallocatedCents < 0) {
+          warnings.push(`Allocated budgets exceed monthly income by ${formatMoney(Math.abs(snap.unallocatedCents) / 100)}.`);
+        }
+        if (snap.uncategorizedTxCount > 0) {
+          warnings.push(
+            `${snap.uncategorizedTxCount} uncategorized expense${snap.uncategorizedTxCount === 1 ? '' : 's'} in ${formatMonthLabel(ym, true)} (${formatMoney(snap.uncategorizedActivityCents / 100)}) not included in any category.`
+          );
+        }
+        const warnBox = $('budgetWarnings');
+        if (warnings.length) {
+          warnBox.hidden = false;
+          warnBox.innerHTML = warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join('');
+        } else {
+          warnBox.hidden = true;
+          warnBox.innerHTML = '';
+        }
+
+        $('budgetHideZeroToggle').checked = Boolean(state.budgetHideZero);
+
+        const container = $('budgetListContainer');
+        if (!snap.groups.length) {
+          container.innerHTML = `
+            <div class="data-card">
+              <div class="empty-state">
+                <h2>No categories yet</h2>
+                <p>Add a category to start allocating monthly budgets and organizing transactions.</p>
+                <button type="button" data-budget-action="add-cat" class="btn btn-primary">+ Add Category</button>
+              </div>
+            </div>
+          `;
           return;
         }
 
-        el.innerHTML = state.categories
-          .map((cat, idx) => {
-            const subChips = cat.subcategories.length
-              ? cat.subcategories
-                  .map(
-                    (sub, sIdx) => `
-                      <span class="subcat-chip">
-                        ${escapeHtml(sub)}
-                        <button type="button" data-action="remove-sub" data-cat-idx="${idx}" data-sub-idx="${sIdx}" aria-label="Remove ${escapeHtml(sub)}" title="Remove">×</button>
-                      </span>
-                    `
-                  )
-                  .join('')
-              : '<span class="hint-text">No sub-categories yet</span>';
+        const hideZero = Boolean(state.budgetHideZero);
+        const visibleGroups = snap.groups.filter((g) => {
+          if (!hideZero) return true;
+          return g.items.some((b) => b.allocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0);
+        });
+
+        if (!visibleGroups.length) {
+          container.innerHTML = `
+            <div class="data-card">
+              <div class="empty-state">
+                <h2>No active budgets for ${escapeHtml(formatMonthLabel(ym, true))}</h2>
+                <p>Uncheck "Hide unbudgeted" to view and allocate any of your ${snap.groups.length} categories.</p>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = visibleGroups
+          .map((g) => {
+            const visibleItems = hideZero
+              ? g.items.filter((b) => b.allocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0)
+              : g.items;
+
+            const renderLineItem = (b) => {
+              const badge = formatAllocBadge(b.allocType, b.allocValue);
+              const spentCents = b.activityCents < 0 ? -b.activityCents : 0;
+              const pct = b.availableCents > 0
+                ? Math.min(100, Math.round((spentCents / b.availableCents) * 100))
+                : (spentCents > 0 ? 100 : 0);
+              const barStatus = b.liveCents < 0 ? 'over' : pct >= 85 && spentCents > 0 ? 'warn' : 'ok';
+              const showBar = b.availableCents > 0 || spentCents > 0;
+              const liveCls = b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : 'text-muted';
+              const actLabel = b.activityCents === 0
+                ? formatMoney(0)
+                : formatMoney(b.activityCents / 100, { showSign: true });
+
+              return `
+                <button type="button" class="budget-row" data-budget-action="edit-item" data-cat-idx="${b.catIdx}" data-sub-idx="${b.subIdx}">
+                  <div class="budget-row-top">
+                    <div class="budget-row-title">
+                      <span class="budget-row-name">${escapeHtml(b.label)}</span>
+                      ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+                    </div>
+                    <div class="budget-live tabular ${liveCls}">${formatMoney(b.liveCents / 100)}</div>
+                  </div>
+                  ${b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+                  <div class="budget-metrics tabular">
+                    <span>Last mo: <strong>${formatMoney(b.prevCents / 100)}</strong></span>
+                    <span>Budget: <strong>${formatMoney(b.allocCents / 100)}</strong></span>
+                    <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
+                  </div>
+                  ${showBar ? `<div class="budget-progress"><div class="budget-progress-fill ${barStatus}" style="width:${pct}%"></div></div>` : ''}
+                </button>
+              `;
+            };
+
+            const groupLiveCls = g.liveCents < 0 ? 'expense-txt' : g.liveCents > 0 ? 'income-txt' : 'text-muted';
+            const groupHeaderStats = g.hasSubs
+              ? `<div class="budget-group-stats tabular">
+                   <span>Last mo ${formatMoney(g.prevCents / 100)}</span>
+                   <span>· Budget ${formatMoney(g.allocCents / 100)}</span>
+                   <span>· Live <strong class="${groupLiveCls}">${formatMoney(g.liveCents / 100)}</strong></span>
+                 </div>`
+              : '';
 
             return `
-              <div class="cat-card" data-cat-idx="${idx}">
-                <div class="cat-card-header">
-                  <span class="cat-card-title">${escapeHtml(cat.name)}</span>
+              <section class="budget-group">
+                <div class="budget-group-header">
+                  <div class="budget-group-info">
+                    <div class="budget-group-title-row">
+                      <h3>${escapeHtml(g.cat.name)}</h3>
+                      ${g.hasSubs && g.cat.description ? `<span class="budget-group-desc">${escapeHtml(g.cat.description)}</span>` : ''}
+                    </div>
+                    ${groupHeaderStats}
+                  </div>
                   <div class="manage-item-actions">
-                    <button type="button" class="btn btn-ghost btn-xs" data-action="rename-cat">Rename</button>
-                    <button type="button" class="btn btn-ghost btn-xs text-danger" data-action="remove-cat">Remove</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-sub" data-cat-idx="${g.catIdx}">+ Sub</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-budget-action="edit-cat" data-cat-idx="${g.catIdx}">Edit</button>
                   </div>
                 </div>
-                <div class="subcat-list">
-                  <div class="subcat-chips">${subChips}</div>
-                  <div class="subcat-add-row">
-                    <input type="text" class="input subcat-input" placeholder="Add sub-category to ${escapeHtml(cat.name)}..." autocomplete="off" />
-                    <button type="button" class="btn btn-sm" data-action="add-sub">Add</button>
-                  </div>
+                <div class="budget-rows">
+                  ${visibleItems.map(renderLineItem).join('')}
                 </div>
-              </div>
+              </section>
             `;
           })
           .join('');
       }
 
-      async function handleCategoriesListClick(e) {
-        const btn = e.target.closest('button[data-action]');
-        if (!btn) return;
-        const action = btn.dataset.action;
+      async function rolloverFromPrevMonth() {
+        const ym = state.budgetMonth || currentMonthISO();
+        const prevYm = shiftMonth(ym, -1);
+        const prevSnap = computeBudgetSnapshot(prevYm);
+        const entry = getBudgetMonthEntry(ym, true);
+        if (!entry.prevBalances) entry.prevBalances = {};
 
-        if (action === 'remove-sub') {
-          const cat = state.categories[Number(btn.dataset.catIdx)];
-          if (!cat) return;
-          const removed = cat.subcategories.splice(Number(btn.dataset.subIdx), 1)[0];
+        for (const b of prevSnap.buckets) {
+          entry.prevBalances[b.key] = Math.round(b.liveCents) / 100;
+        }
+        await Storage.saveMeta('budgets', state.budgets);
+        renderBudgets();
+        if (state.activeView === 'data') renderRawData();
+        showToast(`Rolled over balances from ${formatMonthLabel(prevYm, true)}`);
+      }
+
+      function resetBudgetDeleteConfirm() {
+        state.confirmingBudgetDelete = false;
+        const btn = $('deleteBudgetItemBtn');
+        btn.textContent = 'Delete';
+        btn.className = 'btn btn-danger';
+      }
+
+      function updateBudgetAllocPreview() {
+        const allocType = $('budgetAllocType').value;
+        const allocVal = Math.max(0, parseFloat($('budgetAllocValue').value) || 0);
+        const prevVal = parseFloat($('budgetPrevBalance').value) || 0;
+        const ym = state.budgetMonth || currentMonthISO();
+        const snap = computeBudgetSnapshot(ym);
+        const cur = state.settings.currency || '$';
+
+        $('budgetAllocUnit').textContent = allocType === 'fixed' ? cur : '%';
+        $('budgetPrevCurrency').textContent = cur;
+
+        let calcCents = 0;
+        let note = '';
+        if (allocType === 'fixed') {
+          calcCents = Math.round(allocVal * 100);
+          note = `Fixed monthly allocation: ${formatMoney(calcCents / 100)}`;
+        } else if (allocType === 'pct_income') {
+          calcCents = Math.round(snap.manualIncomeCents * (allocVal / 100));
+          note = `${allocVal}% of ${formatMoney(snap.manualIncomeCents / 100)} monthly income = ${formatMoney(calcCents / 100)}`;
+        } else {
+          // Estimate remainder pool excluding current item if it was fixed/pct_income
+          let baseFixedPct = snap.fixedAndPctIncomeCents;
+          const ctx = state.budgetEdit;
+          if (ctx && (ctx.mode === 'edit-cat' || ctx.mode === 'edit-sub')) {
+            const existingKey = budgetKey(
+              state.categories[ctx.catIdx]?.name || '',
+              ctx.mode === 'edit-sub' ? state.categories[ctx.catIdx]?.subcategories[ctx.subIdx]?.name || '' : ''
+            );
+            const curBucket = snap.buckets.find((b) => b.key === existingKey);
+            if (curBucket && (curBucket.allocType === 'fixed' || curBucket.allocType === 'pct_income')) {
+              baseFixedPct -= curBucket.allocCents;
+            }
+          }
+          const remPool = Math.max(0, snap.manualIncomeCents - baseFixedPct);
+          calcCents = Math.round(remPool * (allocVal / 100));
+          note = `${allocVal}% of ${formatMoney(remPool / 100)} remainder pool = ${formatMoney(calcCents / 100)}`;
+        }
+
+        const startTotal = Math.round(prevVal * 100) + calcCents;
+        $('budgetAllocPreview').textContent = `${note} · Starting total: ${formatMoney(startTotal / 100)}`;
+      }
+
+      function openBudgetItemModal({ mode, catIdx = -1, subIdx = -1 }) {
+        state.budgetEdit = { mode, catIdx, subIdx };
+        resetBudgetDeleteConfirm();
+        const ym = state.budgetMonth || currentMonthISO();
+        const cat = catIdx >= 0 ? state.categories[catIdx] : null;
+        const sub = cat && subIdx >= 0 ? cat.subcategories[subIdx] : null;
+
+        const isEdit = mode === 'edit-cat' || mode === 'edit-sub';
+        const isSub = mode === 'add-sub' || mode === 'edit-sub';
+
+        const titles = {
+          'add-cat': 'Add Category',
+          'edit-cat': 'Edit Category & Budget',
+          'add-sub': `Add Sub-category to ${cat?.name || ''}`,
+          'edit-sub': 'Edit Sub-category Budget'
+        };
+        $('budgetModalTitle').textContent = titles[mode] || 'Budget Item';
+        $('budgetNameLabel').textContent = isSub ? 'Sub-category Name' : 'Category Name';
+        $('budgetParentHint').hidden = !isSub;
+        $('budgetParentHint').textContent = isSub && cat ? `Under category: ${cat.name}` : '';
+        $('budgetPrevLabel').textContent = `End of last month (${formatMonthLabel(shiftMonth(ym, -1), true)})`;
+
+        const target = mode === 'edit-sub' ? sub : mode === 'edit-cat' ? cat : null;
+        $('budgetItemName').value = target ? target.name : '';
+        $('budgetItemDesc').value = target ? (target.description || '') : '';
+        $('budgetAllocType').value = target ? (target.allocType || 'fixed') : 'fixed';
+        $('budgetAllocValue').value = target && target.allocValue ? String(target.allocValue) : '';
+
+        if (target) {
+          const prevCents = getPrevBalanceCents(
+            ym,
+            cat.name,
+            mode === 'edit-sub' ? sub.name : '',
+            target.lastMonthBalance
+          );
+          $('budgetPrevBalance').value = prevCents ? (prevCents / 100).toFixed(2) : '';
+        } else {
+          $('budgetPrevBalance').value = '';
+        }
+
+        $('deleteBudgetItemBtn').hidden = !isEdit;
+        $('budgetViewTxBtn').hidden = !isEdit;
+        if (isEdit) {
+          $('budgetViewTxBtn').textContent = `View ${formatMonthLabel(ym, true)} txns`;
+        }
+
+        updateBudgetAllocPreview();
+        $('budgetDialog').showModal();
+        $('budgetItemName').focus();
+      }
+
+      async function handleBudgetItemSave(e) {
+        e.preventDefault();
+        const ctx = state.budgetEdit;
+        if (!ctx) return;
+
+        const name = $('budgetItemName').value.trim();
+        if (!name) {
+          $('budgetItemName').focus();
+          return;
+        }
+        const description = $('budgetItemDesc').value.trim();
+        const allocType = ['fixed', 'pct_income', 'pct_remainder'].includes($('budgetAllocType').value)
+          ? $('budgetAllocType').value
+          : 'fixed';
+        const allocValue = Math.max(0, Math.round((parseFloat($('budgetAllocValue').value) || 0) * 100) / 100);
+        const prevBalance = Math.round((parseFloat($('budgetPrevBalance').value) || 0) * 100) / 100;
+        const ym = state.budgetMonth || currentMonthISO();
+
+        if (ctx.mode === 'add-cat') {
+          if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+            showToast('Category already exists');
+            return;
+          }
+          state.categories.push({
+            name,
+            description,
+            allocType,
+            allocValue,
+            lastMonthBalance: prevBalance,
+            subcategories: []
+          });
+          if (prevBalance !== 0) {
+            const entry = getBudgetMonthEntry(ym, true);
+            if (!entry.prevBalances) entry.prevBalances = {};
+            entry.prevBalances[budgetKey(name, '')] = prevBalance;
+          }
           await Storage.saveMeta('categories', state.categories);
-          renderManageCategories();
+          await Storage.saveMeta('budgets', state.budgets);
+          $('budgetDialog').close();
           renderFilterDropdowns();
-          showToast(`Removed "${removed}"`);
+          renderAll();
+          showToast(`Added "${name}"`);
           return;
         }
 
-        const card = btn.closest('.cat-card');
-        const catIdx = Number(card.dataset.catIdx);
-        const cat = state.categories[catIdx];
+        const cat = state.categories[ctx.catIdx];
         if (!cat) return;
 
-        if (action === 'add-sub') {
-          const val = card.querySelector('.subcat-input').value.trim();
-          if (!val) return;
-          if (cat.subcategories.some((s) => s.toLowerCase() === val.toLowerCase())) {
+        if (ctx.mode === 'add-sub') {
+          if (cat.subcategories.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
             showToast('Sub-category already exists');
             return;
           }
-          cat.subcategories.push(val);
-          await Storage.saveMeta('categories', state.categories);
-          renderManageCategories();
-          renderFilterDropdowns();
-          showToast(`Added "${val}"`);
-          return;
-        }
-
-        if (action === 'remove-cat') {
-          const removedName = cat.name;
-          state.categories.splice(catIdx, 1);
-          await Storage.saveMeta('categories', state.categories);
-          renderManageCategories();
-          renderFilterDropdowns();
-          showToast(`Removed "${removedName}"`);
-          return;
-        }
-
-        if (action === 'rename-cat') {
-          const header = card.querySelector('.cat-card-header');
-          startInlineRename(header, cat.name, {
-            btnSize: 'btn-xs',
-            onCancel: renderManageCategories,
-            onSave: async (newName) => {
-              if (!newName) return;
-              if (newName !== cat.name && state.categories.some((c) => c.name.toLowerCase() === newName.toLowerCase())) {
-                showToast('Category already exists');
-                return;
-              }
-              const oldName = cat.name;
-              cat.name = newName;
-              await Storage.saveMeta('categories', state.categories);
-              const modified = [];
-              for (const tx of state.transactions) {
-                if (tx.category === oldName) {
-                  tx.category = newName;
-                  modified.push(tx);
-                }
-              }
-              await Storage.putTransactions(modified);
-              renderManageCategories();
-              renderFilterDropdowns();
-              renderAll();
-              showToast(`Renamed to "${newName}"`);
-            }
+          cat.subcategories.push({
+            name,
+            description,
+            allocType,
+            allocValue,
+            lastMonthBalance: prevBalance
           });
+          if (prevBalance !== 0) {
+            const entry = getBudgetMonthEntry(ym, true);
+            if (!entry.prevBalances) entry.prevBalances = {};
+            entry.prevBalances[budgetKey(cat.name, name)] = prevBalance;
+          }
+          await Storage.saveMeta('categories', state.categories);
+          await Storage.saveMeta('budgets', state.budgets);
+          $('budgetDialog').close();
+          renderFilterDropdowns();
+          renderAll();
+          showToast(`Added "${name}"`);
+          return;
         }
+
+        if (ctx.mode === 'edit-cat') {
+          const oldName = cat.name;
+          if (name !== oldName && state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+            showToast('Category already exists');
+            return;
+          }
+          cat.name = name;
+          cat.description = description;
+          cat.allocType = allocType;
+          cat.allocValue = allocValue;
+          cat.lastMonthBalance = prevBalance;
+
+          if (name !== oldName) {
+            renameBudgetKeys(oldName, name, null, null);
+            const modified = [];
+            for (const tx of state.transactions) {
+              if (tx.category === oldName) {
+                tx.category = name;
+                modified.push(tx);
+              }
+            }
+            await Storage.putTransactions(modified);
+          }
+
+          const entry = getBudgetMonthEntry(ym, true);
+          if (!entry.prevBalances) entry.prevBalances = {};
+          entry.prevBalances[budgetKey(name, '')] = prevBalance;
+
+          await Storage.saveMeta('categories', state.categories);
+          await Storage.saveMeta('budgets', state.budgets);
+          $('budgetDialog').close();
+          renderFilterDropdowns();
+          renderAll();
+          showToast(`Updated "${name}"`);
+          return;
+        }
+
+        if (ctx.mode === 'edit-sub') {
+          const sub = cat.subcategories[ctx.subIdx];
+          if (!sub) return;
+          const oldSubName = sub.name;
+          if (name !== oldSubName && cat.subcategories.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+            showToast('Sub-category already exists');
+            return;
+          }
+          sub.name = name;
+          sub.description = description;
+          sub.allocType = allocType;
+          sub.allocValue = allocValue;
+          sub.lastMonthBalance = prevBalance;
+
+          if (name !== oldSubName) {
+            renameBudgetKeys(cat.name, cat.name, oldSubName, name);
+            const modified = [];
+            for (const tx of state.transactions) {
+              if (tx.category === cat.name && tx.subcategory === oldSubName) {
+                tx.subcategory = name;
+                modified.push(tx);
+              }
+            }
+            await Storage.putTransactions(modified);
+          }
+
+          const entry = getBudgetMonthEntry(ym, true);
+          if (!entry.prevBalances) entry.prevBalances = {};
+          entry.prevBalances[budgetKey(cat.name, name)] = prevBalance;
+
+          await Storage.saveMeta('categories', state.categories);
+          await Storage.saveMeta('budgets', state.budgets);
+          $('budgetDialog').close();
+          renderFilterDropdowns();
+          renderAll();
+          showToast(`Updated "${name}"`);
+        }
+      }
+
+      async function handleBudgetItemDelete() {
+        const ctx = state.budgetEdit;
+        if (!ctx || (ctx.mode !== 'edit-cat' && ctx.mode !== 'edit-sub')) return;
+        if (!state.confirmingBudgetDelete) {
+          state.confirmingBudgetDelete = true;
+          const btn = $('deleteBudgetItemBtn');
+          btn.textContent = ctx.mode === 'edit-cat' ? 'Confirm delete category?' : 'Confirm delete?';
+          btn.className = 'btn btn-danger-solid';
+          return;
+        }
+
+        const cat = state.categories[ctx.catIdx];
+        if (!cat) return;
+
+        let removedName = '';
+        if (ctx.mode === 'edit-cat') {
+          removedName = cat.name;
+          state.categories.splice(ctx.catIdx, 1);
+        } else {
+          const sub = cat.subcategories[ctx.subIdx];
+          if (!sub) return;
+          removedName = sub.name;
+          cat.subcategories.splice(ctx.subIdx, 1);
+        }
+
+        await Storage.saveMeta('categories', state.categories);
+        $('budgetDialog').close();
+        renderFilterDropdowns();
+        renderAll();
+        showToast(`Removed "${removedName}"`);
+      }
+
+      function jumpToBucketTransactions() {
+        const ctx = state.budgetEdit;
+        if (!ctx) return;
+        const cat = state.categories[ctx.catIdx];
+        if (!cat) return;
+        const sub = ctx.mode === 'edit-sub' ? cat.subcategories[ctx.subIdx] : null;
+        const ym = state.budgetMonth || currentMonthISO();
+        const { from, to } = monthDateBounds(ym);
+
+        state.filters = {
+          query: '',
+          account: '',
+          category: cat.name,
+          subcategory: sub ? sub.name : '',
+          type: '',
+          dateFrom: from,
+          dateTo: to
+        };
+        $('searchInput').value = '';
+        $('filterType').value = '';
+        $('filterDateFrom').value = from;
+        $('filterDateTo').value = to;
+        renderFilterDropdowns();
+        $('filtersPanel').hidden = false;
+        $('toggleFiltersBtn').setAttribute('aria-expanded', 'true');
+        $('budgetDialog').close();
+        switchView('transactions');
+        renderAll();
       }
 
       function renderCurrencyUI() {
@@ -2755,15 +3872,52 @@
         showToast(`Exported ${rows.length} transaction${rows.length === 1 ? '' : 's'} to CSV`);
       }
 
+      function exportBudgetCSV() {
+        const ym = state.budgetMonth || currentMonthISO();
+        const snap = computeBudgetSnapshot(ym);
+        const headers = [
+          'Month',
+          'Category',
+          'Sub-category',
+          'Allocation Type',
+          'Allocation Value',
+          'Allocated Monthly',
+          'End of Last Month',
+          'Month Activity',
+          'Live Balance',
+          'Description'
+        ];
+        const lines = [headers.join(',')];
+        for (const b of snap.buckets) {
+          lines.push(
+            [
+              csvEscape(ym),
+              csvEscape(b.catName, { safeText: true }),
+              csvEscape(b.subName, { safeText: true }),
+              csvEscape(b.allocType),
+              csvEscape(b.allocValue),
+              csvEscape((b.allocCents / 100).toFixed(2)),
+              csvEscape((b.prevCents / 100).toFixed(2)),
+              csvEscape((b.activityCents / 100).toFixed(2)),
+              csvEscape((b.liveCents / 100).toFixed(2)),
+              csvEscape(b.description, { safeText: true })
+            ].join(',')
+          );
+        }
+        triggerDownload(`ledger-budgets-${ym}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
+        showToast(`Exported ${ym} budgets to CSV`);
+      }
+
       function exportJSON() {
         const payload = {
           app: 'Ledger',
           appVersion: APP_VERSION,
-          version: 2,
+          version: 3,
           exportedAt: new Date().toISOString(),
           settings: state.settings,
           accounts: state.accounts,
           categories: state.categories,
+          budgets: state.budgets,
           transactions: state.transactions
         };
         triggerDownload(
@@ -2820,11 +3974,13 @@
         const importedTxs = data.transactions.map(sanitizeTx);
         const importedAccs = Array.isArray(data.accounts) ? data.accounts.filter(Boolean).map(String) : [];
         const importedCats = Array.isArray(data.categories) ? normalizeCategories(data.categories) : [];
+        const importedBudgets = normalizeBudgets(data.budgets);
 
         if (mode === 'replace') {
           state.transactions = importedTxs;
           state.accounts = importedAccs.length ? importedAccs : [...DEFAULT_ACCOUNTS];
           state.categories = importedCats.length ? importedCats : cloneDefaultCategories();
+          state.budgets = importedBudgets;
           if (data.settings && typeof data.settings === 'object') {
             state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
           }
@@ -2834,6 +3990,14 @@
           state.transactions = Array.from(map.values());
           state.accounts = Array.from(new Set([...state.accounts, ...importedAccs]));
           state.categories = mergeCategoryTrees(state.categories, importedCats);
+          if (importedBudgets.defaultIncome && !state.budgets.defaultIncome) {
+            state.budgets.defaultIncome = importedBudgets.defaultIncome;
+          }
+          for (const [ym, mData] of Object.entries(importedBudgets.months)) {
+            const target = getBudgetMonthEntry(ym, true);
+            if (Number.isFinite(mData.income) && !Number.isFinite(target.income)) target.income = mData.income;
+            target.prevBalances = { ...(mData.prevBalances || {}), ...(target.prevBalances || {}) };
+          }
         }
 
         await Storage.replaceAll();
@@ -2841,7 +4005,6 @@
         $('importModeBox').hidden = true;
         enterSelectionMode(false, { render: false });
         renderManageAccounts();
-        renderManageCategories();
         renderCurrencyUI();
         renderFilterDropdowns();
         renderAll();
@@ -2870,6 +4033,7 @@
         bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], resetDeleteConfirm);
         bindDialog($('bulkDialog'), ['closeBulkModalBtn', 'cancelBulkBtn']);
         bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn']);
+        bindDialog($('budgetDialog'), ['closeBudgetModalBtn', 'cancelBudgetBtn'], resetBudgetDeleteConfirm);
 
         $('typeExpenseBtn').addEventListener('click', () => setFormType('expense'));
         $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
@@ -2963,10 +4127,77 @@
           openTxModal();
         });
         $('welcomeGoTxBtn').addEventListener('click', () => switchView('transactions'));
-        $('welcomeManageBtn').addEventListener('click', () => openManageModal('accounts'));
+        $('welcomeGoBudgetsBtn').addEventListener('click', () => switchView('budgets'));
         $('welcomeGoDataBtn').addEventListener('click', () => switchView('data'));
         $('dataExportCsvBtn').addEventListener('click', exportCSV);
         $('dataExportJsonBtn').addEventListener('click', exportJSON);
+
+        // Budgets Tab Events
+        $('budgetPrevMonthBtn').addEventListener('click', () => {
+          state.budgetMonth = shiftMonth(state.budgetMonth, -1);
+          renderBudgets();
+        });
+        $('budgetNextMonthBtn').addEventListener('click', () => {
+          state.budgetMonth = shiftMonth(state.budgetMonth, 1);
+          renderBudgets();
+        });
+        $('budgetThisMonthBtn').addEventListener('click', () => {
+          state.budgetMonth = currentMonthISO();
+          renderBudgets();
+        });
+        $('budgetRolloverBtn').addEventListener('click', rolloverFromPrevMonth);
+        $('budgetAddCatBtn').addEventListener('click', () => openBudgetItemModal({ mode: 'add-cat' }));
+        $('budgetExportCsvBtn').addEventListener('click', exportBudgetCSV);
+        $('budgetHideZeroToggle').addEventListener('change', (e) => {
+          state.budgetHideZero = e.target.checked;
+          renderBudgets();
+        });
+
+        const saveMonthlyIncome = debounce(async (rawVal) => {
+          const val = Math.max(0, Math.round((parseFloat(rawVal) || 0) * 100) / 100);
+          const ym = state.budgetMonth || currentMonthISO();
+          const entry = getBudgetMonthEntry(ym, true);
+          entry.income = val;
+          if (!state.budgets.defaultIncome) state.budgets.defaultIncome = val;
+          await Storage.saveMeta('budgets', state.budgets);
+          renderBudgets();
+          if (state.activeView === 'data') renderRawData();
+        }, 120);
+
+        $('budgetMonthlyIncomeInput').addEventListener('input', (e) => saveMonthlyIncome(e.target.value));
+        $('budgetUseActualBtn').addEventListener('click', async () => {
+          const ym = state.budgetMonth || currentMonthISO();
+          const snap = computeBudgetSnapshot(ym);
+          const val = snap.actualIncomeCents / 100;
+          const entry = getBudgetMonthEntry(ym, true);
+          entry.income = val;
+          if (!state.budgets.defaultIncome) state.budgets.defaultIncome = val;
+          $('budgetMonthlyIncomeInput').value = val.toFixed(2);
+          await Storage.saveMeta('budgets', state.budgets);
+          renderBudgets();
+          showToast(`Monthly income set to ${formatMoney(val)}`);
+        });
+
+        $('budgetListContainer').addEventListener('click', (e) => {
+          const el = e.target.closest('[data-budget-action]');
+          if (!el) return;
+          const action = el.dataset.budgetAction;
+          const catIdx = Number(el.dataset.catIdx);
+          const subIdx = Number(el.dataset.subIdx);
+          if (action === 'add-cat') openBudgetItemModal({ mode: 'add-cat' });
+          else if (action === 'add-sub') openBudgetItemModal({ mode: 'add-sub', catIdx });
+          else if (action === 'edit-cat') openBudgetItemModal({ mode: 'edit-cat', catIdx });
+          else if (action === 'edit-item') {
+            openBudgetItemModal({ mode: subIdx >= 0 ? 'edit-sub' : 'edit-cat', catIdx, subIdx });
+          }
+        });
+
+        $('budgetAllocType').addEventListener('change', updateBudgetAllocPreview);
+        $('budgetAllocValue').addEventListener('input', updateBudgetAllocPreview);
+        $('budgetPrevBalance').addEventListener('input', updateBudgetAllocPreview);
+        $('budgetItemForm').addEventListener('submit', handleBudgetItemSave);
+        $('deleteBudgetItemBtn').addEventListener('click', handleBudgetItemDelete);
+        $('budgetViewTxBtn').addEventListener('click', jumpToBucketTransactions);
 
         // Manage Tabs & Lists
         document.querySelectorAll('.tab-btn').forEach((btn) => {
@@ -2990,31 +4221,7 @@
           showToast(`Added "${val}"`);
         });
 
-        $('addCategoryForm').addEventListener('submit', async (e) => {
-          e.preventDefault();
-          const val = $('newCategoryInput').value.trim();
-          if (!val) return;
-          if (state.categories.some((c) => c.name.toLowerCase() === val.toLowerCase())) {
-            showToast('Category already exists');
-            return;
-          }
-          state.categories.push({ name: val, subcategories: [] });
-          await Storage.saveMeta('categories', state.categories);
-          $('newCategoryInput').value = '';
-          renderManageCategories();
-          renderFilterDropdowns();
-          renderAll();
-          showToast(`Added "${val}"`);
-        });
-
         $('accountsList').addEventListener('click', handleAccountsListClick);
-        $('categoriesList').addEventListener('click', handleCategoriesListClick);
-        $('categoriesList').addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' && e.target.classList.contains('subcat-input')) {
-            e.preventDefault();
-            e.target.closest('.cat-card')?.querySelector('[data-action="add-sub"]')?.click();
-          }
-        });
 
         $('currencyPresets').addEventListener('click', (e) => {
           const btn = e.target.closest('.chip-btn');
@@ -3039,22 +4246,33 @@
 
       // --- Init ---
       async function init() {
+        state.budgetMonth = currentMonthISO();
         const { transactions, meta } = await Storage.loadAll();
         if (!meta.initialized) {
           state.transactions = [];
           state.accounts = [...DEFAULT_ACCOUNTS];
           state.categories = cloneDefaultCategories();
+          state.budgets = { defaultIncome: 0, months: {} };
           state.settings = { ...DEFAULT_SETTINGS };
           await Storage.replaceAll();
         } else {
           state.transactions = Array.isArray(transactions) ? transactions : [];
           state.accounts = Array.isArray(meta.accounts) && meta.accounts.length ? meta.accounts : [...DEFAULT_ACCOUNTS];
           state.categories = normalizeCategories(meta.categories);
+          state.budgets = normalizeBudgets(meta.budgets);
           state.settings = {
             ...DEFAULT_SETTINGS,
             ...(meta.settings && typeof meta.settings === 'object' ? meta.settings : {})
           };
-          if (Array.isArray(meta.categories) && meta.categories.some((c) => typeof c === 'string')) {
+          // Persist upgrade if legacy categories had string entries or string subcategories
+          const needsCatMigration =
+            Array.isArray(meta.categories) &&
+            meta.categories.some(
+              (c) =>
+                typeof c === 'string' ||
+                (Array.isArray(c?.subcategories) && c.subcategories.some((s) => typeof s === 'string'))
+            );
+          if (needsCatMigration) {
             await Storage.saveMeta('categories', state.categories);
           }
         }
