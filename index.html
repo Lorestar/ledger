@@ -1,0 +1,2662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Lightweight, offline-first personal transactions ledger for Android and desktop browsers." />
+  <meta name="theme-color" content="#ffffff" />
+  <title>Ledger — Transactions</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-subtle: #f9fafb;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --text: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --primary-soft: #f0fdfa;
+      --income: #047857;
+      --expense: #be123c;
+      --expense-bg: #fff1f2;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
+      --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.1);
+      --shadow-lg: 0 18px 40px rgba(17, 24, 39, 0.16);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .text-danger { color: var(--danger); }
+    .text-muted { color: var(--text-muted); }
+
+    /* Header */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .header-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--primary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: -0.02em; }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.875rem;
+      font-weight: 600;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--surface-subtle); border-color: var(--border-strong); }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
+
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+
+    .btn-toggle-active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+    .btn-toggle-active:hover { background: #ccfbf1; border-color: var(--primary); }
+
+    .btn-danger { background: var(--surface); border-color: #fecdd3; color: var(--danger); }
+    .btn-danger:hover { background: var(--expense-bg); border-color: #fda4af; }
+
+    .btn-danger-solid { background: var(--danger); border-color: var(--danger); color: #ffffff; }
+    .btn-danger-solid:hover { background: var(--danger-hover); border-color: var(--danger-hover); }
+
+    .btn-ghost { border-color: transparent; background: transparent; color: var(--text-secondary); padding: 0 10px; }
+    .btn-ghost:hover { background: var(--bg); border-color: transparent; }
+
+    .btn-sm { min-height: 32px; padding: 0 10px; font-size: 0.8125rem; }
+    .btn-xs { min-height: 26px; padding: 0 8px; font-size: 0.75rem; }
+
+    /* Main Layout */
+    .main-wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px 16px 110px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Summary Strip */
+    .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      box-shadow: var(--shadow-sm);
+      min-width: 0;
+    }
+    .summary-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+    .summary-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .summary-value.income, .summary-value.net-pos { color: var(--income); }
+    .summary-value.expense, .summary-value.net-neg { color: var(--expense); }
+
+    /* Search & Filter Controls */
+    .controls-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .search-row { display: flex; gap: 8px; align-items: center; }
+    .search-box { position: relative; flex: 1; min-width: 0; }
+    .search-icon {
+      position: absolute;
+      left: 11px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+      display: flex;
+    }
+
+    .input, .select, .textarea {
+      width: 100%;
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.9375rem;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .search-box .input {
+      padding-left: 34px;
+      min-height: 38px;
+      font-size: 0.875rem;
+      background: var(--surface-subtle);
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+      background: var(--surface);
+    }
+    .textarea { min-height: 76px; resize: vertical; }
+
+    .amount-search-btn { padding: 0 10px; font-size: 0.8125rem; gap: 4px; }
+
+    .filter-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .filters-panel {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .filter-field label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+    .filter-field .input, .filter-field .select { min-height: 36px; font-size: 0.85rem; padding: 6px 10px; }
+    .filters-footer {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-top: 4px;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .list-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 2px;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+    }
+    .list-meta-right { display: flex; align-items: center; gap: 10px; }
+
+    .inline-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+    .inline-toggle input { accent-color: var(--primary); width: 14px; height: 14px; margin: 0; cursor: pointer; }
+
+    /* Bulk Selection Bar */
+    .bulk-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 9px 12px;
+      background: var(--primary-soft);
+      border: 1px solid #99f6e4;
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+    }
+    .bulk-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--primary-hover);
+    }
+    .bulk-bar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* Transactions List & Density Modes */
+    .tx-list {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+
+    .tx-row {
+      width: 100%;
+      text-align: left;
+      background: var(--surface);
+      border: none;
+      border-bottom: 1px solid var(--border);
+      padding: 9px 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      transition: background 0.12s ease;
+    }
+    .tx-row:last-child { border-bottom: none; }
+    .tx-row:hover { background: var(--surface-subtle); }
+    .tx-row:active { background: #f3f4f6; }
+    .tx-row.selected { background: var(--primary-soft); }
+    .tx-row.selected:hover { background: #e6fffa; }
+
+    .tx-check {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+    .tx-row.selected .tx-check { background: var(--primary); border-color: var(--primary); color: #ffffff; }
+
+    .tx-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+    .tx-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .tx-desc {
+      font-weight: 600;
+      font-size: 0.9rem;
+      line-height: 1.3;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tx-note-dot { flex-shrink: 0; color: var(--text-muted); display: inline-flex; }
+
+    .tx-sub {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.77rem;
+      line-height: 1.25;
+      color: var(--text-muted);
+    }
+    .tx-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 0.72rem;
+      font-weight: 500;
+      max-width: 180px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tx-notes-preview {
+      font-size: 0.76rem;
+      line-height: 1.3;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding-top: 1px;
+    }
+
+    .tx-amount {
+      font-weight: 700;
+      font-size: 0.9375rem;
+      white-space: nowrap;
+      flex-shrink: 0;
+      letter-spacing: -0.01em;
+    }
+    .tx-amount.income { color: var(--income); }
+    .tx-amount.expense { color: var(--text); }
+
+    /* Density overrides (normal uses base rules) */
+    .tx-list.density-compact .tx-row { padding: 6px 12px; gap: 8px; }
+    .tx-list.density-compact .tx-main { gap: 1px; }
+    .tx-list.density-compact .tx-desc { font-size: 0.855rem; line-height: 1.25; }
+    .tx-list.density-compact .tx-sub { font-size: 0.73rem; gap: 4px; }
+    .tx-list.density-compact .tx-pill { font-size: 0.68rem; padding: 0 5px; }
+    .tx-list.density-compact .tx-notes-preview { font-size: 0.72rem; }
+    .tx-list.density-compact .tx-amount { font-size: 0.875rem; }
+
+    .tx-list.density-comfortable .tx-row { padding: 14px 15px; gap: 12px; }
+    .tx-list.density-comfortable .tx-main { gap: 4px; }
+    .tx-list.density-comfortable .tx-desc { font-size: 0.95rem; }
+    .tx-list.density-comfortable .tx-sub { font-size: 0.81rem; gap: 6px; }
+    .tx-list.density-comfortable .tx-pill { font-size: 0.75rem; padding: 1px 8px; }
+    .tx-list.density-comfortable .tx-notes-preview { font-size: 0.8rem; }
+    .tx-list.density-comfortable .tx-amount { font-size: 0.985rem; }
+
+    /* Empty State */
+    .empty-state {
+      padding: 44px 20px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .empty-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      display: grid;
+      place-items: center;
+      margin-bottom: 2px;
+    }
+    .empty-state h2 { margin: 0; font-size: 1rem; font-weight: 700; }
+    .empty-state p { margin: 0; font-size: 0.875rem; color: var(--text-muted); max-width: 300px; }
+
+    /* Mobile FAB */
+    .fab {
+      position: fixed;
+      right: 18px;
+      bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      width: 56px;
+      height: 56px;
+      border-radius: 16px;
+      border: none;
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 10px 24px rgba(15, 118, 110, 0.32);
+      display: none;
+      place-items: center;
+      z-index: 25;
+      transition: transform 0.14s ease, background 0.14s ease;
+    }
+    .fab:hover { background: var(--primary-hover); }
+    .fab:active { transform: scale(0.95); }
+
+    /* Native Dialogs */
+    dialog.modal {
+      width: calc(100% - 32px);
+      max-width: 490px;
+      max-height: calc(100vh - 32px);
+      margin: auto;
+      padding: 0;
+      border: none;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    dialog.modal[open] {
+      display: flex;
+      flex-direction: column;
+      animation: modalIn 0.16s ease-out;
+    }
+    dialog.modal::backdrop {
+      background: rgba(17, 24, 39, 0.42);
+      backdrop-filter: blur(2px);
+    }
+
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .modal-form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+    .modal-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .modal-header h2 { margin: 0; font-size: 1.02rem; font-weight: 700; }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .footer-right { display: flex; gap: 8px; margin-left: auto; }
+
+    /* Form Controls */
+    .type-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .type-btn {
+      min-height: 36px;
+      border: none;
+      border-radius: 7px;
+      background: transparent;
+      font-weight: 600;
+      font-size: 0.875rem;
+      color: var(--text-muted);
+      transition: all 0.14s ease;
+    }
+    .type-btn.active-expense { background: var(--surface); color: var(--expense); box-shadow: var(--shadow-sm); }
+    .type-btn.active-income { background: var(--surface); color: var(--income); box-shadow: var(--shadow-sm); }
+
+    .amount-group { position: relative; display: flex; align-items: center; }
+    .currency-prefix {
+      position: absolute;
+      left: 14px;
+      font-size: 1.3rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .amount-input {
+      width: 100%;
+      padding: 12px 14px 12px 42px;
+      font-size: 1.45rem;
+      font-weight: 700;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text);
+    }
+    .amount-input:focus {
+      outline: none;
+      border-color: var(--primary);
+      background: var(--surface);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+    }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+    .hint-text { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+
+    /* Manage Tabs */
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 0 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 10px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      margin-bottom: -1px;
+    }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .tab-panel { display: flex; flex-direction: column; gap: 12px; }
+
+    .manage-add-row { display: flex; gap: 8px; }
+    .manage-list {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .manage-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .manage-item:last-child { border-bottom: none; }
+    .manage-item-name {
+      font-size: 0.9rem;
+      font-weight: 500;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .manage-item-actions { display: flex; gap: 4px; flex-shrink: 0; }
+
+    .inline-rename-input { min-height: 30px; padding: 4px 8px; font-size: 0.86rem; }
+
+    /* Category Tree */
+    .cat-list { display: flex; flex-direction: column; gap: 10px; }
+    .cat-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .cat-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--border);
+    }
+    .cat-card-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .subcat-list { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+    .subcat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .subcat-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 6px 3px 9px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+    .subcat-chip button {
+      border: none;
+      background: transparent;
+      padding: 0 3px;
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      line-height: 1;
+      border-radius: 999px;
+    }
+    .subcat-chip button:hover { color: var(--danger); background: var(--expense-bg); }
+    .subcat-add-row { display: flex; gap: 6px; margin-top: 2px; }
+    .subcat-add-row .input { min-height: 30px; padding: 4px 9px; font-size: 0.8125rem; }
+
+    /* Settings */
+    .settings-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+    }
+    .settings-section h3 { margin: 0; font-size: 0.875rem; font-weight: 700; }
+    .settings-section p { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
+
+    .segmented-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 3px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+    }
+    .seg-btn {
+      min-height: 32px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      transition: all 0.14s ease;
+    }
+    .seg-btn.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 2px; }
+    .setting-row-text { display: flex; flex-direction: column; gap: 2px; }
+    .setting-row-title { font-size: 0.84rem; font-weight: 600; color: var(--text); }
+
+    .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch-slider {
+      position: absolute;
+      inset: 0;
+      background: var(--border-strong);
+      border-radius: 999px;
+      transition: background 0.16s ease;
+      cursor: pointer;
+    }
+    .switch-slider::before {
+      content: "";
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+      transition: transform 0.16s ease;
+    }
+    .switch input:checked + .switch-slider { background: var(--primary); }
+    .switch input:checked + .switch-slider::before { transform: translateX(18px); }
+
+    .currency-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip-btn {
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .chip-btn.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+
+    .backup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .import-mode-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      font-size: 0.83rem;
+    }
+
+    /* Toast (top-center so it never collides with bottom sheets/modals) */
+    .toast {
+      position: fixed;
+      left: 50%;
+      top: 64px;
+      transform: translateX(-50%) translateY(-10px);
+      background: #111827;
+      color: #ffffff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      z-index: 100;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Mobile Adjustments */
+    @media (max-width: 600px) {
+      .header-add-btn { display: none; }
+      .fab { display: grid; }
+      .amount-search-label { display: none; }
+      .summary-grid { gap: 8px; }
+      .summary-card { padding: 10px; }
+      .summary-value { font-size: 0.95rem; }
+      .form-grid { grid-template-columns: 1fr; }
+
+      dialog.modal {
+        width: 100%;
+        max-width: 100%;
+        max-height: 92vh;
+        margin: auto auto 0;
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="15" y2="12"></line>
+            <line x1="4" y1="17" x2="11" y2="17"></line>
+            <circle cx="18" cy="17" r="2.2" fill="#ffffff" stroke="none"></circle>
+          </svg>
+        </div>
+        <h1>Ledger</h1>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="openManageBtn" class="btn" aria-label="Manage accounts, categories, and settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          Manage
+        </button>
+        <button type="button" id="headerAddBtn" class="btn btn-primary header-add-btn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          Add Transaction
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <section class="summary-grid" aria-label="Filtered summary">
+      <div class="summary-card">
+        <div class="summary-label">Income</div>
+        <div id="sumIncome" class="summary-value income tabular">$0.00</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">Expenses</div>
+        <div id="sumExpense" class="summary-value expense tabular">$0.00</div>
+      </div>
+      <div class="summary-card">
+        <div class="summary-label">Net</div>
+        <div id="sumNet" class="summary-value tabular">$0.00</div>
+      </div>
+    </section>
+
+    <section class="controls-card" aria-label="Search and filter transactions">
+      <div class="search-row">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+          </span>
+          <input id="searchInput" type="search" class="input" placeholder="Search description, vendor, amount, notes..." autocomplete="off" />
+        </div>
+        <button type="button" id="toggleSearchAmountsBtn" class="btn amount-search-btn btn-toggle-active" aria-pressed="true" title="Include transaction amounts in search">
+          <span id="amountSearchSym">$</span><span class="amount-search-label">Amounts</span>
+        </button>
+        <button type="button" id="toggleFiltersBtn" class="btn" aria-expanded="false" aria-controls="filtersPanel">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+          </svg>
+          Filters
+          <span id="filterCountBadge" class="filter-badge" hidden>0</span>
+        </button>
+      </div>
+
+      <div id="filtersPanel" class="filters-panel" hidden>
+        <div class="filter-field">
+          <label for="filterAccount">Bank Account</label>
+          <select id="filterAccount" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label for="filterType">Type</label>
+          <select id="filterType" class="select">
+            <option value="">All types</option>
+            <option value="expense">Expenses only</option>
+            <option value="income">Income only</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="filterCategory">Category</label>
+          <select id="filterCategory" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label for="filterSubcategory">Sub-category</label>
+          <select id="filterSubcategory" class="select"></select>
+        </div>
+        <div class="filter-field">
+          <label for="filterDateFrom">From date</label>
+          <input id="filterDateFrom" type="date" class="input" />
+        </div>
+        <div class="filter-field">
+          <label for="filterDateTo">To date</label>
+          <input id="filterDateTo" type="date" class="input" />
+        </div>
+        <div class="filters-footer">
+          <span id="filterActiveText"></span>
+          <button type="button" id="clearFiltersBtn" class="btn btn-ghost btn-sm">Clear filters</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="list-meta">
+      <span id="txCountLabel">0 transactions</span>
+      <div class="list-meta-right">
+        <label class="inline-toggle" title="Show transaction notes inline">
+          <input id="quickShowNotesToggle" type="checkbox" />
+          Show notes
+        </label>
+        <button type="button" id="toggleSelectModeBtn" class="btn btn-xs" hidden>Select</button>
+        <span id="storageBadge" title="Data stored locally on this device">Local database</span>
+      </div>
+    </div>
+
+    <section id="bulkBar" class="bulk-bar" aria-label="Bulk edit selected transactions" hidden>
+      <div class="bulk-bar-left">
+        <span id="bulkSelectedCount">0 selected</span>
+        <button type="button" id="bulkSelectAllBtn" class="btn btn-xs">Select all</button>
+      </div>
+      <div class="bulk-bar-actions">
+        <button type="button" id="bulkEditBtn" class="btn btn-primary btn-xs" disabled>Edit</button>
+        <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-xs" disabled>Delete</button>
+        <button type="button" id="bulkDoneBtn" class="btn btn-ghost btn-xs">Done</button>
+      </div>
+    </section>
+
+    <section id="txListContainer" class="tx-list density-compact" aria-label="Transactions list"></section>
+  </main>
+
+  <button type="button" id="fabAddBtn" class="fab" aria-label="Add transaction">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+      <line x1="12" y1="5" x2="12" y2="19"></line>
+      <line x1="5" y1="12" x2="19" y2="12"></line>
+    </svg>
+  </button>
+
+  <!-- Add / Edit Transaction Dialog -->
+  <dialog id="txDialog" class="modal" aria-labelledby="txModalTitle">
+    <div class="modal-header">
+      <h2 id="txModalTitle">Add Transaction</h2>
+      <button type="button" id="closeTxModalBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+    </div>
+    <form id="txForm" class="modal-form">
+      <div class="modal-body">
+        <div class="type-toggle" role="group" aria-label="Transaction type">
+          <button type="button" id="typeExpenseBtn" class="type-btn active-expense">Expense</button>
+          <button type="button" id="typeIncomeBtn" class="type-btn">Income</button>
+        </div>
+
+        <div class="field">
+          <label for="txAmount">Amount</label>
+          <div class="amount-group">
+            <span id="formCurrencyPrefix" class="currency-prefix">$</span>
+            <input id="txAmount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" class="amount-input tabular" required />
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="txDate">Date</label>
+            <input id="txDate" type="date" class="input" required />
+          </div>
+          <div class="field">
+            <label for="txAccount">Bank Account</label>
+            <select id="txAccount" class="select" required></select>
+          </div>
+          <div class="field full">
+            <label for="txDescription">Description</label>
+            <input id="txDescription" type="text" class="input" placeholder="e.g. Weekly groceries" required autocomplete="off" />
+          </div>
+          <div class="field full">
+            <label for="txVendor">Vendor</label>
+            <input id="txVendor" type="text" class="input" list="vendorSuggestions" placeholder="e.g. Woolworths" autocomplete="off" />
+            <datalist id="vendorSuggestions"></datalist>
+          </div>
+          <div class="field">
+            <label for="txCategory">Category</label>
+            <select id="txCategory" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="txSubcategory">Sub-category</label>
+            <select id="txSubcategory" class="select"></select>
+          </div>
+          <div class="field full">
+            <label for="txNotes">Notes (optional)</label>
+            <textarea id="txNotes" class="textarea" placeholder="Extra details, receipt reference..."></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="deleteTxBtn" class="btn btn-danger" hidden>Delete</button>
+        <div class="footer-right">
+          <button type="button" id="cancelTxBtn" class="btn">Cancel</button>
+          <button type="submit" id="saveTxBtn" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Bulk Edit Dialog -->
+  <dialog id="bulkDialog" class="modal" aria-labelledby="bulkModalTitle">
+    <div class="modal-header">
+      <h2 id="bulkModalTitle">Edit Selected Transactions</h2>
+      <button type="button" id="closeBulkModalBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+    </div>
+    <form id="bulkEditForm" class="modal-form">
+      <div class="modal-body">
+        <p id="bulkModalSubtitle" class="hint-text">Only fields you change will be updated.</p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="bulkType">Type</label>
+            <select id="bulkType" class="select">
+              <option value="__keep__">— Keep existing —</option>
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="bulkAccount">Bank Account</label>
+            <select id="bulkAccount" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="bulkCategory">Category</label>
+            <select id="bulkCategory" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="bulkSubcategory">Sub-category</label>
+            <select id="bulkSubcategory" class="select"></select>
+          </div>
+          <div class="field full">
+            <label for="bulkVendor">Vendor</label>
+            <input id="bulkVendor" type="text" class="input" list="vendorSuggestions" placeholder="Leave blank to keep existing" autocomplete="off" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="footer-right">
+          <button type="button" id="cancelBulkBtn" class="btn">Cancel</button>
+          <button type="submit" id="applyBulkBtn" class="btn btn-primary">Apply Changes</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Manage & Settings Dialog -->
+  <dialog id="manageDialog" class="modal" aria-labelledby="manageModalTitle">
+    <div class="modal-header">
+      <h2 id="manageModalTitle">Manage & Settings</h2>
+      <button type="button" id="closeManageModalBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="accounts" role="tab" aria-selected="true">Accounts</button>
+      <button type="button" class="tab-btn" data-tab="categories" role="tab" aria-selected="false">Categories</button>
+      <button type="button" class="tab-btn" data-tab="data" role="tab" aria-selected="false">Settings & Backup</button>
+    </div>
+    <div class="modal-body">
+      <div id="tabAccounts" class="tab-panel">
+        <form id="addAccountForm" class="manage-add-row">
+          <input id="newAccountInput" type="text" class="input" placeholder="New bank account (e.g. Visa)" required autocomplete="off" />
+          <button type="submit" class="btn btn-primary">Add</button>
+        </form>
+        <div id="accountsList" class="manage-list"></div>
+      </div>
+
+      <div id="tabCategories" class="tab-panel" hidden>
+        <form id="addCategoryForm" class="manage-add-row">
+          <input id="newCategoryInput" type="text" class="input" placeholder="New wider category (e.g. Health)" required autocomplete="off" />
+          <button type="submit" class="btn btn-primary">Add</button>
+        </form>
+        <div id="categoriesList" class="cat-list"></div>
+      </div>
+
+      <div id="tabData" class="tab-panel" hidden>
+        <div class="settings-section">
+          <h3>Display & Search</h3>
+          <div class="field">
+            <label>Transaction line thickness</label>
+            <div id="densityControl" class="segmented-3" role="group" aria-label="Transaction line thickness">
+              <button type="button" class="seg-btn" data-density="compact">Compact</button>
+              <button type="button" class="seg-btn" data-density="normal">Normal</button>
+              <button type="button" class="seg-btn" data-density="comfortable">Comfortable</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-row-text">
+              <span class="setting-row-title">Show notes on transaction lines</span>
+              <p>Display a preview of notes directly in the list</p>
+            </div>
+            <label class="switch">
+              <input id="settingsShowNotesToggle" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-row-text">
+              <span class="setting-row-title">Include amounts in search</span>
+              <p>Match transaction amounts when typing in the search bar</p>
+            </div>
+            <label class="switch">
+              <input id="settingsSearchAmountsToggle" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Currency Symbol</h3>
+          <div class="currency-presets" id="currencyPresets">
+            <button type="button" class="chip-btn" data-currency="$">$</button>
+            <button type="button" class="chip-btn" data-currency="A$">A$</button>
+            <button type="button" class="chip-btn" data-currency="€">€</button>
+            <button type="button" class="chip-btn" data-currency="£">£</button>
+            <button type="button" class="chip-btn" data-currency="¥">¥</button>
+          </div>
+          <div class="manage-add-row">
+            <input id="customCurrencyInput" type="text" maxlength="5" class="input" placeholder="Custom symbol" />
+            <button type="button" id="saveCurrencyBtn" class="btn">Apply</button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Export Data</h3>
+          <p>Download your transactions for spreadsheets (CSV) or a complete backup including accounts, categories, and settings (JSON).</p>
+          <div class="backup-actions">
+            <button type="button" id="exportCsvBtn" class="btn">Export CSV</button>
+            <button type="button" id="exportJsonBtn" class="btn btn-primary">Export JSON Backup</button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Import JSON Backup</h3>
+          <p>Restore from a previously exported Ledger JSON backup file.</p>
+          <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
+          <div class="backup-actions">
+            <button type="button" id="chooseImportBtn" class="btn">Choose JSON File</button>
+          </div>
+          <div id="importModeBox" class="import-mode-box" hidden>
+            <div id="importPreviewText"></div>
+            <div class="backup-actions">
+              <button type="button" id="importMergeBtn" class="btn btn-primary btn-sm">Merge with existing</button>
+              <button type="button" id="importReplaceBtn" class="btn btn-danger btn-sm">Replace all data</button>
+              <button type="button" id="importCancelBtn" class="btn btn-ghost btn-sm">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <div class="footer-right">
+        <button type="button" id="doneManageBtn" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const DB_NAME = 'ledger_finance_db';
+      const DB_VERSION = 1;
+      const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
+
+      const DEFAULT_ACCOUNTS = ['Checking', 'Savings', 'Cash'];
+      const DEFAULT_CATEGORIES = [
+        { name: 'Food', subcategories: ['Groceries', 'Dining', 'Coffee'] },
+        { name: 'Housing', subcategories: ['Rent', 'Bills', 'Utilities'] },
+        { name: 'Transport', subcategories: ['Fuel', 'Public Transit', 'Parking'] },
+        { name: 'Personal', subcategories: ['Shopping', 'Health', 'Entertainment'] },
+        { name: 'Income', subcategories: ['Salary', 'Refunds', 'Other'] }
+      ];
+      const DEFAULT_SETTINGS = {
+        currency: '$',
+        density: 'compact',
+        showNotes: false,
+        searchAmounts: true
+      };
+
+      const CHECK_ICON_SVG =
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+      const NOTE_ICON_SVG =
+        '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>';
+
+      // Cached Intl formatters for fast list rendering
+      const moneyFmt = new Intl.NumberFormat(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+      const dateFmt = new Intl.DateTimeFormat(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric'
+      });
+
+      const state = {
+        transactions: [],
+        accounts: [],
+        categories: [], // Array of { name: string, subcategories: string[] }
+        settings: { ...DEFAULT_SETTINGS },
+        filters: {
+          query: '',
+          account: '',
+          category: '',
+          subcategory: '',
+          type: '',
+          dateFrom: '',
+          dateTo: ''
+        },
+        selectionMode: false,
+        selectedIds: new Set(),
+        confirmingBulkDelete: false,
+        editingId: null,
+        formType: 'expense',
+        confirmingDelete: false,
+        pendingImport: null,
+        usingFallback: false
+      };
+
+      // --- Storage Layer (IndexedDB with automatic localStorage fallback) ---
+      const Storage = (() => {
+        let dbPromise = null;
+
+        function openDB() {
+          if (dbPromise) return dbPromise;
+          dbPromise = new Promise((resolve, reject) => {
+            if (!('indexedDB' in window)) return reject(new Error('IndexedDB unavailable'));
+            const req = indexedDB.open(DB_NAME, DB_VERSION);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains('transactions')) {
+                db.createObjectStore('transactions', { keyPath: 'id' });
+              }
+              if (!db.objectStoreNames.contains('meta')) {
+                db.createObjectStore('meta', { keyPath: 'key' });
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+          });
+          return dbPromise;
+        }
+
+        function idbReq(request) {
+          return new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+        }
+
+        async function withTx(stores, mode, fn) {
+          const db = await openDB();
+          const tx = db.transaction(stores, mode);
+          const result = fn(tx);
+          await new Promise((resolve, reject) => {
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+          });
+          return result;
+        }
+
+        function persistFallback() {
+          try {
+            localStorage.setItem(
+              LS_FALLBACK_KEY,
+              JSON.stringify({
+                transactions: state.transactions,
+                meta: {
+                  initialized: true,
+                  accounts: state.accounts,
+                  categories: state.categories,
+                  settings: state.settings
+                }
+              })
+            );
+          } catch {}
+        }
+
+        async function loadAll() {
+          try {
+            const db = await openDB();
+            const tx = db.transaction(['transactions', 'meta'], 'readonly');
+            const [transactions, metaRows] = await Promise.all([
+              idbReq(tx.objectStore('transactions').getAll()),
+              idbReq(tx.objectStore('meta').getAll())
+            ]);
+            const meta = Object.fromEntries(metaRows.map((r) => [r.key, r.value]));
+            return { transactions, meta };
+          } catch {
+            state.usingFallback = true;
+            try {
+              const raw = localStorage.getItem(LS_FALLBACK_KEY);
+              return raw ? JSON.parse(raw) : { transactions: [], meta: {} };
+            } catch {
+              return { transactions: [], meta: {} };
+            }
+          }
+        }
+
+        async function saveMeta(key, value) {
+          if (state.usingFallback) return persistFallback();
+          await withTx('meta', 'readwrite', (tx) => tx.objectStore('meta').put({ key, value }));
+        }
+
+        async function putTransactions(items) {
+          const list = Array.isArray(items) ? items : [items];
+          if (!list.length) return;
+          if (state.usingFallback) return persistFallback();
+          await withTx('transactions', 'readwrite', (tx) => {
+            const store = tx.objectStore('transactions');
+            for (const item of list) store.put(item);
+          });
+        }
+
+        async function deleteTransactions(ids) {
+          const list = Array.isArray(ids) ? ids : [ids];
+          if (!list.length) return;
+          if (state.usingFallback) return persistFallback();
+          await withTx('transactions', 'readwrite', (tx) => {
+            const store = tx.objectStore('transactions');
+            for (const id of list) store.delete(id);
+          });
+        }
+
+        async function replaceAll() {
+          if (state.usingFallback) return persistFallback();
+          await withTx(['transactions', 'meta'], 'readwrite', (tx) => {
+            const txStore = tx.objectStore('transactions');
+            const metaStore = tx.objectStore('meta');
+            txStore.clear();
+            for (const item of state.transactions) txStore.put(item);
+            metaStore.put({ key: 'initialized', value: true });
+            metaStore.put({ key: 'accounts', value: state.accounts });
+            metaStore.put({ key: 'categories', value: state.categories });
+            metaStore.put({ key: 'settings', value: state.settings });
+          });
+        }
+
+        return { loadAll, saveMeta, putTransactions, deleteTransactions, replaceAll };
+      })();
+
+      // --- Shared Helpers ---
+      const $ = (id) => document.getElementById(id);
+
+      function debounce(fn, ms) {
+        let timer = null;
+        return (...args) => {
+          clearTimeout(timer);
+          timer = setTimeout(() => fn(...args), ms);
+        };
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function setSelectOptions(el, items, { emptyLabel = null, extraOptions = [], value = '' } = {}) {
+        const parts = [];
+        for (const opt of extraOptions) {
+          parts.push(`<option value="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</option>`);
+        }
+        if (emptyLabel !== null) {
+          parts.push(`<option value="">${escapeHtml(emptyLabel)}</option>`);
+        }
+        for (const item of items) {
+          parts.push(`<option value="${escapeHtml(item)}">${escapeHtml(item)}</option>`);
+        }
+        el.innerHTML = parts.join('');
+        const validValues = new Set([
+          ...extraOptions.map((o) => o.value),
+          ...(emptyLabel !== null ? [''] : []),
+          ...items
+        ]);
+        el.value = validValues.has(value) ? value : (el.options[0]?.value ?? '');
+        return el.value;
+      }
+
+      function cloneDefaultCategories() {
+        return DEFAULT_CATEGORIES.map((c) => ({ name: c.name, subcategories: [...c.subcategories] }));
+      }
+
+      function normalizeCategories(raw) {
+        if (!Array.isArray(raw)) return cloneDefaultCategories();
+        const result = [];
+        const seen = new Set();
+        for (const entry of raw) {
+          const name = typeof entry === 'string'
+            ? entry.trim()
+            : entry && typeof entry.name === 'string' ? entry.name.trim() : '';
+          if (!name || seen.has(name.toLowerCase())) continue;
+          seen.add(name.toLowerCase());
+          const subs = Array.isArray(entry?.subcategories)
+            ? Array.from(new Set(entry.subcategories.map((s) => String(s || '').trim()).filter(Boolean)))
+            : [];
+          result.push({ name, subcategories: subs });
+        }
+        return result;
+      }
+
+      function mergeCategoryTrees(base, incoming) {
+        const map = new Map(
+          base.map((c) => [c.name.toLowerCase(), { name: c.name, subcategories: [...c.subcategories] }])
+        );
+        for (const c of incoming) {
+          const key = c.name.toLowerCase();
+          if (map.has(key)) {
+            const existing = map.get(key);
+            const subSeen = new Set(existing.subcategories.map((s) => s.toLowerCase()));
+            for (const s of c.subcategories) {
+              if (!subSeen.has(s.toLowerCase())) {
+                subSeen.add(s.toLowerCase());
+                existing.subcategories.push(s);
+              }
+            }
+          } else {
+            map.set(key, { name: c.name, subcategories: [...c.subcategories] });
+          }
+        }
+        return Array.from(map.values());
+      }
+
+      function getSubcategoriesFor(categoryName) {
+        if (!categoryName) return [];
+        return state.categories.find((c) => c.name === categoryName)?.subcategories || [];
+      }
+
+      function todayISO() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+
+      function generateId() {
+        return crypto?.randomUUID?.() || `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+      }
+
+      function formatMoney(amount, { showSign = false, type = null } = {}) {
+        const num = Number(amount) || 0;
+        const abs = moneyFmt.format(Math.abs(num));
+        const sym = state.settings.currency || '$';
+        if (type === 'income') return `+${sym}${abs}`;
+        if (type === 'expense') return `-${sym}${abs}`;
+        if (showSign && num !== 0) return `${num > 0 ? '+' : '-'}${sym}${abs}`;
+        return num < 0 ? `-${sym}${abs}` : `${sym}${abs}`;
+      }
+
+      function formatDate(iso) {
+        if (!iso) return '';
+        const [y, m, d] = iso.split('-').map(Number);
+        if (!y || !m || !d) return iso;
+        return dateFmt.format(new Date(y, m - 1, d));
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const el = $('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+      }
+
+      function startInlineRename(container, currentName, { onSave, onCancel, btnSize = 'btn-sm' }) {
+        container.innerHTML = `
+          <input type="text" class="input inline-rename-input" value="${escapeHtml(currentName)}" />
+          <div class="manage-item-actions">
+            <button type="button" class="btn btn-primary ${btnSize}" data-inline-save>Save</button>
+            <button type="button" class="btn btn-ghost ${btnSize}" data-inline-cancel>Cancel</button>
+          </div>
+        `;
+        const inp = container.querySelector('input');
+        const saveBtn = container.querySelector('[data-inline-save]');
+        const cancelBtn = container.querySelector('[data-inline-cancel]');
+        inp.focus();
+        inp.select();
+
+        const commit = () => onSave(inp.value.trim());
+        saveBtn.addEventListener('click', (e) => { e.stopPropagation(); commit(); });
+        cancelBtn.addEventListener('click', (e) => { e.stopPropagation(); onCancel(); });
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(); }
+          else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); }
+        });
+      }
+
+      function bindDialog(dialogEl, closeBtnIds, onClose) {
+        for (const id of closeBtnIds) {
+          $(id).addEventListener('click', () => dialogEl.close());
+        }
+        dialogEl.addEventListener('click', (e) => {
+          if (e.target === dialogEl) dialogEl.close();
+        });
+        if (onClose) dialogEl.addEventListener('close', onClose);
+      }
+
+      // --- Filtering & Search ---
+      function matchesAmountQuery(tx, q) {
+        const num = Number(tx.amount) || 0;
+        const fixed = num.toFixed(2);
+        const raw = String(num);
+        const formatted = formatMoney(num, { type: tx.type }).toLowerCase();
+        const unsignedFormatted = formatMoney(num).toLowerCase();
+        const plainSigned = (tx.type === 'income' ? '+' : '-') + fixed;
+
+        if (
+          fixed.includes(q) ||
+          raw.includes(q) ||
+          formatted.includes(q) ||
+          unsignedFormatted.includes(q) ||
+          plainSigned.includes(q)
+        ) {
+          return true;
+        }
+
+        const normalizedQ = q.replace(/,/g, '').replace(/\s+/g, '');
+        return Boolean(
+          normalizedQ &&
+          normalizedQ !== q &&
+          (fixed.includes(normalizedQ) || raw.includes(normalizedQ) || plainSigned.includes(normalizedQ))
+        );
+      }
+
+      function getFilteredTransactions() {
+        const { query, account, category, subcategory, type, dateFrom, dateTo } = state.filters;
+        const q = query.trim().toLowerCase();
+        const includeAmounts = Boolean(state.settings.searchAmounts);
+
+        return state.transactions
+          .filter((t) => {
+            if (account && t.account !== account) return false;
+            if (category && t.category !== category) return false;
+            if (subcategory && t.subcategory !== subcategory) return false;
+            if (type && t.type !== type) return false;
+            if (dateFrom && t.date < dateFrom) return false;
+            if (dateTo && t.date > dateTo) return false;
+            if (q) {
+              const hay = [t.description, t.vendor, t.account, t.category, t.subcategory, t.notes, t.date]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              if (!hay.includes(q) && !(includeAmounts && matchesAmountQuery(t, q))) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.createdAt || 0) - (a.createdAt || 0)));
+      }
+
+      function getActiveFilterCount() {
+        const { account, category, subcategory, type, dateFrom, dateTo } = state.filters;
+        return [account, category, subcategory, type, dateFrom, dateTo].filter(Boolean).length;
+      }
+
+      // --- Rendering ---
+      function renderFilterDropdowns() {
+        const allAccounts = Array.from(
+          new Set([...state.accounts, ...state.transactions.map((t) => t.account).filter(Boolean)])
+        );
+        const allCategories = Array.from(
+          new Set([...state.categories.map((c) => c.name), ...state.transactions.map((t) => t.category).filter(Boolean)])
+        );
+
+        state.filters.account = setSelectOptions($('filterAccount'), allAccounts, {
+          emptyLabel: 'All accounts',
+          value: state.filters.account
+        });
+        state.filters.category = setSelectOptions($('filterCategory'), allCategories, {
+          emptyLabel: 'All categories',
+          value: state.filters.category
+        });
+        renderFilterSubcategoryDropdown();
+      }
+
+      function renderFilterSubcategoryDropdown() {
+        const selectedCat = state.filters.category;
+        const subs = selectedCat
+          ? Array.from(new Set([
+              ...getSubcategoriesFor(selectedCat),
+              ...state.transactions.filter((t) => t.category === selectedCat && t.subcategory).map((t) => t.subcategory)
+            ]))
+          : Array.from(new Set([
+              ...state.categories.flatMap((c) => c.subcategories),
+              ...state.transactions.map((t) => t.subcategory).filter(Boolean)
+            ]));
+
+        state.filters.subcategory = setSelectOptions($('filterSubcategory'), subs, {
+          emptyLabel: 'All sub-categories',
+          value: state.filters.subcategory
+        });
+      }
+
+      function renderVendorDatalist() {
+        const vendors = Array.from(
+          new Set(state.transactions.map((t) => (t.vendor || '').trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b));
+        $('vendorSuggestions').innerHTML = vendors.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
+      }
+
+      function applyDisplaySettingsUI() {
+        const density = ['compact', 'normal', 'comfortable'].includes(state.settings.density)
+          ? state.settings.density
+          : 'compact';
+        const showNotes = Boolean(state.settings.showNotes);
+        const searchAmounts = Boolean(state.settings.searchAmounts);
+
+        const listEl = $('txListContainer');
+        listEl.classList.remove('density-compact', 'density-normal', 'density-comfortable');
+        listEl.classList.add(`density-${density}`);
+
+        $('quickShowNotesToggle').checked = showNotes;
+        $('settingsShowNotesToggle').checked = showNotes;
+        $('settingsSearchAmountsToggle').checked = searchAmounts;
+
+        const amtBtn = $('toggleSearchAmountsBtn');
+        amtBtn.setAttribute('aria-pressed', String(searchAmounts));
+        amtBtn.classList.toggle('btn-toggle-active', searchAmounts);
+        $('amountSearchSym').textContent = state.settings.currency || '$';
+        $('searchInput').placeholder = searchAmounts
+          ? 'Search description, vendor, amount, notes...'
+          : 'Search description, vendor, category, notes...';
+
+        document.querySelectorAll('#densityControl .seg-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.density === density);
+        });
+      }
+
+      function resetBulkDeleteConfirm() {
+        state.confirmingBulkDelete = false;
+        const btn = $('bulkDeleteBtn');
+        btn.textContent = 'Delete';
+        btn.className = 'btn btn-danger btn-xs';
+      }
+
+      function renderBulkBar(filtered) {
+        const bar = $('bulkBar');
+        const selectBtn = $('toggleSelectModeBtn');
+        selectBtn.hidden = state.transactions.length === 0;
+        selectBtn.classList.toggle('btn-toggle-active', state.selectionMode);
+        selectBtn.textContent = state.selectionMode ? 'Selecting' : 'Select';
+
+        if (!state.selectionMode) {
+          bar.hidden = true;
+          resetBulkDeleteConfirm();
+          return;
+        }
+
+        // Keep selection strictly scoped to currently visible filtered transactions
+        const visibleIds = new Set(filtered.map((t) => t.id));
+        for (const id of Array.from(state.selectedIds)) {
+          if (!visibleIds.has(id)) state.selectedIds.delete(id);
+        }
+
+        bar.hidden = false;
+        const count = state.selectedIds.size;
+        $('bulkSelectedCount').textContent = `${count} selected`;
+
+        const allVisibleSelected = filtered.length > 0 && count === filtered.length;
+        $('bulkSelectAllBtn').textContent = allVisibleSelected ? 'Deselect all' : 'Select all';
+        $('bulkSelectAllBtn').disabled = filtered.length === 0;
+        $('bulkEditBtn').disabled = count === 0;
+        $('bulkDeleteBtn').disabled = count === 0;
+        if (count === 0) resetBulkDeleteConfirm();
+      }
+
+      function renderAll() {
+        applyDisplaySettingsUI();
+        const filtered = getFilteredTransactions();
+        const showNotes = Boolean(state.settings.showNotes);
+
+        // Sum in integer cents to prevent floating-point drift and -$0.00
+        let incomeCents = 0;
+        let expenseCents = 0;
+        for (const t of filtered) {
+          const cents = Math.round((Number(t.amount) || 0) * 100);
+          if (t.type === 'income') incomeCents += cents;
+          else expenseCents += cents;
+        }
+        const netCents = incomeCents - expenseCents;
+
+        $('sumIncome').textContent = formatMoney(incomeCents / 100);
+        $('sumExpense').textContent = formatMoney(expenseCents / 100);
+        const netEl = $('sumNet');
+        netEl.textContent = formatMoney(netCents / 100, { showSign: true });
+        netEl.className = 'summary-value tabular ' + (netCents > 0 ? 'net-pos' : netCents < 0 ? 'net-neg' : '');
+
+        const activeCount = getActiveFilterCount();
+        const badge = $('filterCountBadge');
+        badge.hidden = activeCount === 0;
+        badge.textContent = String(activeCount);
+        $('filterActiveText').textContent = activeCount > 0 ? `${activeCount} active filter${activeCount > 1 ? 's' : ''}` : '';
+
+        const total = state.transactions.length;
+        $('txCountLabel').textContent =
+          filtered.length === total
+            ? `${total} transaction${total === 1 ? '' : 's'}`
+            : `Showing ${filtered.length} of ${total} transactions`;
+
+        $('storageBadge').textContent = state.usingFallback ? 'Local storage' : 'IndexedDB';
+
+        renderBulkBar(filtered);
+
+        const container = $('txListContainer');
+        if (filtered.length === 0) {
+          if (total === 0) {
+            container.innerHTML = `
+              <div class="empty-state">
+                <div class="empty-icon" aria-hidden="true">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+                    <line x1="7" y1="9" x2="17" y2="9"></line>
+                    <line x1="7" y1="13" x2="13" y2="13"></line>
+                  </svg>
+                </div>
+                <h2>No transactions yet</h2>
+                <p>Record your first expense or income. Everything stays privately on your device.</p>
+                <button type="button" data-empty-action="add" class="btn btn-primary">+ Add Transaction</button>
+              </div>
+            `;
+          } else {
+            container.innerHTML = `
+              <div class="empty-state">
+                <h2>No matching transactions</h2>
+                <p>Try adjusting your search or clearing active filters.</p>
+                <button type="button" data-empty-action="clear" class="btn">Clear filters</button>
+              </div>
+            `;
+          }
+          return;
+        }
+
+        container.innerHTML = filtered
+          .map((t) => {
+            const isSelected = state.selectionMode && state.selectedIds.has(t.id);
+            const metaParts = [formatDate(t.date)];
+            if (t.vendor) metaParts.push(escapeHtml(t.vendor));
+
+            const pills = [];
+            if (t.account) pills.push(`<span class="tx-pill">${escapeHtml(t.account)}</span>`);
+            const catLabel = [t.category, t.subcategory].filter(Boolean).join(' · ');
+            if (catLabel) pills.push(`<span class="tx-pill">${escapeHtml(catLabel)}</span>`);
+
+            const noteIcon = t.notes && !showNotes
+              ? `<span class="tx-note-dot" title="Has notes" aria-label="Has notes">${NOTE_ICON_SVG}</span>`
+              : '';
+            const notesLine = t.notes && showNotes
+              ? `<div class="tx-notes-preview">${escapeHtml(t.notes)}</div>`
+              : '';
+            const checkboxHtml = state.selectionMode
+              ? `<span class="tx-check" aria-hidden="true">${isSelected ? CHECK_ICON_SVG : ''}</span>`
+              : '';
+            const ariaPressedAttr = state.selectionMode ? ` aria-pressed="${isSelected}"` : '';
+
+            return `
+              <button type="button" class="tx-row${isSelected ? ' selected' : ''}" data-id="${escapeHtml(t.id)}"${ariaPressedAttr}>
+                ${checkboxHtml}
+                <div class="tx-main">
+                  <div class="tx-title-line">
+                    <span class="tx-desc">${escapeHtml(t.description || t.vendor || 'Untitled')}</span>
+                    ${noteIcon}
+                  </div>
+                  <div class="tx-sub">
+                    <span class="tabular">${metaParts.join(' · ')}</span>
+                    ${pills.join('')}
+                  </div>
+                  ${notesLine}
+                </div>
+                <div class="tx-amount tabular ${t.type === 'income' ? 'income' : 'expense'}">
+                  ${formatMoney(t.amount, { type: t.type })}
+                </div>
+              </button>
+            `;
+          })
+          .join('');
+      }
+
+      // --- Multi-Select & Bulk Edit ---
+      function enterSelectionMode(enable, { render = true } = {}) {
+        state.selectionMode = Boolean(enable);
+        if (!state.selectionMode) {
+          state.selectedIds.clear();
+          resetBulkDeleteConfirm();
+        }
+        if (render) renderAll();
+      }
+
+      function toggleSelectRow(id, rowEl) {
+        const isSelected = !state.selectedIds.has(id);
+        if (isSelected) state.selectedIds.add(id);
+        else state.selectedIds.delete(id);
+
+        resetBulkDeleteConfirm();
+        if (rowEl) {
+          rowEl.classList.toggle('selected', isSelected);
+          rowEl.setAttribute('aria-pressed', String(isSelected));
+          const checkEl = rowEl.querySelector('.tx-check');
+          if (checkEl) checkEl.innerHTML = isSelected ? CHECK_ICON_SVG : '';
+        }
+        renderBulkBar(getFilteredTransactions());
+      }
+
+      function toggleSelectAllVisible() {
+        const filtered = getFilteredTransactions();
+        if (!filtered.length) return;
+        const allSelected = filtered.every((t) => state.selectedIds.has(t.id));
+        if (allSelected) {
+          for (const t of filtered) state.selectedIds.delete(t.id);
+        } else {
+          for (const t of filtered) state.selectedIds.add(t.id);
+        }
+        resetBulkDeleteConfirm();
+        renderAll();
+      }
+
+      function populateBulkSubcategorySelect(categoryVal) {
+        const subSel = $('bulkSubcategory');
+        if (categoryVal === '__clear__') {
+          setSelectOptions(subSel, [], {
+            extraOptions: [{ value: '__clear__', label: 'Clear sub-category' }],
+            value: '__clear__'
+          });
+          subSel.disabled = true;
+          return;
+        }
+        subSel.disabled = false;
+        const subs = categoryVal === '__keep__'
+          ? Array.from(new Set(state.categories.flatMap((c) => c.subcategories)))
+          : getSubcategoriesFor(categoryVal);
+
+        setSelectOptions(subSel, subs, {
+          extraOptions: [
+            { value: '__keep__', label: '— Keep existing —' },
+            { value: '__clear__', label: 'None (clear)' }
+          ],
+          value: categoryVal === '__keep__' ? '__keep__' : '__clear__'
+        });
+      }
+
+      function openBulkModal() {
+        const filtered = getFilteredTransactions();
+        renderBulkBar(filtered);
+        const count = state.selectedIds.size;
+        if (count === 0) return;
+
+        renderVendorDatalist();
+        $('bulkModalTitle').textContent = `Edit ${count} Transaction${count === 1 ? '' : 's'}`;
+        $('bulkModalSubtitle').textContent = 'Only fields you change will be updated across selected transactions.';
+        $('bulkType').value = '__keep__';
+
+        setSelectOptions($('bulkAccount'), state.accounts, {
+          extraOptions: [{ value: '__keep__', label: '— Keep existing —' }],
+          value: '__keep__'
+        });
+        setSelectOptions($('bulkCategory'), state.categories.map((c) => c.name), {
+          extraOptions: [
+            { value: '__keep__', label: '— Keep existing —' },
+            { value: '__clear__', label: 'Uncategorized (clear)' }
+          ],
+          value: '__keep__'
+        });
+
+        populateBulkSubcategorySelect('__keep__');
+        $('bulkVendor').value = '';
+        $('applyBulkBtn').textContent = `Apply to ${count}`;
+        $('bulkDialog').showModal();
+      }
+
+      async function handleBulkEditSubmit(e) {
+        e.preventDefault();
+        const ids = Array.from(state.selectedIds);
+        if (!ids.length) return;
+
+        const newType = $('bulkType').value;
+        const newAccount = $('bulkAccount').value;
+        const newCategory = $('bulkCategory').value;
+        const newSubcategory = $('bulkSubcategory').value;
+        const newVendor = $('bulkVendor').value.trim();
+
+        const hasChanges =
+          newType !== '__keep__' ||
+          newAccount !== '__keep__' ||
+          newCategory !== '__keep__' ||
+          newSubcategory !== '__keep__' ||
+          newVendor !== '';
+
+        if (!hasChanges) {
+          $('bulkDialog').close();
+          showToast('No changes selected');
+          return;
+        }
+
+        const idSet = new Set(ids);
+        const updatedItems = [];
+        const now = Date.now();
+
+        for (const tx of state.transactions) {
+          if (!idSet.has(tx.id)) continue;
+          if (newType !== '__keep__') tx.type = newType;
+          if (newAccount !== '__keep__') tx.account = newAccount;
+          if (newCategory === '__clear__') {
+            tx.category = '';
+            tx.subcategory = '';
+          } else {
+            if (newCategory !== '__keep__') tx.category = newCategory;
+            if (newSubcategory === '__clear__') tx.subcategory = '';
+            else if (newSubcategory !== '__keep__') tx.subcategory = newSubcategory;
+          }
+          if (newVendor !== '') tx.vendor = newVendor;
+          tx.updatedAt = now;
+          updatedItems.push(tx);
+        }
+
+        await Storage.putTransactions(updatedItems);
+        $('bulkDialog').close();
+        enterSelectionMode(false, { render: false });
+        renderFilterDropdowns();
+        renderAll();
+        showToast(`Updated ${updatedItems.length} transaction${updatedItems.length === 1 ? '' : 's'}`);
+      }
+
+      async function handleBulkDelete() {
+        const ids = Array.from(state.selectedIds);
+        if (!ids.length) return;
+        if (!state.confirmingBulkDelete) {
+          state.confirmingBulkDelete = true;
+          const btn = $('bulkDeleteBtn');
+          btn.textContent = `Confirm delete (${ids.length})?`;
+          btn.className = 'btn btn-danger-solid btn-xs';
+          return;
+        }
+        const idSet = new Set(ids);
+        state.transactions = state.transactions.filter((t) => !idSet.has(t.id));
+        await Storage.deleteTransactions(ids);
+        enterSelectionMode(false, { render: false });
+        renderFilterDropdowns();
+        renderAll();
+        showToast(`Deleted ${ids.length} transaction${ids.length === 1 ? '' : 's'}`);
+      }
+
+      // --- Transaction Dialog ---
+      function setFormType(type) {
+        state.formType = type;
+        $('typeExpenseBtn').className = 'type-btn' + (type === 'expense' ? ' active-expense' : '');
+        $('typeIncomeBtn').className = 'type-btn' + (type === 'income' ? ' active-income' : '');
+      }
+
+      function populateFormSubcategorySelect(categoryName, selectedSub = '') {
+        const subSel = $('txSubcategory');
+        const subs = [...getSubcategoriesFor(categoryName)];
+        if (selectedSub && !subs.includes(selectedSub)) subs.push(selectedSub);
+
+        if (!categoryName && !selectedSub) {
+          setSelectOptions(subSel, [], { emptyLabel: 'Select category first', value: '' });
+          subSel.disabled = true;
+          return;
+        }
+        subSel.disabled = false;
+        setSelectOptions(subSel, subs, { emptyLabel: 'None', value: selectedSub });
+      }
+
+      function populateFormSelects(selectedAccount = '', selectedCategory = '', selectedSubcategory = '') {
+        const accList = [...state.accounts];
+        if (selectedAccount && !accList.includes(selectedAccount)) accList.push(selectedAccount);
+        setSelectOptions($('txAccount'), accList.length ? accList : ['General'], {
+          value: selectedAccount || accList[0] || 'General'
+        });
+
+        const catNames = state.categories.map((c) => c.name);
+        if (selectedCategory && !catNames.includes(selectedCategory)) catNames.push(selectedCategory);
+        setSelectOptions($('txCategory'), catNames, {
+          emptyLabel: 'Uncategorized',
+          value: selectedCategory
+        });
+
+        populateFormSubcategorySelect(selectedCategory, selectedSubcategory);
+      }
+
+      function resetDeleteConfirm() {
+        state.confirmingDelete = false;
+        const delBtn = $('deleteTxBtn');
+        delBtn.textContent = 'Delete';
+        delBtn.className = 'btn btn-danger';
+      }
+
+      function openTxModal(tx = null) {
+        renderVendorDatalist();
+        $('formCurrencyPrefix').textContent = state.settings.currency || '$';
+        resetDeleteConfirm();
+
+        if (tx) {
+          state.editingId = tx.id;
+          $('txModalTitle').textContent = 'Edit Transaction';
+          setFormType(tx.type === 'income' ? 'income' : 'expense');
+          $('txAmount').value = Number(tx.amount).toFixed(2);
+          $('txDate').value = tx.date || todayISO();
+          $('txDescription').value = tx.description || '';
+          $('txVendor').value = tx.vendor || '';
+          $('txNotes').value = tx.notes || '';
+          populateFormSelects(tx.account || '', tx.category || '', tx.subcategory || '');
+          $('deleteTxBtn').hidden = false;
+        } else {
+          state.editingId = null;
+          $('txModalTitle').textContent = 'Add Transaction';
+          setFormType('expense');
+          $('txAmount').value = '';
+          $('txDate').value = todayISO();
+          $('txDescription').value = '';
+          $('txVendor').value = '';
+          $('txNotes').value = '';
+          populateFormSelects(state.accounts[0] || '', '', '');
+          $('deleteTxBtn').hidden = true;
+        }
+
+        $('txDialog').showModal();
+        $('txAmount').focus();
+      }
+
+      async function handleSaveTx(e) {
+        e.preventDefault();
+        const rawAmount = parseFloat($('txAmount').value);
+        if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+          $('txAmount').focus();
+          return;
+        }
+
+        const existing = state.editingId
+          ? state.transactions.find((t) => t.id === state.editingId)
+          : null;
+
+        const item = {
+          id: existing ? existing.id : generateId(),
+          type: state.formType,
+          amount: Math.round(rawAmount * 100) / 100,
+          date: $('txDate').value || todayISO(),
+          description: $('txDescription').value.trim(),
+          vendor: $('txVendor').value.trim(),
+          account: $('txAccount').value,
+          category: $('txCategory').value,
+          subcategory: $('txSubcategory').disabled ? '' : $('txSubcategory').value,
+          notes: $('txNotes').value.trim(),
+          createdAt: existing ? existing.createdAt : Date.now(),
+          updatedAt: Date.now()
+        };
+
+        if (existing) {
+          const idx = state.transactions.findIndex((t) => t.id === item.id);
+          if (idx >= 0) state.transactions[idx] = item;
+        } else {
+          state.transactions.push(item);
+        }
+        await Storage.putTransactions(item);
+
+        renderFilterDropdowns();
+        renderAll();
+        $('txDialog').close();
+        showToast(existing ? 'Transaction updated' : 'Transaction added');
+      }
+
+      async function handleDeleteTx() {
+        if (!state.editingId) return;
+        if (!state.confirmingDelete) {
+          state.confirmingDelete = true;
+          const delBtn = $('deleteTxBtn');
+          delBtn.textContent = 'Confirm delete?';
+          delBtn.className = 'btn btn-danger-solid';
+          return;
+        }
+        const id = state.editingId;
+        state.transactions = state.transactions.filter((t) => t.id !== id);
+        await Storage.deleteTransactions(id);
+        renderFilterDropdowns();
+        renderAll();
+        $('txDialog').close();
+        showToast('Transaction deleted');
+      }
+
+      // --- Manage & Settings Dialog ---
+      function openManageModal(tab = 'accounts') {
+        switchManageTab(tab);
+        renderManageAccounts();
+        renderManageCategories();
+        renderCurrencyUI();
+        applyDisplaySettingsUI();
+        $('importModeBox').hidden = true;
+        state.pendingImport = null;
+        $('manageDialog').showModal();
+      }
+
+      function switchManageTab(tabName) {
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          const active = btn.dataset.tab === tabName;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', String(active));
+        });
+        $('tabAccounts').hidden = tabName !== 'accounts';
+        $('tabCategories').hidden = tabName !== 'categories';
+        $('tabData').hidden = tabName !== 'data';
+      }
+
+      function renderManageAccounts() {
+        const el = $('accountsList');
+        if (!state.accounts.length) {
+          el.innerHTML = '<div class="manage-item"><span class="manage-item-name text-muted">No accounts yet</span></div>';
+          return;
+        }
+        el.innerHTML = state.accounts
+          .map(
+            (name, idx) => `
+              <div class="manage-item" data-index="${idx}">
+                <span class="manage-item-name">${escapeHtml(name)}</span>
+                <div class="manage-item-actions">
+                  <button type="button" class="btn btn-ghost btn-sm" data-action="rename-account">Rename</button>
+                  <button type="button" class="btn btn-ghost btn-sm text-danger" data-action="remove-account">Remove</button>
+                </div>
+              </div>
+            `
+          )
+          .join('');
+      }
+
+      async function handleAccountsListClick(e) {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const row = btn.closest('.manage-item');
+        const idx = Number(row.dataset.index);
+        const currentName = state.accounts[idx];
+        if (!currentName) return;
+
+        if (btn.dataset.action === 'remove-account') {
+          if (state.accounts.length <= 1) {
+            showToast('Keep at least one bank account');
+            return;
+          }
+          state.accounts.splice(idx, 1);
+          await Storage.saveMeta('accounts', state.accounts);
+          renderManageAccounts();
+          renderFilterDropdowns();
+          showToast(`Removed "${currentName}"`);
+          return;
+        }
+
+        if (btn.dataset.action === 'rename-account') {
+          startInlineRename(row, currentName, {
+            btnSize: 'btn-sm',
+            onCancel: renderManageAccounts,
+            onSave: async (newName) => {
+              if (!newName) return;
+              if (newName !== currentName && state.accounts.some((n) => n.toLowerCase() === newName.toLowerCase())) {
+                showToast('Account already exists');
+                return;
+              }
+              state.accounts[idx] = newName;
+              await Storage.saveMeta('accounts', state.accounts);
+              const modified = [];
+              for (const tx of state.transactions) {
+                if (tx.account === currentName) {
+                  tx.account = newName;
+                  modified.push(tx);
+                }
+              }
+              await Storage.putTransactions(modified);
+              renderManageAccounts();
+              renderFilterDropdowns();
+              renderAll();
+              showToast(`Renamed to "${newName}"`);
+            }
+          });
+        }
+      }
+
+      function renderManageCategories() {
+        const el = $('categoriesList');
+        if (!state.categories.length) {
+          el.innerHTML = '<div class="manage-list"><div class="manage-item"><span class="manage-item-name text-muted">No categories yet</span></div></div>';
+          return;
+        }
+
+        el.innerHTML = state.categories
+          .map((cat, idx) => {
+            const subChips = cat.subcategories.length
+              ? cat.subcategories
+                  .map(
+                    (sub, sIdx) => `
+                      <span class="subcat-chip">
+                        ${escapeHtml(sub)}
+                        <button type="button" data-action="remove-sub" data-cat-idx="${idx}" data-sub-idx="${sIdx}" aria-label="Remove ${escapeHtml(sub)}" title="Remove">×</button>
+                      </span>
+                    `
+                  )
+                  .join('')
+              : '<span class="hint-text">No sub-categories yet</span>';
+
+            return `
+              <div class="cat-card" data-cat-idx="${idx}">
+                <div class="cat-card-header">
+                  <span class="cat-card-title">${escapeHtml(cat.name)}</span>
+                  <div class="manage-item-actions">
+                    <button type="button" class="btn btn-ghost btn-xs" data-action="rename-cat">Rename</button>
+                    <button type="button" class="btn btn-ghost btn-xs text-danger" data-action="remove-cat">Remove</button>
+                  </div>
+                </div>
+                <div class="subcat-list">
+                  <div class="subcat-chips">${subChips}</div>
+                  <div class="subcat-add-row">
+                    <input type="text" class="input subcat-input" placeholder="Add sub-category to ${escapeHtml(cat.name)}..." autocomplete="off" />
+                    <button type="button" class="btn btn-sm" data-action="add-sub">Add</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      async function handleCategoriesListClick(e) {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const action = btn.dataset.action;
+
+        if (action === 'remove-sub') {
+          const cat = state.categories[Number(btn.dataset.catIdx)];
+          if (!cat) return;
+          const removed = cat.subcategories.splice(Number(btn.dataset.subIdx), 1)[0];
+          await Storage.saveMeta('categories', state.categories);
+          renderManageCategories();
+          renderFilterDropdowns();
+          showToast(`Removed "${removed}"`);
+          return;
+        }
+
+        const card = btn.closest('.cat-card');
+        const catIdx = Number(card.dataset.catIdx);
+        const cat = state.categories[catIdx];
+        if (!cat) return;
+
+        if (action === 'add-sub') {
+          const val = card.querySelector('.subcat-input').value.trim();
+          if (!val) return;
+          if (cat.subcategories.some((s) => s.toLowerCase() === val.toLowerCase())) {
+            showToast('Sub-category already exists');
+            return;
+          }
+          cat.subcategories.push(val);
+          await Storage.saveMeta('categories', state.categories);
+          renderManageCategories();
+          renderFilterDropdowns();
+          showToast(`Added "${val}"`);
+          return;
+        }
+
+        if (action === 'remove-cat') {
+          const removedName = cat.name;
+          state.categories.splice(catIdx, 1);
+          await Storage.saveMeta('categories', state.categories);
+          renderManageCategories();
+          renderFilterDropdowns();
+          showToast(`Removed "${removedName}"`);
+          return;
+        }
+
+        if (action === 'rename-cat') {
+          const header = card.querySelector('.cat-card-header');
+          startInlineRename(header, cat.name, {
+            btnSize: 'btn-xs',
+            onCancel: renderManageCategories,
+            onSave: async (newName) => {
+              if (!newName) return;
+              if (newName !== cat.name && state.categories.some((c) => c.name.toLowerCase() === newName.toLowerCase())) {
+                showToast('Category already exists');
+                return;
+              }
+              const oldName = cat.name;
+              cat.name = newName;
+              await Storage.saveMeta('categories', state.categories);
+              const modified = [];
+              for (const tx of state.transactions) {
+                if (tx.category === oldName) {
+                  tx.category = newName;
+                  modified.push(tx);
+                }
+              }
+              await Storage.putTransactions(modified);
+              renderManageCategories();
+              renderFilterDropdowns();
+              renderAll();
+              showToast(`Renamed to "${newName}"`);
+            }
+          });
+        }
+      }
+
+      function renderCurrencyUI() {
+        const cur = state.settings.currency || '$';
+        $('customCurrencyInput').value = cur;
+        document.querySelectorAll('#currencyPresets .chip-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.currency === cur);
+        });
+      }
+
+      async function updateSetting(key, value, toastMsg = null) {
+        state.settings[key] = value;
+        await Storage.saveMeta('settings', state.settings);
+        if (key === 'currency') renderCurrencyUI();
+        renderAll();
+        if (toastMsg) showToast(toastMsg);
+      }
+
+      // --- Export / Import ---
+      function triggerDownload(filename, content, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      function csvEscape(val, { safeText = false } = {}) {
+        let s = String(val ?? '');
+        if (safeText && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      }
+
+      function exportCSV() {
+        const rows = getFilteredTransactions();
+        const headers = ['Date', 'Type', 'Amount', 'Signed Amount', 'Description', 'Vendor', 'Bank Account', 'Category', 'Sub-category', 'Notes'];
+        const lines = [headers.join(',')];
+        for (const t of rows) {
+          const signed = t.type === 'income' ? Number(t.amount) : -Number(t.amount);
+          lines.push(
+            [
+              csvEscape(t.date),
+              csvEscape(t.type),
+              csvEscape(Number(t.amount).toFixed(2)),
+              csvEscape(signed.toFixed(2)),
+              csvEscape(t.description, { safeText: true }),
+              csvEscape(t.vendor, { safeText: true }),
+              csvEscape(t.account, { safeText: true }),
+              csvEscape(t.category, { safeText: true }),
+              csvEscape(t.subcategory || '', { safeText: true }),
+              csvEscape(t.notes, { safeText: true })
+            ].join(',')
+          );
+        }
+        triggerDownload(`ledger-transactions-${todayISO()}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
+        showToast(`Exported ${rows.length} transaction${rows.length === 1 ? '' : 's'} to CSV`);
+      }
+
+      function exportJSON() {
+        const payload = {
+          app: 'Ledger',
+          version: 2,
+          exportedAt: new Date().toISOString(),
+          settings: state.settings,
+          accounts: state.accounts,
+          categories: state.categories,
+          transactions: state.transactions
+        };
+        triggerDownload(
+          `ledger-backup-${todayISO()}.json`,
+          JSON.stringify(payload, null, 2),
+          'application/json;charset=utf-8'
+        );
+        showToast('JSON backup downloaded');
+      }
+
+      function handleImportFileSelected(e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (!parsed || !Array.isArray(parsed.transactions)) throw new Error('Invalid backup format');
+            state.pendingImport = parsed;
+            const accCount = Array.isArray(parsed.accounts) ? parsed.accounts.length : 0;
+            const catCount = Array.isArray(parsed.categories) ? parsed.categories.length : 0;
+            $('importPreviewText').textContent =
+              `Ready to import ${parsed.transactions.length} transactions, ${accCount} accounts, and ${catCount} categories.`;
+            $('importModeBox').hidden = false;
+          } catch {
+            showToast('Could not read backup file');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      }
+
+      function sanitizeTx(raw) {
+        return {
+          id: typeof raw.id === 'string' && raw.id ? raw.id : generateId(),
+          type: raw.type === 'income' ? 'income' : 'expense',
+          amount: Math.max(0, Math.round((Number(raw.amount) || 0) * 100) / 100),
+          date: typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : todayISO(),
+          description: String(raw.description || '').trim(),
+          vendor: String(raw.vendor || '').trim(),
+          account: String(raw.account || state.accounts[0] || 'Checking').trim(),
+          category: String(raw.category || '').trim(),
+          subcategory: String(raw.subcategory || '').trim(),
+          notes: String(raw.notes || '').trim(),
+          createdAt: Number(raw.createdAt) || Date.now(),
+          updatedAt: Number(raw.updatedAt) || Date.now()
+        };
+      }
+
+      async function applyImport(mode) {
+        const data = state.pendingImport;
+        if (!data) return;
+
+        const importedTxs = data.transactions.map(sanitizeTx);
+        const importedAccs = Array.isArray(data.accounts) ? data.accounts.filter(Boolean).map(String) : [];
+        const importedCats = Array.isArray(data.categories) ? normalizeCategories(data.categories) : [];
+
+        if (mode === 'replace') {
+          state.transactions = importedTxs;
+          state.accounts = importedAccs.length ? importedAccs : [...DEFAULT_ACCOUNTS];
+          state.categories = importedCats.length ? importedCats : cloneDefaultCategories();
+          if (data.settings && typeof data.settings === 'object') {
+            state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+          }
+        } else {
+          const map = new Map(state.transactions.map((t) => [t.id, t]));
+          for (const t of importedTxs) map.set(t.id, t);
+          state.transactions = Array.from(map.values());
+          state.accounts = Array.from(new Set([...state.accounts, ...importedAccs]));
+          state.categories = mergeCategoryTrees(state.categories, importedCats);
+        }
+
+        await Storage.replaceAll();
+        state.pendingImport = null;
+        $('importModeBox').hidden = true;
+        enterSelectionMode(false, { render: false });
+        renderManageAccounts();
+        renderManageCategories();
+        renderCurrencyUI();
+        renderFilterDropdowns();
+        renderAll();
+        showToast(mode === 'replace' ? 'Backup restored' : `Merged ${importedTxs.length} transactions`);
+      }
+
+      function clearFilters() {
+        state.filters = { query: '', account: '', category: '', subcategory: '', type: '', dateFrom: '', dateTo: '' };
+        $('searchInput').value = '';
+        $('filterAccount').value = '';
+        $('filterCategory').value = '';
+        $('filterSubcategory').value = '';
+        $('filterType').value = '';
+        $('filterDateFrom').value = '';
+        $('filterDateTo').value = '';
+        renderFilterSubcategoryDropdown();
+        renderAll();
+      }
+
+      // --- Event Wiring ---
+      function bindEvents() {
+        $('headerAddBtn').addEventListener('click', () => openTxModal());
+        $('fabAddBtn').addEventListener('click', () => openTxModal());
+        $('openManageBtn').addEventListener('click', () => openManageModal('accounts'));
+
+        bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], resetDeleteConfirm);
+        bindDialog($('bulkDialog'), ['closeBulkModalBtn', 'cancelBulkBtn']);
+        bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn']);
+
+        $('typeExpenseBtn').addEventListener('click', () => setFormType('expense'));
+        $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
+        $('txCategory').addEventListener('change', (e) => populateFormSubcategorySelect(e.target.value, ''));
+        $('txForm').addEventListener('submit', handleSaveTx);
+        $('deleteTxBtn').addEventListener('click', handleDeleteTx);
+
+        // Delegated list clicks (rows + empty-state buttons)
+        $('txListContainer').addEventListener('click', (e) => {
+          const emptyBtn = e.target.closest('button[data-empty-action]');
+          if (emptyBtn) {
+            if (emptyBtn.dataset.emptyAction === 'add') openTxModal();
+            else clearFilters();
+            return;
+          }
+          const row = e.target.closest('.tx-row');
+          if (!row) return;
+          const id = row.dataset.id;
+          if (state.selectionMode) {
+            toggleSelectRow(id, row);
+            return;
+          }
+          const tx = state.transactions.find((t) => t.id === id);
+          if (tx) openTxModal(tx);
+        });
+
+        // Multi-select & Bulk Actions
+        $('toggleSelectModeBtn').addEventListener('click', () => enterSelectionMode(!state.selectionMode));
+        $('bulkDoneBtn').addEventListener('click', () => enterSelectionMode(false));
+        $('bulkSelectAllBtn').addEventListener('click', toggleSelectAllVisible);
+        $('bulkEditBtn').addEventListener('click', openBulkModal);
+        $('bulkDeleteBtn').addEventListener('click', handleBulkDelete);
+        $('bulkCategory').addEventListener('change', (e) => populateBulkSubcategorySelect(e.target.value));
+        $('bulkEditForm').addEventListener('submit', handleBulkEditSubmit);
+
+        // Display & Search Toggles
+        $('quickShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
+        $('settingsShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
+        $('toggleSearchAmountsBtn').addEventListener('click', () => {
+          const next = !state.settings.searchAmounts;
+          updateSetting('searchAmounts', next, next ? 'Search includes amounts' : 'Search excludes amounts');
+        });
+        $('settingsSearchAmountsToggle').addEventListener('change', (e) => {
+          updateSetting('searchAmounts', e.target.checked, e.target.checked ? 'Search includes amounts' : 'Search excludes amounts');
+        });
+        $('densityControl').addEventListener('click', (e) => {
+          const btn = e.target.closest('.seg-btn');
+          if (!btn) return;
+          const d = btn.dataset.density;
+          updateSetting('density', d, `Line thickness: ${d.charAt(0).toUpperCase() + d.slice(1)}`);
+        });
+
+        // Search (debounced) & Filters
+        const debouncedRender = debounce(renderAll, 90);
+        $('searchInput').addEventListener('input', (e) => {
+          state.filters.query = e.target.value;
+          debouncedRender();
+        });
+
+        $('toggleFiltersBtn').addEventListener('click', () => {
+          const panel = $('filtersPanel');
+          panel.hidden = !panel.hidden;
+          $('toggleFiltersBtn').setAttribute('aria-expanded', String(!panel.hidden));
+        });
+
+        for (const [id, key] of [
+          ['filterAccount', 'account'],
+          ['filterSubcategory', 'subcategory'],
+          ['filterType', 'type'],
+          ['filterDateFrom', 'dateFrom'],
+          ['filterDateTo', 'dateTo']
+        ]) {
+          $(id).addEventListener('change', (e) => {
+            state.filters[key] = e.target.value;
+            renderAll();
+          });
+        }
+        $('filterCategory').addEventListener('change', (e) => {
+          state.filters.category = e.target.value;
+          renderFilterSubcategoryDropdown();
+          renderAll();
+        });
+        $('clearFiltersBtn').addEventListener('click', clearFilters);
+
+        // Manage Tabs & Lists
+        document.querySelectorAll('.tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchManageTab(btn.dataset.tab));
+        });
+
+        $('addAccountForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const val = $('newAccountInput').value.trim();
+          if (!val) return;
+          if (state.accounts.some((a) => a.toLowerCase() === val.toLowerCase())) {
+            showToast('Account already exists');
+            return;
+          }
+          state.accounts.push(val);
+          await Storage.saveMeta('accounts', state.accounts);
+          $('newAccountInput').value = '';
+          renderManageAccounts();
+          renderFilterDropdowns();
+          showToast(`Added "${val}"`);
+        });
+
+        $('addCategoryForm').addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const val = $('newCategoryInput').value.trim();
+          if (!val) return;
+          if (state.categories.some((c) => c.name.toLowerCase() === val.toLowerCase())) {
+            showToast('Category already exists');
+            return;
+          }
+          state.categories.push({ name: val, subcategories: [] });
+          await Storage.saveMeta('categories', state.categories);
+          $('newCategoryInput').value = '';
+          renderManageCategories();
+          renderFilterDropdowns();
+          showToast(`Added "${val}"`);
+        });
+
+        $('accountsList').addEventListener('click', handleAccountsListClick);
+        $('categoriesList').addEventListener('click', handleCategoriesListClick);
+        $('categoriesList').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && e.target.classList.contains('subcat-input')) {
+            e.preventDefault();
+            e.target.closest('.cat-card')?.querySelector('[data-action="add-sub"]')?.click();
+          }
+        });
+
+        $('currencyPresets').addEventListener('click', (e) => {
+          const btn = e.target.closest('.chip-btn');
+          if (btn) updateSetting('currency', btn.dataset.currency, `Currency set to ${btn.dataset.currency}`);
+        });
+        $('saveCurrencyBtn').addEventListener('click', () => {
+          const clean = $('customCurrencyInput').value.trim().slice(0, 5) || '$';
+          updateSetting('currency', clean, `Currency set to ${clean}`);
+        });
+
+        $('exportCsvBtn').addEventListener('click', exportCSV);
+        $('exportJsonBtn').addEventListener('click', exportJSON);
+        $('chooseImportBtn').addEventListener('click', () => $('importJsonInput').click());
+        $('importJsonInput').addEventListener('change', handleImportFileSelected);
+        $('importMergeBtn').addEventListener('click', () => applyImport('merge'));
+        $('importReplaceBtn').addEventListener('click', () => applyImport('replace'));
+        $('importCancelBtn').addEventListener('click', () => {
+          state.pendingImport = null;
+          $('importModeBox').hidden = true;
+        });
+      }
+
+      // --- Init ---
+      async function init() {
+        const { transactions, meta } = await Storage.loadAll();
+        if (!meta.initialized) {
+          state.transactions = [];
+          state.accounts = [...DEFAULT_ACCOUNTS];
+          state.categories = cloneDefaultCategories();
+          state.settings = { ...DEFAULT_SETTINGS };
+          await Storage.replaceAll();
+        } else {
+          state.transactions = Array.isArray(transactions) ? transactions : [];
+          state.accounts = Array.isArray(meta.accounts) && meta.accounts.length ? meta.accounts : [...DEFAULT_ACCOUNTS];
+          state.categories = normalizeCategories(meta.categories);
+          state.settings = {
+            ...DEFAULT_SETTINGS,
+            ...(meta.settings && typeof meta.settings === 'object' ? meta.settings : {})
+          };
+          if (Array.isArray(meta.categories) && meta.categories.some((c) => typeof c === 'string')) {
+            await Storage.saveMeta('categories', state.categories);
+          }
+        }
+
+        bindEvents();
+        renderFilterDropdowns();
+        renderAll();
+
+        if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
