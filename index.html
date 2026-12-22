@@ -1,7 +1,39 @@
 <!DOCTYPE html>
+<!--
+  ============================================================================
+  LEDGER — Personal Finance & Budget App (Single-File Architecture)
+  ============================================================================
+  HOW THIS APP IS STRUCTURED:
+  Everything lives in this one file (no build tools, no npm, no frameworks):
+    1. <style>  — Visual layout, colors, and responsive mobile rules (CSS)
+    2. <body>   — Semantic page structure, views, and popup dialogs (HTML)
+    3. <script> — Local database, budget math, rendering, and events (JS)
+
+  WHY VANILLA HTML/CSS/JS IN ONE FILE (instead of React/Vue/Next.js)?
+    - Zero external downloads: opens instantly even on slow mobile connections.
+    - Works 100% offline as a PWA (Progressive Web App) with sw.js.
+    - Easy to inspect or tweak directly on Android (e.g. in Acode) without a
+      build step or compiler.
+
+  JAVASCRIPT TABLE OF CONTENTS (jump to <script> below):
+    1. Config, Defaults & Cached Formatters
+    2. Application State (Single Source of Truth)
+    3. Storage Layer (IndexedDB + localStorage fallback)
+    4. Core Helpers (cents math, debounce, XSS escaping, dates)
+    5. Data Normalization & Backward-Compatible Migrations
+    6. Filtering & Search
+    7. View Rendering (Active-View Optimization)
+    8. Multi-Select & Bulk Actions
+    9. Transaction & Manage Dialogs
+   10. Budgets Engine (Two-Pass Allocation) & UI
+   11. Export & Import (CSV & JSON)
+   12. Event Wiring (Event Delegation) & Startup (init)
+  ============================================================================
+-->
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <!-- viewport-fit=cover lets full-screen modals use edge-to-edge space safely with env(safe-area-inset-*) -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Lightweight, offline-first personal transactions ledger for Android and desktop browsers." />
   <meta name="theme-color" content="#ffffff" />
@@ -9,6 +41,12 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <style>
+    /*
+      CSS Custom Properties ("Design Tokens")
+      Why define colors/radii/shadows in :root instead of repeating hex codes?
+      Changing --primary in one place updates buttons, active tabs, toggles,
+      and progress bars everywhere — and makes adding a dark theme later trivial.
+    */
     :root {
       --bg: #f6f7f9;
       --surface: #ffffff;
@@ -34,6 +72,12 @@
       --radius-lg: 16px;
     }
 
+    /*
+      border-box makes width/height include padding & border (much more predictable
+      than CSS's default content-box).
+      [hidden] uses !important so CSS display:flex/grid rules never accidentally
+      reveal an element that JS hid with el.hidden = true.
+    */
     *, *::before, *::after { box-sizing: border-box; }
     [hidden] { display: none !important; }
 
@@ -42,6 +86,8 @@
       padding: 0;
       background: var(--bg);
       color: var(--text);
+      /* System font stack: uses Roboto on Android, San Francisco on iOS/macOS, Segoe UI on Windows.
+         Zero network font downloads = faster load and native look on every device. */
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
       font-size: 15px;
       line-height: 1.45;
@@ -49,13 +95,17 @@
       -webkit-tap-highlight-color: transparent;
     }
 
+    /* Form controls don't inherit font/color by default in browsers; fix that here. */
     button, input, select, textarea { font: inherit; color: inherit; }
     button { cursor: pointer; }
+    /* :focus-visible shows a clear outline for keyboard navigation without noisy rings on mouse clicks */
+    button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    /* tabular-nums gives every digit (0-9) the exact same width so dollar columns align vertically */
     .tabular { font-variant-numeric: tabular-nums; }
     .text-danger { color: var(--danger); }
     .text-muted { color: var(--text-muted); }
 
-    /* Header */
+    /* Sticky frosted-glass header: stays visible while scrolling through long lists */
     .app-header {
       position: sticky;
       top: 0;
@@ -299,7 +349,11 @@
     }
     .bulk-bar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-    /* Transactions List & Density Modes */
+    /*
+      Transactions List & Density Modes
+      contain: layout style tells the browser each row's internal layout won't affect
+      outside elements, speeding up painting/scrolling when there are hundreds of rows.
+    */
     .tx-list {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -319,6 +373,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      contain: layout style;
       transition: background 0.12s ease;
     }
     .tx-row:last-child { border-bottom: none; }
@@ -397,7 +452,7 @@
     .tx-amount.income { color: var(--income); }
     .tx-amount.expense { color: var(--text); }
 
-    /* Density overrides (normal uses base rules) */
+    /* Density overrides: changing 1 class on .tx-list resizes every row via pure CSS (no JS loop!) */
     .tx-list.density-compact .tx-row { padding: 6px 12px; gap: 8px; }
     .tx-list.density-compact .tx-main { gap: 1px; }
     .tx-list.density-compact .tx-desc { font-size: 0.855rem; line-height: 1.25; }
@@ -436,7 +491,7 @@
     .empty-state h2 { margin: 0; font-size: 1rem; font-weight: 700; }
     .empty-state p { margin: 0; font-size: 0.875rem; color: var(--text-muted); max-width: 300px; }
 
-    /* Mobile FAB */
+    /* Mobile FAB (Floating Action Button): hidden on desktop, shown on <= 600px screens */
     .fab {
       position: fixed;
       right: 18px;
@@ -456,7 +511,16 @@
     .fab:hover { background: var(--primary-hover); }
     .fab:active { transform: scale(0.95); }
 
-    /* Native Dialogs */
+    /*
+      Native HTML <dialog> Modals
+      Why native <dialog> instead of a custom <div class="modal">?
+      - Free top-layer stacking (never fights z-index with headers or toasts).
+      - Built-in Escape key to close, backdrop pseudo-element (::backdrop),
+        and proper screen-reader modal semantics via showModal().
+      - Fixed height on desktop with flex-1 scrollable .modal-body keeps modal size
+        steady when switching tabs; 100dvh ("dynamic viewport height") handles mobile
+        browser address bars expanding/collapsing cleanly.
+    */
     dialog.modal {
       width: calc(100% - 32px);
       max-width: 490px;
@@ -809,6 +873,9 @@
       justify-content: space-between;
       gap: 10px;
     }
+    .data-title { margin: 0; font-size: 1rem; font-weight: 700; }
+    .data-subtitle { margin-top: 2px; }
+    .col-idx { width: 40px; }
     .data-card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -921,35 +988,6 @@
       letter-spacing: 0.04em;
       color: var(--text-muted);
     }
-    .budget-income-input-wrap {
-      display: flex;
-      align-items: center;
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-sm);
-      background: var(--surface);
-      padding: 0 10px;
-      max-width: 240px;
-      transition: border-color 0.14s ease, box-shadow 0.14s ease;
-    }
-    .budget-income-input-wrap:focus-within {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
-    }
-    .budget-income-input-wrap .budget-unit {
-      font-weight: 700;
-      color: var(--text-muted);
-      margin-right: 6px;
-      flex-shrink: 0;
-    }
-    .budget-income-input-wrap input {
-      width: 100%;
-      min-height: 36px;
-      border: none;
-      outline: none;
-      background: transparent;
-      font-size: 1rem;
-      font-weight: 700;
-    }
     .budget-income-actual {
       display: flex;
       flex-wrap: wrap;
@@ -959,6 +997,7 @@
       color: var(--text-secondary);
     }
 
+    /* minmax(0, 1fr) instead of plain 1fr lets long numbers ellipsize instead of stretching the grid */
     .budget-kpis {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1030,6 +1069,7 @@
       border-radius: var(--radius-md);
       box-shadow: var(--shadow-sm);
       overflow: hidden;
+      contain: layout style;
     }
     .budget-group-header {
       display: flex;
@@ -1163,6 +1203,7 @@
     .budget-progress-fill.warn { background: #d97706; }
     .budget-progress-fill.over { background: var(--expense); }
 
+    /* Shared input-with-unit-prefix wrapper (reused by Monthly Income & Budget modal inputs) */
     .budget-input-group {
       display: flex;
       align-items: center;
@@ -1172,6 +1213,7 @@
       padding: 0 10px;
       transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
+    /* :focus-within highlights the outer box when the inner borderless <input> is focused */
     .budget-input-group:focus-within {
       border-color: var(--primary);
       box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
@@ -1191,6 +1233,9 @@
       background: transparent;
       font-size: 0.94rem;
     }
+    .budget-income-input { max-width: 240px; }
+    .budget-income-input input { min-height: 36px; font-size: 1rem; font-weight: 700; }
+
     .budget-alloc-preview {
       padding: 9px 11px;
       border-radius: var(--radius-sm);
@@ -1202,7 +1247,11 @@
       line-height: 1.4;
     }
 
-    /* Mobile Adjustments */
+    /*
+      Responsive Mobile Layout (<= 600px)
+      On phones: swap header "+ Add" button for a thumb-friendly FAB, stack 2-column
+      grids, and expand dialogs to full-screen with safe-area padding for notches/gestures.
+    */
     @media (max-width: 600px) {
       .header-add-btn { display: none; }
       .fab { display: grid; }
@@ -1212,14 +1261,14 @@
       .summary-value { font-size: 0.95rem; }
       .form-grid, .welcome-grid, .data-grid-2 { grid-template-columns: 1fr; }
       .budget-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-      .budget-income-input-wrap { max-width: none; }
+      .budget-income-input { max-width: none; }
       .budget-month-nav { width: 100%; justify-content: space-between; }
       .budget-toolbar-actions { width: 100%; justify-content: flex-end; }
 
       dialog.modal {
         width: 100vw;
         max-width: 100vw;
-        height: 100vh;
+        height: 100vh;  /* Fallback for older browsers without dvh */
         height: 100dvh;
         max-height: 100dvh;
         margin: 0;
@@ -1426,7 +1475,8 @@
         <div class="budget-income-row">
           <div class="budget-income-field">
             <label for="budgetMonthlyIncomeInput">Monthly Income (manual for this month)</label>
-            <div class="budget-income-input-wrap">
+            <!-- inputmode="decimal" opens the numeric keypad with a decimal point on Android/iOS -->
+            <div class="budget-input-group budget-income-input">
               <span id="budgetIncomeCurrency" class="budget-unit">$</span>
               <input id="budgetMonthlyIncomeInput" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
             </div>
@@ -1474,12 +1524,12 @@
       <section id="budgetListContainer" class="budget-list" aria-label="Category budgets"></section>
     </div>
 
-    <!-- Raw Data View -->
+    <!-- Raw Data View (transparent read-only view of everything saved in the browser database) -->
     <div id="viewData" class="view-panel" hidden>
       <section class="data-header-card">
         <div>
-          <h2 style="margin:0;font-size:1rem;font-weight:700;">Raw Saved Data</h2>
-          <p class="hint-text" style="margin-top:2px;">Read-only view of everything stored locally (<span id="rawStorageLabel" class="mono">IndexedDB</span>), matching CSV &amp; JSON exports.</p>
+          <h2 class="data-title">Raw Saved Data</h2>
+          <p class="hint-text data-subtitle">Read-only view of everything stored locally (<span id="rawStorageLabel" class="mono">IndexedDB</span>), matching CSV &amp; JSON exports.</p>
         </div>
         <div class="backup-actions">
           <button type="button" id="dataExportCsvBtn" class="btn btn-sm">Export CSV</button>
@@ -1522,7 +1572,7 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th style="width:40px;">#</th>
+                  <th class="col-idx">#</th>
                   <th>Name</th>
                 </tr>
               </thead>
@@ -1843,7 +1893,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v1.6.0</span>
+              <span id="aboutVersion" class="tabular mono">v1.6.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -1864,13 +1914,23 @@
     </div>
   </dialog>
 
+  <!-- Toast notification bar: role="status" + aria-live="polite" lets screen readers announce feedback -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script>
+    /*
+      IIFE (Immediately Invoked Function Expression) + 'use strict':
+      Wrapping all code inside (() => { ... })() keeps our variables private so
+      nothing accidentally leaks onto the global `window` object or collides with
+      browser extensions. 'use strict' catches silent bugs like typos in variable names.
+    */
     (() => {
       'use strict';
 
-      const APP_VERSION = '1.6.0';
+      // =====================================================================
+      // 1. CONFIG, DEFAULTS & CACHED FORMATTERS
+      // =====================================================================
+      const APP_VERSION = '1.6.1';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -1895,7 +1955,13 @@
       const NOTE_ICON_SVG =
         '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>';
 
-      // Cached Intl formatters for fast list rendering
+      /*
+        Why create Intl formatters ONCE here instead of calling .toLocaleDateString()
+        or .toLocaleString() inside loops?
+        Every call to toLocaleString(locale, options) constructs a brand-new Intl
+        formatter under the hood, which is surprisingly slow across hundreds of rows.
+        Caching these 4 objects once makes list rendering dramatically faster!
+      */
       const moneyFmt = new Intl.NumberFormat(undefined, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
@@ -1905,16 +1971,28 @@
         day: 'numeric',
         year: 'numeric'
       });
+      const monthLongFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+      const monthShortFmt = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
 
+      // =====================================================================
+      // 2. APPLICATION STATE (Single Source of Truth)
+      // =====================================================================
+      /*
+        All live app data lives in this single `state` object.
+        Pattern: User action -> update `state` -> save to Storage -> re-render UI.
+        Why? Instead of storing data inside random HTML elements and trying to read
+        it back later, one central state object prevents views from drifting out of sync.
+      */
       const state = {
-        activeView: 'transactions',
+        activeView: 'transactions', // 'welcome' | 'transactions' | 'budgets' | 'data'
         transactions: [],
         accounts: [],
         categories: [], // Array of { name, description, allocType, allocValue, lastMonthBalance, subcategories: [...] }
-        budgets: { defaultIncome: 0, months: {} },
+        budgets: { defaultIncome: 0, months: {} }, // Per-month overrides: { 'YYYY-MM': { income, prevBalances: { 'Cat::Sub': number } } }
         budgetMonth: '',
         budgetHideZero: false,
         budgetEdit: null,
+        budgetEditSnapshot: null, // Cached snapshot while budget modal is open so typing stays instant
         confirmingBudgetDelete: false,
         settings: { ...DEFAULT_SETTINGS },
         filters: {
@@ -1927,7 +2005,7 @@
           dateTo: ''
         },
         selectionMode: false,
-        selectedIds: new Set(),
+        selectedIds: new Set(), // Set gives O(1) instant lookup vs O(N) Array.includes()
         confirmingBulkDelete: false,
         editingId: null,
         formType: 'expense',
@@ -1936,15 +2014,28 @@
         usingFallback: false
       };
 
-      // --- Storage Layer (IndexedDB with automatic localStorage fallback) ---
+      // =====================================================================
+      // 3. STORAGE LAYER (IndexedDB + Automatic localStorage Fallback)
+      // =====================================================================
+      /*
+        WHY INDEXEDDB INSTEAD OF JUST localStorage?
+        - localStorage is synchronous (freezes the screen while writing), limited to ~5MB,
+          and forces you to JSON.stringify the ENTIRE database every time you edit 1 row.
+        - IndexedDB is asynchronous (never blocks scrolling/typing), stores tens/hundreds
+          of megabytes, and lets us update or delete a single transaction record directly.
+        - We still keep localStorage as an automatic fallback in case IndexedDB is blocked
+          (e.g. certain private browsing modes or restricted embedded webviews).
+      */
       const Storage = (() => {
         let dbPromise = null;
 
+        // Opens (and caches) a single IndexedDB connection for the lifetime of the page
         function openDB() {
           if (dbPromise) return dbPromise;
           dbPromise = new Promise((resolve, reject) => {
             if (!('indexedDB' in window)) return reject(new Error('IndexedDB unavailable'));
             const req = indexedDB.open(DB_NAME, DB_VERSION);
+            // onupgradeneeded runs on first visit (or when DB_VERSION increases) to create tables ("object stores")
             req.onupgradeneeded = (e) => {
               const db = e.target.result;
               if (!db.objectStoreNames.contains('transactions')) {
@@ -1960,6 +2051,7 @@
           return dbPromise;
         }
 
+        // Tiny adapter turning callback-based IndexedDB requests into modern async/await Promises
         function idbReq(request) {
           return new Promise((resolve, reject) => {
             request.onsuccess = () => resolve(request.result);
@@ -1967,6 +2059,7 @@
           });
         }
 
+        // Runs a database transaction and waits until all writes are safely committed to disk
         async function withTx(stores, mode, fn) {
           const db = await openDB();
           const tx = db.transaction(stores, mode);
@@ -1994,13 +2087,16 @@
                 }
               })
             );
-          } catch {}
+          } catch (err) {
+            console.warn('Could not persist to localStorage fallback:', err);
+          }
         }
 
         async function loadAll() {
           try {
             const db = await openDB();
             const tx = db.transaction(['transactions', 'meta'], 'readonly');
+            // Promise.all reads both object stores in parallel instead of waiting one after the other
             const [transactions, metaRows] = await Promise.all([
               idbReq(tx.objectStore('transactions').getAll()),
               idbReq(tx.objectStore('meta').getAll())
@@ -2061,9 +2157,26 @@
         return { loadAll, saveMeta, putTransactions, deleteTransactions, replaceAll };
       })();
 
-      // --- Shared Helpers ---
+      // =====================================================================
+      // 4. CORE HELPERS (DOM, Money Math, Security, Dates)
+      // =====================================================================
+      // Short alias for document.getElementById — keeps DOM lookups crisp and readable
       const $ = (id) => document.getElementById(id);
 
+      /*
+        WHY INTEGER CENTS FOR MONEY MATH?
+        JavaScript stores numbers as binary floats (IEEE-754), where 0.1 + 0.2 === 0.30000000000000004!
+        If you sum hundreds of transactions as floats, totals can drift by a penny or show "-$0.00".
+        Converting dollars -> integer cents (e.g. $12.34 -> 1234) makes addition/subtraction 100% exact.
+      */
+      const toCents = (val) => Math.round((Number(val) || 0) * 100);
+      const roundMoney = (val) => toCents(val) / 100;
+
+      /*
+        Debounce: waits until the user pauses typing for `ms` milliseconds before running `fn`.
+        Why? Without debounce, typing "groceries" (9 letters) would re-filter and re-render
+        the entire list 9 times in a row instead of once when you pause.
+      */
       function debounce(fn, ms) {
         let timer = null;
         return (...args) => {
@@ -2072,15 +2185,19 @@
         };
       }
 
+      /*
+        XSS (Cross-Site Scripting) Protection:
+        Whenever we insert user-typed text into an HTML template string (`innerHTML`),
+        escaping special characters (&, <, >, ", ') ensures text like `<script>` or `A & B`
+        always renders as harmless plain text, never executable HTML.
+        Using one regex + lookup map is faster than 5 chained .replace() calls.
+      */
+      const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
       function escapeHtml(str) {
-        return String(str ?? '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
+        return String(str ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
       }
 
+      // Populates a <select> dropdown safely and preserves `value` if it still exists
       function setSelectOptions(el, items, { emptyLabel = null, extraOptions = [], value = '' } = {}) {
         const parts = [];
         for (const opt of extraOptions) {
@@ -2102,6 +2219,15 @@
         return el.value;
       }
 
+      // =====================================================================
+      // 5. DATA NORMALIZATION & BACKWARD-COMPATIBLE MIGRATIONS
+      // =====================================================================
+      /*
+        Why normalize data when loading or importing?
+        Older versions of Ledger stored categories as simple strings (e.g. "Food").
+        Normalizers accept both old and new formats and always return a clean, predictable
+        object shape — so the rest of the app never has to scatter null-checks everywhere.
+      */
       function normalizeBudgetItem(raw) {
         if (typeof raw === 'string') {
           return {
@@ -2119,8 +2245,8 @@
           name,
           description: String(raw.description || '').trim(),
           allocType: ['fixed', 'pct_income', 'pct_remainder'].includes(raw.allocType) ? raw.allocType : 'fixed',
-          allocValue: Math.max(0, Math.round((Number(raw.allocValue) || 0) * 100) / 100),
-          lastMonthBalance: Math.round((Number(raw.lastMonthBalance) || 0) * 100) / 100
+          allocValue: Math.max(0, roundMoney(raw.allocValue)),
+          lastMonthBalance: roundMoney(raw.lastMonthBalance)
         };
       }
 
@@ -2158,17 +2284,17 @@
       function normalizeBudgets(raw) {
         const out = { defaultIncome: 0, months: {} };
         if (!raw || typeof raw !== 'object') return out;
-        out.defaultIncome = Math.max(0, Math.round((Number(raw.defaultIncome) || 0) * 100) / 100);
+        out.defaultIncome = Math.max(0, roundMoney(raw.defaultIncome));
         if (raw.months && typeof raw.months === 'object') {
           for (const [ym, entry] of Object.entries(raw.months)) {
             if (!/^\d{4}-\d{2}$/.test(ym) || !entry || typeof entry !== 'object') continue;
             const clean = { prevBalances: {} };
             if (Number.isFinite(Number(entry.income)) && entry.income !== null && entry.income !== '') {
-              clean.income = Math.max(0, Math.round(Number(entry.income) * 100) / 100);
+              clean.income = Math.max(0, roundMoney(entry.income));
             }
             if (entry.prevBalances && typeof entry.prevBalances === 'object') {
               for (const [k, v] of Object.entries(entry.prevBalances)) {
-                if (Number.isFinite(Number(v))) clean.prevBalances[k] = Math.round(Number(v) * 100) / 100;
+                if (Number.isFinite(Number(v))) clean.prevBalances[k] = roundMoney(v);
               }
             }
             out.months[ym] = clean;
@@ -2177,6 +2303,7 @@
         return out;
       }
 
+      // Keeps per-month carryover keys ("Category::Sub") in sync when a user renames a category/sub-category
       function renameBudgetKeys(oldCat, newCat, oldSub, newSub) {
         for (const entry of Object.values(state.budgets.months)) {
           if (!entry || !entry.prevBalances) continue;
@@ -2198,6 +2325,7 @@
         }
       }
 
+      // Used during JSON "Merge" import to combine category trees without creating duplicates
       function mergeCategoryTrees(base, incoming) {
         const map = new Map(
           base.map((c) => [
@@ -2228,11 +2356,24 @@
         return (state.categories.find((c) => c.name === categoryName)?.subcategories || []).map((s) => s.name);
       }
 
+      /*
+        Why store dates as local 'YYYY-MM-DD' strings instead of Date timestamps?
+        1. 'YYYY-MM-DD' matches <input type="date"> directly.
+        2. Alphabetical order === chronological order ('2026-12-02' > '2026-11-30'), making
+           sorting and date-range filtering fast and bug-free.
+        3. Avoids timezone bugs where UTC midnight shifts a date backward by 1 day!
+      */
       function todayISO() {
         const d = new Date();
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       }
 
+      // Shared newest-first comparator reused by Transactions list and Raw Data table
+      function compareTransactionsDesc(a, b) {
+        return a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.createdAt || 0) - (a.createdAt || 0);
+      }
+
+      // Uses browser's built-in cryptographically random UUID when available, with a safe fallback
       function generateId() {
         return crypto?.randomUUID?.() || `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
       }
@@ -2247,6 +2388,7 @@
         return num < 0 ? `-${sym}${abs}` : `${sym}${abs}`;
       }
 
+      // Splits 'YYYY-MM-DD' into local year/month/day so new Date(y, m-1, d) never shifts timezones
       function formatDate(iso) {
         if (!iso) return '';
         const [y, m, d] = iso.split('-').map(Number);
@@ -2286,6 +2428,12 @@
         });
       }
 
+      /*
+        Wires standard close behaviors for a native <dialog>:
+        - Close/Cancel buttons call dialogEl.close()
+        - Clicking the dimmed backdrop fires a click directly on `dialogEl` itself
+          (because children fill the inner box), so `e.target === dialogEl` detects backdrop clicks cleanly.
+      */
       function bindDialog(dialogEl, closeBtnIds, onClose) {
         for (const id of closeBtnIds) {
           $(id).addEventListener('click', () => dialogEl.close());
@@ -2296,7 +2444,10 @@
         if (onClose) dialogEl.addEventListener('close', onClose);
       }
 
-      // --- Filtering & Search ---
+      // =====================================================================
+      // 6. FILTERING & SEARCH
+      // =====================================================================
+      // Lets users search amounts naturally: "45", "45.00", "$45", "-45.00", or "1,200"
       function matchesAmountQuery(tx, q) {
         const num = Number(tx.amount) || 0;
         const fixed = num.toFixed(2);
@@ -2345,7 +2496,7 @@
             }
             return true;
           })
-          .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.createdAt || 0) - (a.createdAt || 0)));
+          .sort(compareTransactionsDesc);
       }
 
       function getActiveFilterCount() {
@@ -2353,7 +2504,17 @@
         return [account, category, subcategory, type, dateFrom, dateTo].filter(Boolean).length;
       }
 
-      // --- Rendering ---
+      // =====================================================================
+      // 7. VIEW RENDERING (Active-View Optimization)
+      // =====================================================================
+      /*
+        ACTIVE-VIEW RENDERING:
+        Instead of rebuilding hidden tabs in the background every time something changes,
+        renderAll() ONLY re-renders whichever tab is currently visible (`state.activeView`).
+        When you switch tabs via switchView(), that view renders fresh on demand.
+        Why? If you have 2,000 transactions and you're editing a budget, there's no reason
+        to waste CPU filtering and rebuilding 2,000 hidden transaction rows on every edit.
+      */
       function renderFilterDropdowns() {
         const allAccounts = Array.from(
           new Set([...state.accounts, ...state.transactions.map((t) => t.account).filter(Boolean)])
@@ -2446,7 +2607,7 @@
           return;
         }
 
-        // Keep selection strictly scoped to currently visible filtered transactions
+        // Safety: prune any selected IDs that are no longer visible under current search/filters
         const visibleIds = new Set(filtered.map((t) => t.id));
         for (const id of Array.from(state.selectedIds)) {
           if (!visibleIds.has(id)) state.selectedIds.delete(id);
@@ -2464,16 +2625,15 @@
         if (count === 0) resetBulkDeleteConfirm();
       }
 
-      function renderAll() {
-        applyDisplaySettingsUI();
+      function renderTransactions() {
         const filtered = getFilteredTransactions();
         const showNotes = Boolean(state.settings.showNotes);
 
-        // Sum in integer cents to prevent floating-point drift and -$0.00
+        // Sum in integer cents so totals never drift by $0.01 or print "-$0.00"
         let incomeCents = 0;
         let expenseCents = 0;
         for (const t of filtered) {
-          const cents = Math.round((Number(t.amount) || 0) * 100);
+          const cents = toCents(t.amount);
           if (t.type === 'income') incomeCents += cents;
           else expenseCents += cents;
         }
@@ -2498,12 +2658,7 @@
             : `Showing ${filtered.length} of ${total} transactions`;
 
         $('storageBadge').textContent = state.usingFallback ? 'Local storage' : 'IndexedDB';
-
         renderBulkBar(filtered);
-        renderWelcome();
-        renderAbout();
-        if (state.activeView === 'budgets') renderBudgets();
-        if (state.activeView === 'data') renderRawData();
 
         const container = $('txListContainer');
         if (filtered.length === 0) {
@@ -2534,6 +2689,13 @@
           return;
         }
 
+        /*
+          Why build one big HTML string and set container.innerHTML ONCE instead of
+          calling document.createElement() + appendChild() inside a loop?
+          Assigning innerHTML once lets the browser parse all rows in a single batch
+          (one DOM update, one layout pass), which is much faster on mobile browsers.
+          Every user string is escaped with escapeHtml() so this stays 100% XSS-safe.
+        */
         container.innerHTML = filtered
           .map((t) => {
             const isSelected = state.selectionMode && state.selectedIds.has(t.id);
@@ -2579,7 +2741,17 @@
           .join('');
       }
 
-      // --- Views (Welcome, Budgets, Raw Data, About) ---
+      function renderAll() {
+        applyDisplaySettingsUI();
+        if (state.activeView === 'transactions') renderTransactions();
+        else if (state.activeView === 'welcome') renderWelcome();
+        else if (state.activeView === 'budgets') renderBudgets();
+        else if (state.activeView === 'data') renderRawData();
+        // Only update Manage -> About counters if the Manage dialog is currently open
+        if ($('manageDialog').open) renderAbout();
+      }
+
+      // Switches the visible top-level tab and renders only that newly active view
       function switchView(viewName) {
         state.activeView = viewName;
         document.querySelectorAll('.nav-btn').forEach((btn) => {
@@ -2593,9 +2765,7 @@
         $('viewBudgets').hidden = viewName !== 'budgets';
         $('viewData').hidden = viewName !== 'data';
 
-        if (viewName === 'welcome') renderWelcome();
-        else if (viewName === 'budgets') renderBudgets();
-        else if (viewName === 'data') renderRawData();
+        renderAll();
       }
 
       function renderWelcome() {
@@ -2617,9 +2787,7 @@
       }
 
       function renderRawData() {
-        const sortedTxs = [...state.transactions].sort((a, b) =>
-          a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.createdAt || 0) - (a.createdAt || 0)
-        );
+        const sortedTxs = [...state.transactions].sort(compareTransactionsDesc);
         $('rawTxCount').textContent = String(sortedTxs.length);
         $('rawStorageLabel').textContent = state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
 
@@ -2690,7 +2858,9 @@
           .join('');
       }
 
-      // --- Multi-Select & Bulk Edit ---
+      // =====================================================================
+      // 8. MULTI-SELECT & BULK EDIT
+      // =====================================================================
       function enterSelectionMode(enable, { render = true } = {}) {
         state.selectionMode = Boolean(enable);
         if (!state.selectionMode) {
@@ -2700,6 +2870,11 @@
         if (render) renderAll();
       }
 
+      /*
+        Notice how tapping one row in selection mode toggles ONLY that row's class
+        and checkbox icon directly instead of calling renderAll() to rebuild the
+        whole list. That keeps tapping checkboxes instantaneous even with 1,000+ rows!
+      */
       function toggleSelectRow(id, rowEl) {
         const isSelected = !state.selectedIds.has(id);
         if (isSelected) state.selectedIds.add(id);
@@ -2946,7 +3121,7 @@
         const item = {
           id: existing ? existing.id : generateId(),
           type: state.formType,
-          amount: Math.round(rawAmount * 100) / 100,
+          amount: roundMoney(rawAmount),
           date: $('txDate').value || todayISO(),
           description: $('txDescription').value.trim(),
           vendor: $('txVendor').value.trim(),
@@ -2972,6 +3147,12 @@
         showToast(existing ? 'Transaction updated' : 'Transaction added');
       }
 
+      /*
+        Two-tap inline delete confirmation:
+        Why turn the button into "Confirm delete?" instead of calling window.confirm()?
+        Native browser confirm() popups freeze the page, look dated on Android, and
+        can be blocked in some webviews. A 2nd tap on the same button is safer and smoother.
+      */
       async function handleDeleteTx() {
         if (!state.editingId) return;
         if (!state.confirmingDelete) {
@@ -2990,7 +3171,9 @@
         showToast('Transaction deleted');
       }
 
-      // --- Manage & Settings Dialog ---
+      // =====================================================================
+      // 9. MANAGE & SETTINGS DIALOG (Accounts, Display, Backup)
+      // =====================================================================
       function openManageModal(tab = 'accounts') {
         switchManageTab(tab === 'categories' ? 'accounts' : tab);
         renderManageAccounts();
@@ -3084,7 +3267,24 @@
         }
       }
 
-      // --- Budgets Engine & UI ---
+      // =====================================================================
+      // 10. BUDGETS ENGINE (Two-Pass Allocation) & UI
+      // =====================================================================
+      /*
+        HOW THE BUDGET MATH WORKS (Two-Pass Allocation Algorithm):
+        Each category or sub-category has one of 3 monthly allocation modes:
+          1. 'fixed'         -> exact dollar amount (e.g. $1,500)
+          2. 'pct_income'    -> % of the manual monthly income entered for the month
+          3. 'pct_remainder' -> % of whatever income is LEFT OVER after (1) and (2)
+
+        Why TWO passes instead of one?
+        You can't know how big the "remainder pool" is until EVERY 'fixed' and
+        'pct_income' bucket has been added up first!
+          - Pass 1: Sum all 'fixed' and 'pct_income' buckets -> Remainder Pool = max(0, Income - Pass1).
+          - Pass 2: Multiply each 'pct_remainder' bucket's % by the Remainder Pool.
+          - Live Balance for every bucket = End of Last Month + Monthly Budget + Month Transactions
+            (expenses are negative, refunds/income in that category are positive).
+      */
       function currentMonthISO() {
         const d = new Date();
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -3099,14 +3299,12 @@
       function formatMonthLabel(ym, short = false) {
         const [y, m] = ym.split('-').map(Number);
         if (!y || !m) return ym;
-        return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
-          month: short ? 'short' : 'long',
-          year: 'numeric'
-        });
+        return (short ? monthShortFmt : monthLongFmt).format(new Date(y, m - 1, 1));
       }
 
       function monthDateBounds(ym) {
         const [y, m] = ym.split('-').map(Number);
+        // Day 0 of month `m` (1-indexed) gives the exact last day of month `m` (handles 28/29/30/31 & leap years!)
         const lastDay = new Date(y, m, 0).getDate();
         return {
           from: `${ym}-01`,
@@ -3114,6 +3312,7 @@
         };
       }
 
+      // Unique composite key identifying a category (or category + sub-category) bucket
       function budgetKey(catName, subName = '') {
         return `${catName}::${subName || ''}`;
       }
@@ -3128,23 +3327,23 @@
       function getBudgetMonthIncomeCents(ym) {
         const entry = state.budgets.months[ym];
         const raw = entry && Number.isFinite(entry.income) ? entry.income : state.budgets.defaultIncome;
-        return Math.round((Number(raw) || 0) * 100);
+        return toCents(raw);
       }
 
       function getPrevBalanceCents(ym, catName, subName, fallbackVal) {
         const key = budgetKey(catName, subName);
         const entry = state.budgets.months[ym];
         if (entry && entry.prevBalances && Number.isFinite(entry.prevBalances[key])) {
-          return Math.round(entry.prevBalances[key] * 100);
+          return toCents(entry.prevBalances[key]);
         }
-        return Math.round((Number(fallbackVal) || 0) * 100);
+        return toCents(fallbackVal);
       }
 
       function computeBudgetSnapshot(ym) {
         const manualIncomeCents = getBudgetMonthIncomeCents(ym);
         let actualIncomeCents = 0;
 
-        // Aggregate live transaction activity for selected month
+        // Step A: Aggregate this month's live transaction activity into a Map by bucket key (O(T))
         const activityByKey = new Map();
         const catSet = new Set(state.categories.map((c) => c.name));
         const subMapByCat = new Map(
@@ -3152,10 +3351,11 @@
         );
         let uncategorizedActivityCents = 0;
         let uncategorizedTxCount = 0;
+        const monthPrefix = ym + '-';
 
         for (const t of state.transactions) {
-          if (!t.date || !t.date.startsWith(ym + '-')) continue;
-          const cents = Math.round((Number(t.amount) || 0) * 100);
+          if (!t.date || !t.date.startsWith(monthPrefix)) continue;
+          const cents = toCents(t.amount);
           if (t.type === 'income') actualIncomeCents += cents;
           const delta = t.type === 'income' ? cents : -cents;
 
@@ -3171,8 +3371,14 @@
           activityByKey.set(key, (activityByKey.get(key) || 0) + delta);
         }
 
-        // Collect all active line-item buckets
+        // Step B: Build flat bucket list AND pre-group by category index in one O(N) pass
         const buckets = [];
+        const bucketsByCat = state.categories.map(() => []);
+        const addBucket = (bucket) => {
+          buckets.push(bucket);
+          bucketsByCat[bucket.catIdx].push(bucket);
+        };
+
         for (let catIdx = 0; catIdx < state.categories.length; catIdx++) {
           const cat = state.categories[catIdx];
           const hasSubs = cat.subcategories.length > 0;
@@ -3186,7 +3392,7 @@
             directActivityCents !== 0;
 
           if (includeDirect) {
-            buckets.push({
+            addBucket({
               key: directKey,
               catIdx,
               subIdx: -1,
@@ -3205,7 +3411,7 @@
           for (let subIdx = 0; subIdx < cat.subcategories.length; subIdx++) {
             const sub = cat.subcategories[subIdx];
             const key = budgetKey(cat.name, sub.name);
-            buckets.push({
+            addBucket({
               key,
               catIdx,
               subIdx,
@@ -3228,7 +3434,7 @@
         let pctRemainderSum = 0;
         for (const b of buckets) {
           if (b.allocType === 'fixed') {
-            b.allocCents = Math.round(b.allocValue * 100);
+            b.allocCents = toCents(b.allocValue);
             fixedAndPctIncomeCents += b.allocCents;
           } else if (b.allocType === 'pct_income') {
             pctIncomeSum += b.allocValue;
@@ -3240,9 +3446,12 @@
           }
         }
 
-        // Pass 2: % of Remainder
+        // Pass 2: % of Remainder + Live Balance totals
         const remainderPoolCents = Math.max(0, manualIncomeCents - fixedAndPctIncomeCents);
         let pctRemainderCents = 0;
+        let totalPrevCents = 0;
+        let totalActivityCents = 0;
+        let totalLiveCents = 0;
         for (const b of buckets) {
           if (b.allocType === 'pct_remainder') {
             b.allocCents = Math.round(remainderPoolCents * (b.allocValue / 100));
@@ -3250,38 +3459,38 @@
           }
           b.availableCents = b.prevCents + b.allocCents;
           b.liveCents = b.availableCents + b.activityCents;
+          if (b.allocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0) {
+            totalPrevCents += b.prevCents;
+            totalActivityCents += b.activityCents;
+            totalLiveCents += b.liveCents;
+          }
         }
 
         const totalAllocatedCents = fixedAndPctIncomeCents + pctRemainderCents;
         const unallocatedCents = manualIncomeCents - totalAllocatedCents;
 
-        let totalPrevCents = 0;
-        let totalActivityCents = 0;
-        let totalLiveCents = 0;
-        for (const b of buckets) {
-          const isTracked = b.allocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0;
-          if (!isTracked) continue;
-          totalPrevCents += b.prevCents;
-          totalActivityCents += b.activityCents;
-          totalLiveCents += b.liveCents;
-        }
-
-        // Group buckets by category index
+        // Roll up group subtotals directly from pre-grouped bucketsByCat (no repeated .filter())
         const groups = state.categories.map((cat, catIdx) => {
-          const items = buckets.filter((b) => b.catIdx === catIdx);
-          const groupAllocCents = items.reduce((s, b) => s + b.allocCents, 0);
-          const groupPrevCents = items.reduce((s, b) => s + b.prevCents, 0);
-          const groupActivityCents = items.reduce((s, b) => s + b.activityCents, 0);
-          const groupLiveCents = items.reduce((s, b) => s + b.liveCents, 0);
+          const items = bucketsByCat[catIdx];
+          let allocCents = 0;
+          let prevCents = 0;
+          let activityCents = 0;
+          let liveCents = 0;
+          for (const b of items) {
+            allocCents += b.allocCents;
+            prevCents += b.prevCents;
+            activityCents += b.activityCents;
+            liveCents += b.liveCents;
+          }
           return {
             cat,
             catIdx,
             items,
             hasSubs: cat.subcategories.length > 0,
-            allocCents: groupAllocCents,
-            prevCents: groupPrevCents,
-            activityCents: groupActivityCents,
-            liveCents: groupLiveCents
+            allocCents,
+            prevCents,
+            activityCents,
+            liveCents
           };
         });
 
@@ -3484,6 +3693,7 @@
           .join('');
       }
 
+      // Copies every bucket's ending live balance from the previous month into this month's starting balances
       async function rolloverFromPrevMonth() {
         const ym = state.budgetMonth || currentMonthISO();
         const prevYm = shiftMonth(ym, -1);
@@ -3495,9 +3705,19 @@
           entry.prevBalances[b.key] = Math.round(b.liveCents) / 100;
         }
         await Storage.saveMeta('budgets', state.budgets);
-        renderBudgets();
-        if (state.activeView === 'data') renderRawData();
+        renderAll();
         showToast(`Rolled over balances from ${formatMonthLabel(prevYm, true)}`);
+      }
+
+      // Shared helper used by both manual income typing and the "Use actual" button
+      async function setMonthlyIncome(ym, amount) {
+        const val = Math.max(0, roundMoney(amount));
+        const entry = getBudgetMonthEntry(ym, true);
+        entry.income = val;
+        if (!state.budgets.defaultIncome) state.budgets.defaultIncome = val;
+        await Storage.saveMeta('budgets', state.budgets);
+        renderAll();
+        return val;
       }
 
       function resetBudgetDeleteConfirm() {
@@ -3507,12 +3727,13 @@
         btn.className = 'btn btn-danger';
       }
 
+      // Live preview inside the Budget modal — reuses cached state.budgetEditSnapshot so typing never rescans all transactions
       function updateBudgetAllocPreview() {
         const allocType = $('budgetAllocType').value;
         const allocVal = Math.max(0, parseFloat($('budgetAllocValue').value) || 0);
         const prevVal = parseFloat($('budgetPrevBalance').value) || 0;
         const ym = state.budgetMonth || currentMonthISO();
-        const snap = computeBudgetSnapshot(ym);
+        const snap = state.budgetEditSnapshot || computeBudgetSnapshot(ym);
         const cur = state.settings.currency || '$';
 
         $('budgetAllocUnit').textContent = allocType === 'fixed' ? cur : '%';
@@ -3521,13 +3742,13 @@
         let calcCents = 0;
         let note = '';
         if (allocType === 'fixed') {
-          calcCents = Math.round(allocVal * 100);
+          calcCents = toCents(allocVal);
           note = `Fixed monthly allocation: ${formatMoney(calcCents / 100)}`;
         } else if (allocType === 'pct_income') {
           calcCents = Math.round(snap.manualIncomeCents * (allocVal / 100));
           note = `${allocVal}% of ${formatMoney(snap.manualIncomeCents / 100)} monthly income = ${formatMoney(calcCents / 100)}`;
         } else {
-          // Estimate remainder pool excluding current item if it was fixed/pct_income
+          // If this item used to be fixed/% of income, exclude its old amount from the Pass-1 sum so the preview reflects switching modes
           let baseFixedPct = snap.fixedAndPctIncomeCents;
           const ctx = state.budgetEdit;
           if (ctx && (ctx.mode === 'edit-cat' || ctx.mode === 'edit-sub')) {
@@ -3545,14 +3766,15 @@
           note = `${allocVal}% of ${formatMoney(remPool / 100)} remainder pool = ${formatMoney(calcCents / 100)}`;
         }
 
-        const startTotal = Math.round(prevVal * 100) + calcCents;
+        const startTotal = toCents(prevVal) + calcCents;
         $('budgetAllocPreview').textContent = `${note} · Starting total: ${formatMoney(startTotal / 100)}`;
       }
 
       function openBudgetItemModal({ mode, catIdx = -1, subIdx = -1 }) {
-        state.budgetEdit = { mode, catIdx, subIdx };
-        resetBudgetDeleteConfirm();
         const ym = state.budgetMonth || currentMonthISO();
+        state.budgetEdit = { mode, catIdx, subIdx };
+        state.budgetEditSnapshot = computeBudgetSnapshot(ym);
+        resetBudgetDeleteConfirm();
         const cat = catIdx >= 0 ? state.categories[catIdx] : null;
         const sub = cat && subIdx >= 0 ? cat.subcategories[subIdx] : null;
 
@@ -3600,6 +3822,7 @@
         $('budgetItemName').focus();
       }
 
+      // Unified save handler for all 4 modal modes (add/edit category or sub-category) — keeps persistence DRY
       async function handleBudgetItemSave(e) {
         e.preventDefault();
         const ctx = state.budgetEdit;
@@ -3614,140 +3837,76 @@
         const allocType = ['fixed', 'pct_income', 'pct_remainder'].includes($('budgetAllocType').value)
           ? $('budgetAllocType').value
           : 'fixed';
-        const allocValue = Math.max(0, Math.round((parseFloat($('budgetAllocValue').value) || 0) * 100) / 100);
-        const prevBalance = Math.round((parseFloat($('budgetPrevBalance').value) || 0) * 100) / 100;
+        const allocValue = Math.max(0, roundMoney(parseFloat($('budgetAllocValue').value) || 0));
+        const prevBalance = roundMoney(parseFloat($('budgetPrevBalance').value) || 0);
         const ym = state.budgetMonth || currentMonthISO();
+        const isEdit = ctx.mode === 'edit-cat' || ctx.mode === 'edit-sub';
+        const isDuplicate = (list, excludeName = '') =>
+          list.some((item) => item.name !== excludeName && item.name.toLowerCase() === name.toLowerCase());
 
+        let bucketKeyToSave = '';
         if (ctx.mode === 'add-cat') {
-          if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-            showToast('Category already exists');
-            return;
-          }
-          state.categories.push({
-            name,
-            description,
-            allocType,
-            allocValue,
-            lastMonthBalance: prevBalance,
-            subcategories: []
-          });
-          if (prevBalance !== 0) {
-            const entry = getBudgetMonthEntry(ym, true);
-            if (!entry.prevBalances) entry.prevBalances = {};
-            entry.prevBalances[budgetKey(name, '')] = prevBalance;
-          }
-          await Storage.saveMeta('categories', state.categories);
-          await Storage.saveMeta('budgets', state.budgets);
-          $('budgetDialog').close();
-          renderFilterDropdowns();
-          renderAll();
-          showToast(`Added "${name}"`);
-          return;
-        }
+          if (isDuplicate(state.categories)) return showToast('Category already exists');
+          state.categories.push({ name, description, allocType, allocValue, lastMonthBalance: prevBalance, subcategories: [] });
+          bucketKeyToSave = budgetKey(name, '');
+        } else {
+          const cat = state.categories[ctx.catIdx];
+          if (!cat) return;
 
-        const cat = state.categories[ctx.catIdx];
-        if (!cat) return;
-
-        if (ctx.mode === 'add-sub') {
-          if (cat.subcategories.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
-            showToast('Sub-category already exists');
-            return;
-          }
-          cat.subcategories.push({
-            name,
-            description,
-            allocType,
-            allocValue,
-            lastMonthBalance: prevBalance
-          });
-          if (prevBalance !== 0) {
-            const entry = getBudgetMonthEntry(ym, true);
-            if (!entry.prevBalances) entry.prevBalances = {};
-            entry.prevBalances[budgetKey(cat.name, name)] = prevBalance;
-          }
-          await Storage.saveMeta('categories', state.categories);
-          await Storage.saveMeta('budgets', state.budgets);
-          $('budgetDialog').close();
-          renderFilterDropdowns();
-          renderAll();
-          showToast(`Added "${name}"`);
-          return;
-        }
-
-        if (ctx.mode === 'edit-cat') {
-          const oldName = cat.name;
-          if (name !== oldName && state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-            showToast('Category already exists');
-            return;
-          }
-          cat.name = name;
-          cat.description = description;
-          cat.allocType = allocType;
-          cat.allocValue = allocValue;
-          cat.lastMonthBalance = prevBalance;
-
-          if (name !== oldName) {
-            renameBudgetKeys(oldName, name, null, null);
-            const modified = [];
-            for (const tx of state.transactions) {
-              if (tx.category === oldName) {
-                tx.category = name;
-                modified.push(tx);
+          if (ctx.mode === 'add-sub') {
+            if (isDuplicate(cat.subcategories)) return showToast('Sub-category already exists');
+            cat.subcategories.push({ name, description, allocType, allocValue, lastMonthBalance: prevBalance });
+            bucketKeyToSave = budgetKey(cat.name, name);
+          } else if (ctx.mode === 'edit-cat') {
+            const oldName = cat.name;
+            if (isDuplicate(state.categories, oldName)) return showToast('Category already exists');
+            Object.assign(cat, { name, description, allocType, allocValue, lastMonthBalance: prevBalance });
+            if (name !== oldName) {
+              renameBudgetKeys(oldName, name, null, null);
+              const modified = [];
+              for (const tx of state.transactions) {
+                if (tx.category === oldName) {
+                  tx.category = name;
+                  modified.push(tx);
+                }
               }
+              await Storage.putTransactions(modified);
             }
-            await Storage.putTransactions(modified);
+            bucketKeyToSave = budgetKey(name, '');
+          } else if (ctx.mode === 'edit-sub') {
+            const sub = cat.subcategories[ctx.subIdx];
+            if (!sub) return;
+            const oldSubName = sub.name;
+            if (isDuplicate(cat.subcategories, oldSubName)) return showToast('Sub-category already exists');
+            Object.assign(sub, { name, description, allocType, allocValue, lastMonthBalance: prevBalance });
+            if (name !== oldSubName) {
+              renameBudgetKeys(cat.name, cat.name, oldSubName, name);
+              const modified = [];
+              for (const tx of state.transactions) {
+                if (tx.category === cat.name && tx.subcategory === oldSubName) {
+                  tx.subcategory = name;
+                  modified.push(tx);
+                }
+              }
+              await Storage.putTransactions(modified);
+            }
+            bucketKeyToSave = budgetKey(cat.name, name);
           }
+        }
 
+        // Persist carryover balance for the active month (always on edit, or if non-zero on add)
+        if (isEdit || prevBalance !== 0) {
           const entry = getBudgetMonthEntry(ym, true);
           if (!entry.prevBalances) entry.prevBalances = {};
-          entry.prevBalances[budgetKey(name, '')] = prevBalance;
-
-          await Storage.saveMeta('categories', state.categories);
-          await Storage.saveMeta('budgets', state.budgets);
-          $('budgetDialog').close();
-          renderFilterDropdowns();
-          renderAll();
-          showToast(`Updated "${name}"`);
-          return;
+          entry.prevBalances[bucketKeyToSave] = prevBalance;
         }
 
-        if (ctx.mode === 'edit-sub') {
-          const sub = cat.subcategories[ctx.subIdx];
-          if (!sub) return;
-          const oldSubName = sub.name;
-          if (name !== oldSubName && cat.subcategories.some((s) => s.name.toLowerCase() === name.toLowerCase())) {
-            showToast('Sub-category already exists');
-            return;
-          }
-          sub.name = name;
-          sub.description = description;
-          sub.allocType = allocType;
-          sub.allocValue = allocValue;
-          sub.lastMonthBalance = prevBalance;
-
-          if (name !== oldSubName) {
-            renameBudgetKeys(cat.name, cat.name, oldSubName, name);
-            const modified = [];
-            for (const tx of state.transactions) {
-              if (tx.category === cat.name && tx.subcategory === oldSubName) {
-                tx.subcategory = name;
-                modified.push(tx);
-              }
-            }
-            await Storage.putTransactions(modified);
-          }
-
-          const entry = getBudgetMonthEntry(ym, true);
-          if (!entry.prevBalances) entry.prevBalances = {};
-          entry.prevBalances[budgetKey(cat.name, name)] = prevBalance;
-
-          await Storage.saveMeta('categories', state.categories);
-          await Storage.saveMeta('budgets', state.budgets);
-          $('budgetDialog').close();
-          renderFilterDropdowns();
-          renderAll();
-          showToast(`Updated "${name}"`);
-        }
+        await Storage.saveMeta('categories', state.categories);
+        await Storage.saveMeta('budgets', state.budgets);
+        $('budgetDialog').close();
+        renderFilterDropdowns();
+        renderAll();
+        showToast(`${isEdit ? 'Updated' : 'Added'} "${name}"`);
       }
 
       async function handleBudgetItemDelete() {
@@ -3782,6 +3941,7 @@
         showToast(`Removed "${removedName}"`);
       }
 
+      // Deep-links from a budget bucket straight into the Transactions tab filtered to that category & month
       function jumpToBucketTransactions() {
         const ctx = state.budgetEdit;
         if (!ctx) return;
@@ -3809,7 +3969,6 @@
         $('toggleFiltersBtn').setAttribute('aria-expanded', 'true');
         $('budgetDialog').close();
         switchView('transactions');
-        renderAll();
       }
 
       function renderCurrencyUI() {
@@ -3828,7 +3987,16 @@
         if (toastMsg) showToast(toastMsg);
       }
 
-      // --- Export / Import ---
+      // =====================================================================
+      // 11. EXPORT & IMPORT (CSV & JSON)
+      // =====================================================================
+      /*
+        Triggers a file download purely in the browser (no server needed):
+        1. Pack the string into an in-memory Blob.
+        2. Create a temporary object URL pointing to it.
+        3. Click a temporary <a download> link.
+        4. Call URL.revokeObjectURL() afterward so the browser frees the memory.
+      */
       function triggerDownload(filename, content, mimeType) {
         const blob = new Blob([content], { type: mimeType });
         const url = URL.createObjectURL(blob);
@@ -3841,6 +4009,12 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
 
+      /*
+        CSV Escaping + Spreadsheet Formula-Injection Protection:
+        If a user types "=SUM(A1)" or "+123" in a description/notes field and opens
+        the CSV in Excel/Google Sheets, spreadsheets could execute it as a formula!
+        Prefixing risky text cells (`safeText: true`) with a single quote `'` neutralizes that safely.
+      */
       function csvEscape(val, { safeText = false } = {}) {
         let s = String(val ?? '');
         if (safeText && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
@@ -3912,7 +4086,7 @@
         const payload = {
           app: 'Ledger',
           appVersion: APP_VERSION,
-          version: 3,
+          version: 3, // Data schema version (v1: flat categories, v2: subcategories, v3: budgets)
           exportedAt: new Date().toISOString(),
           settings: state.settings,
           accounts: state.accounts,
@@ -3950,11 +4124,12 @@
         e.target.value = '';
       }
 
+      // Validates & cleans every imported transaction so corrupt/missing fields can't break rendering
       function sanitizeTx(raw) {
         return {
           id: typeof raw.id === 'string' && raw.id ? raw.id : generateId(),
           type: raw.type === 'income' ? 'income' : 'expense',
-          amount: Math.max(0, Math.round((Number(raw.amount) || 0) * 100) / 100),
+          amount: Math.max(0, roundMoney(raw.amount)),
           date: typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : todayISO(),
           description: String(raw.description || '').trim(),
           vendor: String(raw.vendor || '').trim(),
@@ -3985,6 +4160,7 @@
             state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
           }
         } else {
+          // Merge by ID using a Map so duplicate imports update rather than duplicate rows
           const map = new Map(state.transactions.map((t) => [t.id, t]));
           for (const t of importedTxs) map.set(t.id, t);
           state.transactions = Array.from(map.values());
@@ -4024,7 +4200,19 @@
         renderAll();
       }
 
-      // --- Event Wiring ---
+      // =====================================================================
+      // 12. EVENT WIRING (Event Delegation) & APP STARTUP (init)
+      // =====================================================================
+      /*
+        Why wire all listeners in one bindEvents() function instead of inline
+        `onclick="..."` attributes in HTML?
+        1. Keeps HTML purely about structure and JS about behavior.
+        2. Lets us use EVENT DELEGATION: for dynamic lists (txListContainer,
+           budgetListContainer, accountsList), we attach ONE click listener to the
+           parent container and use `e.target.closest(...)` to find which row/button
+           was clicked. That uses a tiny fraction of memory and never needs re-attaching
+           when the list re-renders!
+      */
       function bindEvents() {
         $('headerAddBtn').addEventListener('click', () => openTxModal());
         $('fabAddBtn').addEventListener('click', () => openTxModal());
@@ -4033,7 +4221,10 @@
         bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], resetDeleteConfirm);
         bindDialog($('bulkDialog'), ['closeBulkModalBtn', 'cancelBulkBtn']);
         bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn']);
-        bindDialog($('budgetDialog'), ['closeBudgetModalBtn', 'cancelBudgetBtn'], resetBudgetDeleteConfirm);
+        bindDialog($('budgetDialog'), ['closeBudgetModalBtn', 'cancelBudgetBtn'], () => {
+          resetBudgetDeleteConfirm();
+          state.budgetEditSnapshot = null;
+        });
 
         $('typeExpenseBtn').addEventListener('click', () => setFormType('expense'));
         $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
@@ -4041,7 +4232,7 @@
         $('txForm').addEventListener('submit', handleSaveTx);
         $('deleteTxBtn').addEventListener('click', handleDeleteTx);
 
-        // Delegated list clicks (rows + empty-state buttons)
+        // Event delegation for transaction rows & empty-state CTA buttons
         $('txListContainer').addEventListener('click', (e) => {
           const emptyBtn = e.target.closest('button[data-empty-action]');
           if (emptyBtn) {
@@ -4086,7 +4277,7 @@
           updateSetting('density', d, `Line thickness: ${d.charAt(0).toUpperCase() + d.slice(1)}`);
         });
 
-        // Search (debounced) & Filters
+        // Search (debounced by 90ms) & Filters
         const debouncedRender = debounce(renderAll, 90);
         $('searchInput').addEventListener('input', (e) => {
           state.filters.query = e.target.value;
@@ -4154,30 +4345,19 @@
         });
 
         const saveMonthlyIncome = debounce(async (rawVal) => {
-          const val = Math.max(0, Math.round((parseFloat(rawVal) || 0) * 100) / 100);
-          const ym = state.budgetMonth || currentMonthISO();
-          const entry = getBudgetMonthEntry(ym, true);
-          entry.income = val;
-          if (!state.budgets.defaultIncome) state.budgets.defaultIncome = val;
-          await Storage.saveMeta('budgets', state.budgets);
-          renderBudgets();
-          if (state.activeView === 'data') renderRawData();
+          await setMonthlyIncome(state.budgetMonth || currentMonthISO(), parseFloat(rawVal) || 0);
         }, 120);
 
         $('budgetMonthlyIncomeInput').addEventListener('input', (e) => saveMonthlyIncome(e.target.value));
         $('budgetUseActualBtn').addEventListener('click', async () => {
           const ym = state.budgetMonth || currentMonthISO();
           const snap = computeBudgetSnapshot(ym);
-          const val = snap.actualIncomeCents / 100;
-          const entry = getBudgetMonthEntry(ym, true);
-          entry.income = val;
-          if (!state.budgets.defaultIncome) state.budgets.defaultIncome = val;
+          const val = await setMonthlyIncome(ym, snap.actualIncomeCents / 100);
           $('budgetMonthlyIncomeInput').value = val.toFixed(2);
-          await Storage.saveMeta('budgets', state.budgets);
-          renderBudgets();
           showToast(`Monthly income set to ${formatMoney(val)}`);
         });
 
+        // Event delegation for all budget rows & category header buttons
         $('budgetListContainer').addEventListener('click', (e) => {
           const el = e.target.closest('[data-budget-action]');
           if (!el) return;
@@ -4244,7 +4424,14 @@
         });
       }
 
-      // --- Init ---
+      /*
+        APP STARTUP FLOW:
+        1. Load saved records from IndexedDB (or localStorage fallback).
+        2. Seed default accounts/categories on first visit, OR normalize & migrate old formats.
+        3. Wire event listeners once, populate filter dropdowns, and show Welcome (if brand new)
+           or Transactions (if you already have data).
+        4. Register sw.js when served over http/https so the app installs & works offline.
+      */
       async function init() {
         state.budgetMonth = currentMonthISO();
         const { transactions, meta } = await Storage.loadAll();
@@ -4264,7 +4451,7 @@
             ...DEFAULT_SETTINGS,
             ...(meta.settings && typeof meta.settings === 'object' ? meta.settings : {})
           };
-          // Persist upgrade if legacy categories had string entries or string subcategories
+          // Persist upgrade once if legacy categories used plain strings instead of budget objects
           const needsCatMigration =
             Array.isArray(meta.categories) &&
             meta.categories.some(
@@ -4280,7 +4467,6 @@
         bindEvents();
         renderFilterDropdowns();
         switchView(state.transactions.length === 0 ? 'welcome' : 'transactions');
-        renderAll();
 
         if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
           navigator.serviceWorker.register('./sw.js').catch(() => {});
