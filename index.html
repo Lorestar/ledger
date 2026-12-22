@@ -785,6 +785,133 @@
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+    /* Primary Navigation Strip */
+    .nav-bar { border-top: 1px solid var(--border); background: var(--surface); }
+    .nav-inner {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 0 16px;
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+    }
+    .nav-btn {
+      border: none;
+      background: transparent;
+      padding: 9px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      transition: color 0.14s ease, border-color 0.14s ease;
+    }
+    .nav-btn:hover { color: var(--text); }
+    .nav-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+    .view-panel { display: flex; flex-direction: column; gap: 14px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 0.8em; }
+    .nowrap { white-space: nowrap; }
+    .income-txt { color: var(--income); font-weight: 600; }
+    .expense-txt { color: var(--expense); font-weight: 600; }
+
+    /* Welcome View */
+    .welcome-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .welcome-hero h2 { margin: 0 0 6px; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+    .welcome-hero p { margin: 0 0 16px; color: var(--text-secondary); font-size: 0.92rem; max-width: 560px; }
+    .welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+    .welcome-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .welcome-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 15px;
+      box-shadow: var(--shadow-sm);
+    }
+    .welcome-item h3 { margin: 0 0 5px; font-size: 0.9rem; font-weight: 700; }
+    .welcome-item p { margin: 0; font-size: 0.82rem; color: var(--text-muted); line-height: 1.45; }
+    .link-btn {
+      border: none;
+      background: transparent;
+      padding: 0;
+      color: var(--primary);
+      font-weight: 600;
+      text-decoration: underline;
+    }
+    .welcome-meta { font-size: 0.78rem; color: var(--text-muted); text-align: center; padding: 2px 4px; }
+
+    /* Raw Data View */
+    .data-header-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .data-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+    .data-card-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .data-card-header h3 { margin: 0; font-size: 0.875rem; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+    .count-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .data-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .data-table th, .data-table td {
+      padding: 7px 11px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .data-table th {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      white-space: nowrap;
+    }
+    .data-table tr:last-child td { border-bottom: none; }
+    .data-table .num { text-align: right; }
+    .data-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+    /* Settings About Rows */
+    .about-rows { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; }
+    .about-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
     /* Mobile Adjustments */
     @media (max-width: 600px) {
       .header-add-btn { display: none; }
@@ -793,7 +920,7 @@
       .summary-grid { gap: 8px; }
       .summary-card { padding: 10px; }
       .summary-value { font-size: 0.95rem; }
-      .form-grid { grid-template-columns: 1fr; }
+      .form-grid, .welcome-grid, .data-grid-2 { grid-template-columns: 1fr; }
 
       dialog.modal {
         width: 100vw;
@@ -840,108 +967,243 @@
         </button>
       </div>
     </div>
+    <nav class="nav-bar" aria-label="Primary views">
+      <div class="nav-inner">
+        <button type="button" class="nav-btn" data-view="welcome">Welcome</button>
+        <button type="button" class="nav-btn active" data-view="transactions" aria-current="page">Transactions</button>
+        <button type="button" class="nav-btn" data-view="data">Raw Data</button>
+      </div>
+    </nav>
   </header>
 
   <main class="main-wrap">
-    <section class="summary-grid" aria-label="Filtered summary">
-      <div class="summary-card">
-        <div class="summary-label">Income</div>
-        <div id="sumIncome" class="summary-value income tabular">$0.00</div>
-      </div>
-      <div class="summary-card">
-        <div class="summary-label">Expenses</div>
-        <div id="sumExpense" class="summary-value expense tabular">$0.00</div>
-      </div>
-      <div class="summary-card">
-        <div class="summary-label">Net</div>
-        <div id="sumNet" class="summary-value tabular">$0.00</div>
-      </div>
-    </section>
+    <!-- Welcome View -->
+    <div id="viewWelcome" class="view-panel" hidden>
+      <section class="welcome-card">
+        <div class="welcome-hero">
+          <h2>Welcome to Ledger</h2>
+          <p>A lightweight, offline-first personal transactions tracker built for Android and desktop browsers. No accounts, no servers, no clutter.</p>
+          <div class="welcome-actions">
+            <button type="button" id="welcomeAddBtn" class="btn btn-primary">+ Add Transaction</button>
+            <button type="button" id="welcomeGoTxBtn" class="btn">View Transactions</button>
+            <button type="button" id="welcomeManageBtn" class="btn">Manage Accounts &amp; Categories</button>
+          </div>
+        </div>
+      </section>
 
-    <section class="controls-card" aria-label="Search and filter transactions">
-      <div class="search-row">
-        <div class="search-box">
-          <span class="search-icon" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-          </span>
-          <input id="searchInput" type="search" class="input" placeholder="Search description, vendor, amount, notes..." autocomplete="off" />
+      <section class="welcome-grid" aria-label="How Ledger works">
+        <div class="welcome-item">
+          <h3>Private &amp; Local</h3>
+          <p>Everything you enter stays on your device inside your browser's local database (IndexedDB). Nothing is uploaded anywhere.</p>
         </div>
-        <button type="button" id="toggleSearchAmountsBtn" class="btn amount-search-btn btn-toggle-active" aria-pressed="true" title="Include transaction amounts in search">
-          <span id="amountSearchSym">$</span><span class="amount-search-label">Amounts</span>
-        </button>
-        <button type="button" id="toggleFiltersBtn" class="btn" aria-expanded="false" aria-controls="filtersPanel">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
-          </svg>
-          Filters
-          <span id="filterCountBadge" class="filter-badge" hidden>0</span>
-        </button>
-      </div>
+        <div class="welcome-item">
+          <h3>Transparent &amp; Portable</h3>
+          <p>Inspect your exact saved tables anytime in the <button type="button" id="welcomeGoDataBtn" class="link-btn">Raw Data</button> tab, or export to CSV and JSON backups under <strong>Manage</strong>.</p>
+        </div>
+        <div class="welcome-item">
+          <h3>Works Offline</h3>
+          <p>On Android Chrome, tap <strong>⋮ → Add to Home screen</strong> to install Ledger as a fast, full-screen offline app.</p>
+        </div>
+      </section>
 
-      <div id="filtersPanel" class="filters-panel" hidden>
-        <div class="filter-field">
-          <label for="filterAccount">Bank Account</label>
-          <select id="filterAccount" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label for="filterType">Type</label>
-          <select id="filterType" class="select">
-            <option value="">All types</option>
-            <option value="expense">Expenses only</option>
-            <option value="income">Income only</option>
-          </select>
-        </div>
-        <div class="filter-field">
-          <label for="filterCategory">Category</label>
-          <select id="filterCategory" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label for="filterSubcategory">Sub-category</label>
-          <select id="filterSubcategory" class="select"></select>
-        </div>
-        <div class="filter-field">
-          <label for="filterDateFrom">From date</label>
-          <input id="filterDateFrom" type="date" class="input" />
-        </div>
-        <div class="filter-field">
-          <label for="filterDateTo">To date</label>
-          <input id="filterDateTo" type="date" class="input" />
-        </div>
-        <div class="filters-footer">
-          <span id="filterActiveText"></span>
-          <button type="button" id="clearFiltersBtn" class="btn btn-ghost btn-sm">Clear filters</button>
-        </div>
-      </div>
-    </section>
-
-    <div class="list-meta">
-      <span id="txCountLabel">0 transactions</span>
-      <div class="list-meta-right">
-        <label class="inline-toggle" title="Show transaction notes inline">
-          <input id="quickShowNotesToggle" type="checkbox" />
-          Show notes
-        </label>
-        <button type="button" id="toggleSelectModeBtn" class="btn btn-xs" hidden>Select</button>
-        <span id="storageBadge" title="Data stored locally on this device">Local database</span>
-      </div>
+      <div id="welcomeMeta" class="welcome-meta tabular"></div>
     </div>
 
-    <section id="bulkBar" class="bulk-bar" aria-label="Bulk edit selected transactions" hidden>
-      <div class="bulk-bar-left">
-        <span id="bulkSelectedCount">0 selected</span>
-        <button type="button" id="bulkSelectAllBtn" class="btn btn-xs">Select all</button>
-      </div>
-      <div class="bulk-bar-actions">
-        <button type="button" id="bulkEditBtn" class="btn btn-primary btn-xs" disabled>Edit</button>
-        <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-xs" disabled>Delete</button>
-        <button type="button" id="bulkDoneBtn" class="btn btn-ghost btn-xs">Done</button>
-      </div>
-    </section>
+    <!-- Transactions View -->
+    <div id="viewTransactions" class="view-panel">
+      <section class="summary-grid" aria-label="Filtered summary">
+        <div class="summary-card">
+          <div class="summary-label">Income</div>
+          <div id="sumIncome" class="summary-value income tabular">$0.00</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-label">Expenses</div>
+          <div id="sumExpense" class="summary-value expense tabular">$0.00</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-label">Net</div>
+          <div id="sumNet" class="summary-value tabular">$0.00</div>
+        </div>
+      </section>
 
-    <section id="txListContainer" class="tx-list density-compact" aria-label="Transactions list"></section>
+      <section class="controls-card" aria-label="Search and filter transactions">
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+            </span>
+            <input id="searchInput" type="search" class="input" placeholder="Search description, vendor, amount, notes..." autocomplete="off" />
+          </div>
+          <button type="button" id="toggleSearchAmountsBtn" class="btn amount-search-btn btn-toggle-active" aria-pressed="true" title="Include transaction amounts in search">
+            <span id="amountSearchSym">$</span><span class="amount-search-label">Amounts</span>
+          </button>
+          <button type="button" id="toggleFiltersBtn" class="btn" aria-expanded="false" aria-controls="filtersPanel">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+            </svg>
+            Filters
+            <span id="filterCountBadge" class="filter-badge" hidden>0</span>
+          </button>
+        </div>
+
+        <div id="filtersPanel" class="filters-panel" hidden>
+          <div class="filter-field">
+            <label for="filterAccount">Bank Account</label>
+            <select id="filterAccount" class="select"></select>
+          </div>
+          <div class="filter-field">
+            <label for="filterType">Type</label>
+            <select id="filterType" class="select">
+              <option value="">All types</option>
+              <option value="expense">Expenses only</option>
+              <option value="income">Income only</option>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filterCategory">Category</label>
+            <select id="filterCategory" class="select"></select>
+          </div>
+          <div class="filter-field">
+            <label for="filterSubcategory">Sub-category</label>
+            <select id="filterSubcategory" class="select"></select>
+          </div>
+          <div class="filter-field">
+            <label for="filterDateFrom">From date</label>
+            <input id="filterDateFrom" type="date" class="input" />
+          </div>
+          <div class="filter-field">
+            <label for="filterDateTo">To date</label>
+            <input id="filterDateTo" type="date" class="input" />
+          </div>
+          <div class="filters-footer">
+            <span id="filterActiveText"></span>
+            <button type="button" id="clearFiltersBtn" class="btn btn-ghost btn-sm">Clear filters</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="list-meta">
+        <span id="txCountLabel">0 transactions</span>
+        <div class="list-meta-right">
+          <label class="inline-toggle" title="Show transaction notes inline">
+            <input id="quickShowNotesToggle" type="checkbox" />
+            Show notes
+          </label>
+          <button type="button" id="toggleSelectModeBtn" class="btn btn-xs" hidden>Select</button>
+          <span id="storageBadge" title="Data stored locally on this device">Local database</span>
+        </div>
+      </div>
+
+      <section id="bulkBar" class="bulk-bar" aria-label="Bulk edit selected transactions" hidden>
+        <div class="bulk-bar-left">
+          <span id="bulkSelectedCount">0 selected</span>
+          <button type="button" id="bulkSelectAllBtn" class="btn btn-xs">Select all</button>
+        </div>
+        <div class="bulk-bar-actions">
+          <button type="button" id="bulkEditBtn" class="btn btn-primary btn-xs" disabled>Edit</button>
+          <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-xs" disabled>Delete</button>
+          <button type="button" id="bulkDoneBtn" class="btn btn-ghost btn-xs">Done</button>
+        </div>
+      </section>
+
+      <section id="txListContainer" class="tx-list density-compact" aria-label="Transactions list"></section>
+    </div>
+
+    <!-- Raw Data View -->
+    <div id="viewData" class="view-panel" hidden>
+      <section class="data-header-card">
+        <div>
+          <h2 style="margin:0;font-size:1rem;font-weight:700;">Raw Saved Data</h2>
+          <p class="hint-text" style="margin-top:2px;">Read-only view of everything stored locally (<span id="rawStorageLabel" class="mono">IndexedDB</span>), matching CSV &amp; JSON exports.</p>
+        </div>
+        <div class="backup-actions">
+          <button type="button" id="dataExportCsvBtn" class="btn btn-sm">Export CSV</button>
+          <button type="button" id="dataExportJsonBtn" class="btn btn-primary btn-sm">Export JSON</button>
+        </div>
+      </section>
+
+      <section class="data-card">
+        <div class="data-card-header">
+          <h3>Transactions <span id="rawTxCount" class="count-pill tabular">0</span></h3>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Type</th>
+                <th class="num">Amount</th>
+                <th class="num">Signed</th>
+                <th>Description</th>
+                <th>Vendor</th>
+                <th>Bank Account</th>
+                <th>Category</th>
+                <th>Sub-category</th>
+                <th>Notes</th>
+                <th>ID</th>
+              </tr>
+            </thead>
+            <tbody id="rawTxTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="data-grid-2">
+        <section class="data-card">
+          <div class="data-card-header">
+            <h3>Bank Accounts <span id="rawAccCount" class="count-pill tabular">0</span></h3>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:40px;">#</th>
+                  <th>Name</th>
+                </tr>
+              </thead>
+              <tbody id="rawAccountsTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="data-card">
+          <div class="data-card-header">
+            <h3>Settings</h3>
+          </div>
+          <div class="data-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Key</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody id="rawSettingsTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <section class="data-card">
+        <div class="data-card-header">
+          <h3>Categories &amp; Sub-categories <span id="rawCatCount" class="count-pill tabular">0</span></h3>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Sub-categories</th>
+              </tr>
+            </thead>
+            <tbody id="rawCategoriesTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
 
   <button type="button" id="fabAddBtn" class="fab" aria-label="Add transaction">
@@ -1160,6 +1422,24 @@
             </div>
           </div>
         </div>
+
+        <div class="settings-section">
+          <h3>About</h3>
+          <div class="about-rows">
+            <div class="about-row">
+              <span class="text-muted">App Version</span>
+              <span id="aboutVersion" class="tabular mono">v1.5.0</span>
+            </div>
+            <div class="about-row">
+              <span class="text-muted">Storage</span>
+              <span id="aboutStorage" class="mono">IndexedDB</span>
+            </div>
+            <div class="about-row">
+              <span class="text-muted">Saved Data</span>
+              <span id="aboutRecords" class="tabular">0 transactions</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     <div class="modal-footer">
@@ -1175,6 +1455,7 @@
     (() => {
       'use strict';
 
+      const APP_VERSION = '1.5.0';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -1211,6 +1492,7 @@
       });
 
       const state = {
+        activeView: 'transactions',
         transactions: [],
         accounts: [],
         categories: [], // Array of { name: string, subcategories: string[] }
@@ -1719,6 +2001,9 @@
         $('storageBadge').textContent = state.usingFallback ? 'Local storage' : 'IndexedDB';
 
         renderBulkBar(filtered);
+        renderWelcome();
+        renderAbout();
+        if (state.activeView === 'data') renderRawData();
 
         const container = $('txListContainer');
         if (filtered.length === 0) {
@@ -1791,6 +2076,106 @@
               </button>
             `;
           })
+          .join('');
+      }
+
+      // --- Views (Welcome, Raw Data, About) ---
+      function switchView(viewName) {
+        state.activeView = viewName;
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          const active = btn.dataset.view === viewName;
+          btn.classList.toggle('active', active);
+          if (active) btn.setAttribute('aria-current', 'page');
+          else btn.removeAttribute('aria-current');
+        });
+        $('viewWelcome').hidden = viewName !== 'welcome';
+        $('viewTransactions').hidden = viewName !== 'transactions';
+        $('viewData').hidden = viewName !== 'data';
+
+        if (viewName === 'welcome') renderWelcome();
+        else if (viewName === 'data') renderRawData();
+      }
+
+      function renderWelcome() {
+        const txCount = state.transactions.length;
+        const accCount = state.accounts.length;
+        const catCount = state.categories.length;
+        const storageName = state.usingFallback ? 'localStorage' : 'IndexedDB';
+        $('welcomeMeta').textContent =
+          `Ledger v${APP_VERSION} · ${storageName} · ${txCount} transaction${txCount === 1 ? '' : 's'} · ${accCount} account${accCount === 1 ? '' : 's'} · ${catCount} categor${catCount === 1 ? 'y' : 'ies'}`;
+      }
+
+      function renderAbout() {
+        const txCount = state.transactions.length;
+        const accCount = state.accounts.length;
+        const catCount = state.categories.length;
+        $('aboutVersion').textContent = `v${APP_VERSION}`;
+        $('aboutStorage').textContent = state.usingFallback ? 'localStorage (fallback)' : `IndexedDB (${DB_NAME})`;
+        $('aboutRecords').textContent = `${txCount} transactions · ${accCount} accounts · ${catCount} categories`;
+      }
+
+      function renderRawData() {
+        const sortedTxs = [...state.transactions].sort((a, b) =>
+          a.date !== b.date ? (a.date < b.date ? 1 : -1) : (b.createdAt || 0) - (a.createdAt || 0)
+        );
+        $('rawTxCount').textContent = String(sortedTxs.length);
+        $('rawStorageLabel').textContent = state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
+
+        const txBody = $('rawTxTableBody');
+        if (!sortedTxs.length) {
+          txBody.innerHTML = '<tr><td colspan="11" class="text-muted" style="text-align:center;padding:18px;">No transactions saved yet.</td></tr>';
+        } else {
+          txBody.innerHTML = sortedTxs
+            .map((t) => {
+              const signed = t.type === 'income' ? Number(t.amount) : -Number(t.amount);
+              return `
+                <tr>
+                  <td class="tabular nowrap">${escapeHtml(t.date)}</td>
+                  <td class="nowrap">${escapeHtml(t.type)}</td>
+                  <td class="tabular nowrap num">${escapeHtml(Number(t.amount).toFixed(2))}</td>
+                  <td class="tabular nowrap num ${t.type === 'income' ? 'income-txt' : 'expense-txt'}">${escapeHtml(signed.toFixed(2))}</td>
+                  <td>${escapeHtml(t.description || '—')}</td>
+                  <td>${escapeHtml(t.vendor || '—')}</td>
+                  <td class="nowrap">${escapeHtml(t.account || '—')}</td>
+                  <td class="nowrap">${escapeHtml(t.category || '—')}</td>
+                  <td class="nowrap">${escapeHtml(t.subcategory || '—')}</td>
+                  <td>${escapeHtml(t.notes || '—')}</td>
+                  <td class="mono nowrap">${escapeHtml(t.id)}</td>
+                </tr>
+              `;
+            })
+            .join('');
+        }
+
+        $('rawAccCount').textContent = String(state.accounts.length);
+        $('rawAccountsTableBody').innerHTML = state.accounts.length
+          ? state.accounts.map((a, i) => `<tr><td class="tabular text-muted">${i + 1}</td><td>${escapeHtml(a)}</td></tr>`).join('')
+          : '<tr><td colspan="2" class="text-muted">No accounts</td></tr>';
+
+        $('rawCatCount').textContent = String(state.categories.length);
+        $('rawCategoriesTableBody').innerHTML = state.categories.length
+          ? state.categories
+              .map(
+                (c) => `
+                  <tr>
+                    <td class="nowrap"><strong>${escapeHtml(c.name)}</strong></td>
+                    <td>${c.subcategories.length ? escapeHtml(c.subcategories.join(', ')) : '<span class="text-muted">—</span>'}</td>
+                  </tr>
+                `
+              )
+              .join('')
+          : '<tr><td colspan="2" class="text-muted">No categories</td></tr>';
+
+        const settingRows = [
+          ['appVersion', APP_VERSION],
+          ['storage', state.usingFallback ? 'localStorage' : `IndexedDB (${DB_NAME})`],
+          ['currency', state.settings.currency],
+          ['density', state.settings.density],
+          ['showNotes', String(Boolean(state.settings.showNotes))],
+          ['searchAmounts', String(Boolean(state.settings.searchAmounts))]
+        ];
+        $('rawSettingsTableBody').innerHTML = settingRows
+          .map(([k, v]) => `<tr><td class="mono nowrap">${escapeHtml(k)}</td><td class="mono">${escapeHtml(v)}</td></tr>`)
           .join('');
       }
 
@@ -2101,6 +2486,7 @@
         renderManageCategories();
         renderCurrencyUI();
         applyDisplaySettingsUI();
+        renderAbout();
         $('importModeBox').hidden = true;
         state.pendingImport = null;
         $('manageDialog').showModal();
@@ -2372,6 +2758,7 @@
       function exportJSON() {
         const payload = {
           app: 'Ledger',
+          appVersion: APP_VERSION,
           version: 2,
           exportedAt: new Date().toISOString(),
           settings: state.settings,
@@ -2567,6 +2954,20 @@
         });
         $('clearFiltersBtn').addEventListener('click', clearFilters);
 
+        // Main Navigation Tabs & Welcome / Data Actions
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchView(btn.dataset.view));
+        });
+        $('welcomeAddBtn').addEventListener('click', () => {
+          switchView('transactions');
+          openTxModal();
+        });
+        $('welcomeGoTxBtn').addEventListener('click', () => switchView('transactions'));
+        $('welcomeManageBtn').addEventListener('click', () => openManageModal('accounts'));
+        $('welcomeGoDataBtn').addEventListener('click', () => switchView('data'));
+        $('dataExportCsvBtn').addEventListener('click', exportCSV);
+        $('dataExportJsonBtn').addEventListener('click', exportJSON);
+
         // Manage Tabs & Lists
         document.querySelectorAll('.tab-btn').forEach((btn) => {
           btn.addEventListener('click', () => switchManageTab(btn.dataset.tab));
@@ -2585,6 +2986,7 @@
           $('newAccountInput').value = '';
           renderManageAccounts();
           renderFilterDropdowns();
+          renderAll();
           showToast(`Added "${val}"`);
         });
 
@@ -2601,6 +3003,7 @@
           $('newCategoryInput').value = '';
           renderManageCategories();
           renderFilterDropdowns();
+          renderAll();
           showToast(`Added "${val}"`);
         });
 
@@ -2658,6 +3061,7 @@
 
         bindEvents();
         renderFilterDropdowns();
+        switchView(state.transactions.length === 0 ? 'welcome' : 'transactions');
         renderAll();
 
         if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
