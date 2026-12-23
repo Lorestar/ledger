@@ -380,6 +380,9 @@
             allocCents: 0,
             allocPct: 0,
             defaultPrevCents: 0,
+            goalDate: '',
+            goalAmountCents: 0,
+            goalMonthlySpendCents: 0,
             sortOrder: itemIdx
           });
         });

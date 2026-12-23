@@ -383,6 +383,8 @@
                 <th class="num">% Inc</th>
                 <th class="num">Last Mo End</th>
                 <th class="num">Live</th>
+                <th>Goal Date</th>
+                <th class="num">Goal Amt</th>
                 <th>Description</th>
               </tr>
             </thead>
@@ -651,6 +653,35 @@
           <div class="field full">
             <div id="budgetAllocPreview" class="budget-alloc-preview tabular"></div>
           </div>
+
+          <!-- Goal & Bill Planner (optional per budget item) -->
+          <div class="budget-goal-box">
+            <div class="budget-goal-head">
+              <h4>Goal &amp; Bill Planner (optional)</h4>
+              <button type="button" id="budgetClearGoalBtn" class="btn btn-ghost btn-xs" hidden>Clear goal</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="budgetGoalDate">Goal / Due Date</label>
+                <input id="budgetGoalDate" type="date" class="input" />
+              </div>
+              <div class="field">
+                <label for="budgetGoalAmount">Goal Amount</label>
+                <div class="budget-input-group">
+                  <span id="budgetGoalAmountCurrency" class="budget-unit">$</span>
+                  <input id="budgetGoalAmount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
+                </div>
+              </div>
+              <div class="field full">
+                <label for="budgetGoalSpend">Expected Monthly Spend from this budget (optional)</label>
+                <div class="budget-input-group">
+                  <span id="budgetGoalSpendCurrency" class="budget-unit">$</span>
+                  <input id="budgetGoalSpend" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00 (if you also spend from this budget each month)" class="tabular" />
+                </div>
+              </div>
+            </div>
+            <div id="budgetGoalPreview" class="budget-alloc-preview tabular" hidden></div>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -791,7 +822,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.0.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.1.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

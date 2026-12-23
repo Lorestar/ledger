@@ -435,12 +435,14 @@
                 <td class="tabular nowrap num">${escapeHtml(incPct)}</td>
                 <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.prevCents))}</td>
                 <td class="tabular nowrap num ${b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : ''}">${escapeHtml(centsToFixed(b.liveCents))}</td>
+                <td class="tabular nowrap">${escapeHtml(b.goalDate || '—')}</td>
+                <td class="tabular nowrap num">${escapeHtml(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : '—')}</td>
                 <td>${escapeHtml(b.description || '—')}</td>
               </tr>
             `;
           })
           .join('')
-      : '<tr><td colspan="12" class="table-empty-cell">No budget items</td></tr>';
+      : '<tr><td colspan="14" class="table-empty-cell">No budget items</td></tr>';
 
     // Table 3: Categories & Sub-categories
     const catRows = [];
@@ -1280,6 +1282,15 @@
     $('budgetAllocPeriod').addEventListener('change', B.updateBudgetAllocPreview);
     $('budgetAllocValue').addEventListener('input', B.updateBudgetAllocPreview);
     $('budgetPrevBalance').addEventListener('input', B.updateBudgetAllocPreview);
+    $('budgetGoalDate').addEventListener('change', B.updateBudgetAllocPreview);
+    $('budgetGoalAmount').addEventListener('input', B.updateBudgetAllocPreview);
+    $('budgetGoalSpend').addEventListener('input', B.updateBudgetAllocPreview);
+    $('budgetClearGoalBtn').addEventListener('click', () => {
+      $('budgetGoalDate').value = '';
+      $('budgetGoalAmount').value = '';
+      $('budgetGoalSpend').value = '';
+      B.updateBudgetAllocPreview();
+    });
     $('budgetItemForm').addEventListener('submit', B.handleBudgetItemSave);
     $('deleteBudgetItemBtn').addEventListener('click', B.handleBudgetItemDelete);
     $('budgetViewTxBtn').addEventListener('click', B.jumpToBucketTransactions);

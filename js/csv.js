@@ -83,7 +83,8 @@
     const headers = [
       'Month', 'Category', 'Sub-category', 'Budget Item', 'Account',
       'Allocation Type', 'Frequency', 'Allocation Value', 'Allocated Monthly',
-      '% of Income', 'End of Last Month', 'Month Activity', 'Live Balance', 'Description'
+      '% of Income', 'End of Last Month', 'Month Activity', 'Live Balance',
+      'Goal Date', 'Goal Amount', 'Goal Monthly Spend', 'Description'
     ];
     const lines = [headers.join(',')];
     for (const b of snap.buckets) {
@@ -106,6 +107,9 @@
           csvEscape(centsToFixed(b.prevCents)),
           csvEscape(centsToFixed(b.activityCents)),
           csvEscape(centsToFixed(b.liveCents)),
+          csvEscape(b.goalDate || ''),
+          csvEscape(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : ''),
+          csvEscape(b.goalMonthlySpendCents ? centsToFixed(b.goalMonthlySpendCents) : ''),
           csvEscape(b.description, { safeText: true })
         ].join(',')
       );

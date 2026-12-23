@@ -30,8 +30,10 @@
     formatIncomePct,
     escapeHtml,
     generateId,
+    todayISO,
     currentMonthISO,
     shiftMonth,
+    formatDate,
     formatMonthLabel,
     monthDateBounds,
     setSelectOptions,
@@ -70,7 +72,128 @@
   }
 
   // -------------------------------------------------------------------------
-  // 1. Two-Pass Relational Snapshot Computation (Memoized)
+  // 1. Goal & Bill Planner Engine (Pure, Unit-Testable Math)
+  // -------------------------------------------------------------------------
+  /*
+    Computes bill urgency, months of budget, spend-adjusted time to goal,
+    projected $ and months difference by Goal Date, and ideal monthly budget.
+    Note: `liveCents` for month `ym` ALREADY includes `ym`'s monthly allocation,
+    so the number of additional future monthly cycles before `goalDate` is
+    exactly `monthDiff = (goalYear - ymYear) * 12 + (goalMonth - ymMonth)`.
+  */
+  function fmtMonths(val) {
+    if (!Number.isFinite(val)) return '∞';
+    return `${Number(val.toFixed(1))} mo`;
+  }
+
+  function computeBudgetGoal({
+    goalDate = '',
+    goalAmountCents = 0,
+    goalMonthlySpendCents = 0,
+    monthlyAllocCents = 0,
+    liveCents = 0,
+    ym = currentMonthISO(),
+    today = todayISO()
+  }) {
+    const cleanDate = typeof goalDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(goalDate) ? goalDate : '';
+    const targetCents = Math.max(0, Math.round(Number(goalAmountCents) || 0));
+    const spendCents = Math.max(0, Math.round(Number(goalMonthlySpendCents) || 0));
+    const hasDate = Boolean(cleanDate);
+    const hasAmount = targetCents > 0;
+    if (!hasDate && !hasAmount) return null;
+
+    // 1. Calendar months between viewed month `ym` and `goalDate`
+    let monthDiff = null;
+    let isPast = false;
+    let dateLabel = '';
+    if (hasDate) {
+      const [yy, ymNum] = ym.split('-').map(Number);
+      const [gy, gm] = cleanDate.split('-').map(Number);
+      monthDiff = (gy - yy) * 12 + (gm - ymNum);
+      isPast = monthDiff < 0 || (monthDiff === 0 && ym === today.slice(0, 7) && cleanDate < today);
+      const shortDate = formatDate(cleanDate);
+      if (isPast) dateLabel = `Overdue · ${shortDate}`;
+      else if (monthDiff === 0) dateLabel = `Due this mo · ${shortDate}`;
+      else if (monthDiff === 1) dateLabel = `Next mo · ${shortDate}`;
+      else if (monthDiff === 2) dateLabel = `In 2 mo · ${shortDate}`;
+      else dateLabel = `Due ${shortDate}`;
+    }
+
+    // 2. Goal size in months of budget + actual months away after optional monthly spend
+    const remainingCents = hasAmount ? Math.max(0, targetCents - liveCents) : 0;
+    const isMet = hasAmount && remainingCents === 0;
+    const goalMonthsOfBudget = hasAmount && monthlyAllocCents > 0
+      ? targetCents / monthlyAllocCents
+      : null;
+    const netMonthlyCents = monthlyAllocCents - spendCents;
+
+    let monthsAway = null;
+    if (hasAmount) {
+      if (isMet) monthsAway = 0;
+      else if (netMonthlyCents > 0) monthsAway = remainingCents / netMonthlyCents;
+      else monthsAway = Infinity;
+    }
+
+    // 3. Combined Goal Date + Goal Amount + Spend X projection
+    let projectedCents = null;
+    let diffCents = null;
+    let monthsDiff = null;
+    let idealMonthlyCents = null;
+    if (hasDate && hasAmount) {
+      const futureMonths = Math.max(0, monthDiff);
+      projectedCents = liveCents + futureMonths * netMonthlyCents;
+      diffCents = projectedCents - targetCents;
+      if (isMet) {
+        monthsDiff = futureMonths;
+      } else if (Number.isFinite(monthsAway)) {
+        monthsDiff = futureMonths - monthsAway;
+      } else {
+        monthsDiff = -Infinity;
+      }
+      if (futureMonths > 0 && remainingCents > 0) {
+        idealMonthlyCents = Math.ceil(remainingCents / futureMonths) + spendCents;
+      }
+    }
+
+    // 4. Visual urgency tier:
+    //    - 'met'     : Goal amount already funded
+    //    - 'urgent'  : Past due or due this month (strongest highlight)
+    //    - 'next'    : Due next month (strong highlight)
+    //    - 'soon'    : Under 3 months away (2 months — warm highlight)
+    //    - 'neutral' : 3+ months away or amount-only goal
+    let urgency = 'neutral';
+    if (isMet) {
+      urgency = 'met';
+    } else if (hasDate) {
+      if (isPast || monthDiff <= 0) urgency = 'urgent';
+      else if (monthDiff === 1) urgency = 'next';
+      else if (monthDiff === 2) urgency = 'soon';
+    }
+
+    return {
+      hasDate,
+      hasAmount,
+      goalDate: cleanDate,
+      goalAmountCents: targetCents,
+      goalMonthlySpendCents: spendCents,
+      monthDiff,
+      isPast,
+      dateLabel,
+      remainingCents,
+      isMet,
+      goalMonthsOfBudget,
+      netMonthlyCents,
+      monthsAway,
+      projectedCents,
+      diffCents,
+      monthsDiff,
+      idealMonthlyCents,
+      urgency
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. Two-Pass Relational Snapshot Computation (Memoized)
   // -------------------------------------------------------------------------
   function computeBudgetSnapshot(ym) {
     const cacheKey = `${ym}:${CPL.state.dataVersion}`;
@@ -138,7 +261,11 @@
             prevCents: getPrevBalanceCents(ym, bud),
             activityCents: activityByBudgetId.get(bud.id) || 0,
             availableCents: 0,
-            liveCents: 0
+            liveCents: 0,
+            goalDate: bud.goalDate || '',
+            goalAmountCents: Math.max(0, Math.round(Number(bud.goalAmountCents) || 0)),
+            goalMonthlySpendCents: Math.max(0, Math.round(Number(bud.goalMonthlySpendCents) || 0)),
+            goal: null
           };
           buckets.push(bucket);
           subList.push(bucket);
@@ -165,7 +292,7 @@
       }
     }
 
-    // Pass 2: % of Remainder + Live Balance + Per-Account Totals
+    // Pass 2: % of Remainder + Live Balance + Goal Analysis + Per-Account Totals
     const remainderPoolCents = Math.max(0, manualIncomeCents - fixedAndPctIncomeCents);
     let pctRemainderCents = 0;
     let totalPrevCents = 0;
@@ -186,6 +313,14 @@
       }
       b.availableCents = b.prevCents + b.monthlyAllocCents;
       b.liveCents = b.availableCents + b.activityCents;
+      b.goal = computeBudgetGoal({
+        goalDate: b.goalDate,
+        goalAmountCents: b.goalAmountCents,
+        goalMonthlySpendCents: b.goalMonthlySpendCents,
+        monthlyAllocCents: b.monthlyAllocCents,
+        liveCents: b.liveCents,
+        ym
+      });
 
       if (b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0) {
         totalPrevCents += b.prevCents;
@@ -554,7 +689,7 @@
       return;
     }
 
-    const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0;
+    const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null;
     const visibleGroups = hideZero
       ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(isActiveBucket)))
       : snap.groups;
@@ -577,6 +712,57 @@
     collapseBtn.hidden = false;
     collapseBtn.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
 
+    const formatGoalPill = (g) => {
+      if (!g) return '';
+      const pillCls = g.urgency !== 'neutral' ? ` goal-pill-${g.urgency}` : '';
+      let text = '';
+      if (g.isMet) {
+        text = g.hasDate ? `Funded · ${formatDate(g.goalDate)}` : 'Goal funded';
+      } else if (g.hasDate && g.hasAmount) {
+        const diffTxt = formatMoneyCents(g.diffCents, { showSign: true });
+        const moTxt = Number.isFinite(g.monthsDiff)
+          ? `${g.monthsDiff >= 0 ? '+' : ''}${Number(g.monthsDiff.toFixed(1))} mo`
+          : '∞';
+        text = `${g.dateLabel} · ${diffTxt} (${moTxt})`;
+      } else if (g.hasDate) {
+        text = g.dateLabel;
+      } else if (g.hasAmount) {
+        const awayTxt = Number.isFinite(g.monthsAway) ? `${fmtMonths(g.monthsAway)} away` : 'Spend ≥ budget';
+        text = `Goal ${formatMoneyCents(g.goalAmountCents)} · ${awayTxt}`;
+      }
+      return `<span class="budget-goal-pill tabular${pillCls}">${escapeHtml(text)}</span>`;
+    };
+
+    const formatGoalDetails = (g) => {
+      if (!g) return '';
+      const parts = [];
+      if (g.hasAmount) {
+        const rawMo = g.goalMonthsOfBudget !== null ? ` (${fmtMonths(g.goalMonthsOfBudget)} of budget)` : '';
+        parts.push(`<span>Goal: <strong>${formatMoneyCents(g.goalAmountCents)}</strong>${escapeHtml(rawMo)}</span>`);
+        if (g.isMet) {
+          parts.push('<span>Status: <strong class="income-txt">Funded</strong></span>');
+        } else if (Number.isFinite(g.monthsAway)) {
+          const spendNote = g.goalMonthlySpendCents > 0
+            ? ` (after ${formatMoneyCents(g.goalMonthlySpendCents)}/mo spend)`
+            : '';
+          parts.push(`<span>ETA: <strong>${escapeHtml(fmtMonths(g.monthsAway))}</strong>${escapeHtml(spendNote)}</span>`);
+        } else {
+          parts.push('<span>ETA: <strong class="expense-txt">Spend ≥ budget</strong></span>');
+        }
+      }
+      if (g.hasDate && g.hasAmount) {
+        const diffCls = g.diffCents < 0 ? 'expense-txt' : g.diffCents > 0 ? 'income-txt' : '';
+        const moDiffStr = Number.isFinite(g.monthsDiff)
+          ? `${g.monthsDiff >= 0 ? '+' : ''}${Number(g.monthsDiff.toFixed(1))} mo`
+          : 'never';
+        parts.push(`<span>At due date: <strong class="${diffCls}">${formatMoneyCents(g.diffCents, { showSign: true })} (${escapeHtml(moDiffStr)})</strong></span>`);
+        if (g.idealMonthlyCents !== null && g.diffCents < 0) {
+          parts.push(`<span>Ideal: <strong>${formatMoneyCents(g.idealMonthlyCents)}/mo</strong></span>`);
+        }
+      }
+      return parts.length ? `<div class="budget-goal-summary tabular">${parts.join('')}</div>` : '';
+    };
+
     const renderBudgetItemRow = (b) => {
       const badge = showDetails
         ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
@@ -592,13 +778,15 @@
       const actLabel = b.activityCents === 0
         ? formatMoneyCents(0)
         : formatMoneyCents(b.activityCents, { showSign: true });
+      const rowGoalCls = b.goal && b.goal.urgency !== 'neutral' ? ` goal-${b.goal.urgency}` : '';
 
       return `
-        <button type="button" class="budget-row" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
+        <button type="button" class="budget-row${rowGoalCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
           <div class="budget-row-top">
             <div class="budget-row-title">
               <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
               ${b.accountName ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>` : ''}
+              ${formatGoalPill(b.goal)}
               ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
             </div>
             <div class="budget-row-figures tabular">
@@ -610,6 +798,7 @@
             </div>
           </div>
           ${showDetails && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+          ${showDetails ? formatGoalDetails(b.goal) : ''}
           ${showDetails ? `
             <div class="budget-metrics tabular">
               <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
@@ -779,6 +968,67 @@
       <div><span>Live balance (${escapeHtml(formatMonthLabel(snap.ym, true))})</span><strong class="tabular ${liveCents < 0 ? 'expense-txt' : liveCents > 0 ? 'income-txt' : ''}">${formatMoneyCents(liveCents)}</strong></div>
       <div class="hint-text">${escapeHtml(note)}${activityCents !== 0 ? ` · Month txns: ${formatMoneyCents(activityCents, { showSign: true })}` : ''}</div>
     `;
+
+    // Live Goal & Bill Planner preview
+    $('budgetGoalAmountCurrency').textContent = cur;
+    $('budgetGoalSpendCurrency').textContent = cur;
+    const goalDate = $('budgetGoalDate').value || '';
+    const goalAmountCents = Math.max(0, toCents($('budgetGoalAmount').value));
+    const goalMonthlySpendCents = Math.max(0, toCents($('budgetGoalSpend').value));
+    $('budgetClearGoalBtn').hidden = !goalDate && !goalAmountCents && !goalMonthlySpendCents;
+
+    const goalBox = $('budgetGoalPreview');
+    const goal = computeBudgetGoal({
+      goalDate,
+      goalAmountCents,
+      goalMonthlySpendCents,
+      monthlyAllocCents: calcCents,
+      liveCents,
+      ym: snap.ym
+    });
+
+    if (!goal) {
+      goalBox.hidden = true;
+      goalBox.innerHTML = '';
+      return;
+    }
+
+    const rows = [];
+    if (goal.hasDate) {
+      const dueCls = goal.urgency === 'urgent' || goal.urgency === 'next' ? 'expense-txt' : goal.isMet ? 'income-txt' : '';
+      rows.push(`<div><span>Target date</span><strong class="${dueCls}">${escapeHtml(goal.dateLabel)}</strong></div>`);
+    }
+    if (goal.hasAmount) {
+      const rawMonthsTxt = goal.goalMonthsOfBudget !== null
+        ? `${fmtMonths(goal.goalMonthsOfBudget)} of budget`
+        : 'Set a monthly budget';
+      rows.push(`<div><span>Goal size (${formatMoneyCents(goal.goalAmountCents)})</span><strong>${escapeHtml(rawMonthsTxt)}</strong></div>`);
+
+      if (goal.isMet) {
+        rows.push('<div><span>Time to reach goal</span><strong class="income-txt">Already funded!</strong></div>');
+      } else if (Number.isFinite(goal.monthsAway)) {
+        const netNote = goal.goalMonthlySpendCents > 0
+          ? ` (net ${formatMoneyCents(goal.netMonthlyCents)}/mo after spend)`
+          : '';
+        rows.push(`<div><span>Actual months away</span><strong>${escapeHtml(fmtMonths(goal.monthsAway))}${escapeHtml(netNote)}</strong></div>`);
+      } else {
+        rows.push('<div><span>Actual months away</span><strong class="expense-txt">Never (spend ≥ budget)</strong></div>');
+      }
+    }
+    if (goal.hasDate && goal.hasAmount) {
+      const diffCls = goal.diffCents < 0 ? 'expense-txt' : goal.diffCents > 0 ? 'income-txt' : '';
+      const moDiffTxt = Number.isFinite(goal.monthsDiff)
+        ? `${goal.monthsDiff >= 0 ? '+' : ''}${Number(goal.monthsDiff.toFixed(1))} mo`
+        : 'never';
+      rows.push(`<div><span>Diff at goal date</span><strong class="${diffCls}">${formatMoneyCents(goal.diffCents, { showSign: true })} (${escapeHtml(moDiffTxt)})</strong></div>`);
+      if (goal.idealMonthlyCents !== null && goal.diffCents < 0) {
+        const extra = goal.idealMonthlyCents - calcCents;
+        rows.push(`<div class="hint-text">Ideal budget to hit goal on time: <strong>${formatMoneyCents(goal.idealMonthlyCents)}/mo</strong> (${formatMoneyCents(extra, { showSign: true })}/mo)</div>`);
+      }
+    }
+
+    goalBox.hidden = false;
+    goalBox.innerHTML = rows.join('');
   }
 
   function openBudgetItemModal({ mode, catId = '', subId = '', budgetId = '' }) {
@@ -849,6 +1099,11 @@
       const prevCents = bud ? getPrevBalanceCents(ym, bud) : 0;
       $('budgetPrevBalance').value = prevCents ? centsToFixed(prevCents) : '';
       $('budgetPrevLabel').textContent = `End of Last Month (starts ${formatMonthLabel(ym, true)})`;
+
+      // Populate Goal & Bill Planner fields
+      $('budgetGoalDate').value = bud?.goalDate || '';
+      $('budgetGoalAmount').value = bud?.goalAmountCents ? centsToFixed(bud.goalAmountCents) : '';
+      $('budgetGoalSpend').value = bud?.goalMonthlySpendCents ? centsToFixed(bud.goalMonthlySpendCents) : '';
       updateBudgetAllocPreview();
     }
 
@@ -917,6 +1172,9 @@
       const allocCents = allocType === 'fixed' ? toCents(rawVal) : 0;
       const allocPct = allocType === 'fixed' ? 0 : Math.round(rawVal * 100) / 100;
       const prevCents = toCents($('budgetPrevBalance').value);
+      const goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('budgetGoalDate').value) ? $('budgetGoalDate').value : '';
+      const goalAmountCents = Math.max(0, toCents($('budgetGoalAmount').value));
+      const goalMonthlySpendCents = Math.max(0, toCents($('budgetGoalSpend').value));
 
       let bud;
       if (ctx.mode === 'add-item') {
@@ -932,6 +1190,9 @@
           allocCents,
           allocPct,
           defaultPrevCents: prevCents,
+          goalDate,
+          goalAmountCents,
+          goalMonthlySpendCents,
           sortOrder: siblings.length
         };
         state.budgets.push(bud);
@@ -939,7 +1200,10 @@
         bud = idx.budgetsById.get(ctx.budgetId);
         if (!bud) return;
         if (hasDup(siblings, bud.id)) return showToast('Budget item already exists');
-        Object.assign(bud, { name, description, accountId, allocType, allocPeriod, allocCents, allocPct, defaultPrevCents: prevCents });
+        Object.assign(bud, {
+          name, description, accountId, allocType, allocPeriod, allocCents, allocPct,
+          defaultPrevCents: prevCents, goalDate, goalAmountCents, goalMonthlySpendCents
+        });
       }
 
       let monthRec = null;
@@ -1092,6 +1356,7 @@
   }
 
   CPL.budget = {
+    computeBudgetGoal,
     computeBudgetSnapshot,
     formatAllocBadge,
     updateRolloverButtonUI,

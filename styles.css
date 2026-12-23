@@ -1624,3 +1624,94 @@ dialog.modal::backdrop {
   font-size: 0.8rem;
   color: var(--text-secondary);
 }
+
+/* Budget Goal & Bill Planner: urgency highlights on rows + modal planner box */
+.budget-row.goal-soon {
+  border-left: 3px solid #d97706;
+  background: #fffdf5;
+}
+.budget-row.goal-soon:hover { background: #fef9e7; }
+
+.budget-row.goal-next {
+  border-left: 4px solid #ea580c;
+  background: #fff7ed;
+}
+.budget-row.goal-next:hover { background: #ffedd5; }
+
+.budget-row.goal-urgent {
+  border-left: 4px solid #dc2626;
+  background: #fef2f2;
+}
+.budget-row.goal-urgent:hover { background: #fee2e2; }
+
+.budget-row.goal-met {
+  border-left: 3px solid #059669;
+}
+
+.budget-goal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid #cbd5e1;
+  background: #f1f5f9;
+  color: #334155;
+}
+.budget-goal-pill.goal-pill-soon {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+.budget-goal-pill.goal-pill-next {
+  background: #ffedd5;
+  border-color: #ea580c;
+  color: #9a3412;
+}
+.budget-goal-pill.goal-pill-urgent {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+.budget-goal-pill.goal-pill-met {
+  background: #ecfdf5;
+  border-color: #10b981;
+  color: #065f46;
+}
+
+.budget-goal-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+.budget-goal-summary strong { font-weight: 600; color: var(--text); }
+.budget-goal-summary strong.income-txt { color: var(--income); }
+.budget-goal-summary strong.expense-txt { color: var(--expense); }
+
+.budget-goal-box {
+  grid-column: 1 / -1;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.budget-goal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.budget-goal-head h4 {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text);
+}
