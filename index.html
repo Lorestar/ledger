@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!--
   ============================================================================
-  LEDGER — Personal Finance & Budget App (Single-File Architecture)
+  CLEAR PATH LEDGER — Personal Finance & Budget App (Single-File Architecture)
   ============================================================================
   HOW THIS APP IS STRUCTURED:
   Everything lives in this one file (no build tools, no npm, no frameworks):
@@ -37,7 +37,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="description" content="Lightweight, offline-first personal transactions ledger for Android and desktop browsers." />
   <meta name="theme-color" content="#ffffff" />
-  <title>Ledger — Transactions</title>
+  <title>Clear Path Ledger</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <style>
@@ -128,15 +128,23 @@
 
     .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .brand-mark {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: var(--primary);
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #0f766e, #115e59);
       display: grid;
       place-items: center;
       flex-shrink: 0;
     }
-    .brand h1 { margin: 0; font-size: 1.08rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .header-actions { display: flex; align-items: center; gap: 8px; }
 
     /* Buttons */
@@ -1330,14 +1338,16 @@
     <div class="header-inner">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="4" y1="7" x2="20" y2="7"></line>
-            <line x1="4" y1="12" x2="15" y2="12"></line>
-            <line x1="4" y1="17" x2="11" y2="17"></line>
-            <circle cx="18" cy="17" r="2.2" fill="#ffffff" stroke="none"></circle>
+          <!-- Clear Path Ledger mark: stepped ledger lines + smooth upward clear path -->
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="4" y1="6.5" x2="12" y2="6.5" stroke="#ccfbf1" stroke-width="2"></line>
+            <line x1="4" y1="11" x2="10" y2="11" stroke="#99f6e4" stroke-width="2"></line>
+            <line x1="4" y1="15.5" x2="7.5" y2="15.5" stroke="#5eead4" stroke-width="2"></line>
+            <path d="M5 19.5 C10.5 19.5 11 13.5 15.5 9.5 L19.5 5.5" stroke="#ffffff" stroke-width="2.4"></path>
+            <polyline points="15 5.5 19.5 5.5 19.5 10" stroke="#ffffff" stroke-width="2.4"></polyline>
           </svg>
         </div>
-        <h1>Ledger</h1>
+        <h1>Clear Path Ledger</h1>
       </div>
       <div class="header-actions">
         <button type="button" id="openManageBtn" class="btn" aria-label="Manage accounts and settings">
@@ -1371,7 +1381,7 @@
     <div id="viewWelcome" class="view-panel" hidden>
       <section class="welcome-card">
         <div class="welcome-hero">
-          <h2>Welcome to Ledger</h2>
+          <h2>Welcome to Clear Path Ledger</h2>
           <p>A lightweight, offline-first personal transactions and budget tracker built for Android and desktop browsers. No accounts, no servers, no clutter.</p>
           <div class="welcome-actions">
             <button type="button" id="welcomeAddBtn" class="btn btn-primary">+ Add Transaction</button>
@@ -1381,7 +1391,7 @@
         </div>
       </section>
 
-      <section class="welcome-grid" aria-label="How Ledger works">
+      <section class="welcome-grid" aria-label="How Clear Path Ledger works">
         <div class="welcome-item">
           <h3>Private &amp; Local</h3>
           <p>Everything you enter stays on your device inside your browser's local database (IndexedDB). Nothing is uploaded anywhere.</p>
@@ -1392,7 +1402,7 @@
         </div>
         <div class="welcome-item">
           <h3>Works Offline</h3>
-          <p>On Android Chrome, tap <strong>⋮ → Add to Home screen</strong> to install Ledger as a fast, full-screen offline app.</p>
+          <p>On Android Chrome, tap <strong>⋮ → Add to Home screen</strong> to install Clear Path Ledger as a fast, full-screen offline app.</p>
         </div>
       </section>
 
@@ -1919,7 +1929,7 @@
 
         <div class="settings-section">
           <h3>Import JSON Backup</h3>
-          <p>Restore from a previously exported Ledger JSON backup file.</p>
+          <p>Restore from a previously exported Clear Path Ledger JSON backup file.</p>
           <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
           <div class="backup-actions">
             <button type="button" id="chooseImportBtn" class="btn">Choose JSON File</button>
@@ -1936,7 +1946,7 @@
 
         <div class="settings-section settings-danger-zone">
           <h3>Reset All Data</h3>
-          <p>Permanently erase all transactions, custom accounts, categories, budgets, and settings on this device and return Ledger to a fresh state. You can always restore your data later by importing a JSON backup.</p>
+          <p>Permanently erase all transactions, custom accounts, categories, budgets, and settings on this device and return Clear Path Ledger to a fresh state. You can always restore your data later by importing a JSON backup.</p>
           <div class="backup-actions">
             <button type="button" id="openResetBoxBtn" class="btn btn-danger">Reset All Data…</button>
           </div>
@@ -1965,7 +1975,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v1.7.0</span>
+              <span id="aboutVersion" class="tabular mono">v1.7.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -2002,7 +2012,7 @@
       // =====================================================================
       // 1. CONFIG, DEFAULTS & CACHED FORMATTERS
       // =====================================================================
-      const APP_VERSION = '1.7.0';
+      const APP_VERSION = '1.7.1';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -2848,7 +2858,7 @@
         const catCount = state.categories.length;
         const storageName = state.usingFallback ? 'localStorage' : 'IndexedDB';
         $('welcomeMeta').textContent =
-          `Ledger v${APP_VERSION} · ${storageName} · ${txCount} transaction${txCount === 1 ? '' : 's'} · ${accCount} account${accCount === 1 ? '' : 's'} · ${catCount} categor${catCount === 1 ? 'y' : 'ies'}`;
+          `Clear Path Ledger v${APP_VERSION} · ${storageName} · ${txCount} transaction${txCount === 1 ? '' : 's'} · ${accCount} account${accCount === 1 ? '' : 's'} · ${catCount} categor${catCount === 1 ? 'y' : 'ies'}`;
       }
 
       function renderAbout() {
@@ -4190,7 +4200,7 @@
 
       function exportJSON() {
         const payload = {
-          app: 'Ledger',
+          app: 'Clear Path Ledger',
           appVersion: APP_VERSION,
           version: 3, // Data schema version (v1: flat categories, v2: subcategories, v3: budgets)
           exportedAt: new Date().toISOString(),

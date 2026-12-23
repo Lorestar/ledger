@@ -1,21 +1,21 @@
 /**
- * Ledger Service Worker (sw.js)
- * -----------------------------
+ * Clear Path Ledger Service Worker (sw.js)
+ * ----------------------------------------
  * A Service Worker is a small background script that sits between the browser
- * and the network. It lets Ledger work 100% offline on Android and desktop
- * once you've visited it once.
+ * and the network. It lets Clear Path Ledger work 100% offline on Android and
+ * desktop once you've visited it once.
  *
  * Bump CACHE_NAME whenever index.html or static assets change so old caches
  * are cleaned up automatically during the 'activate' step below.
  */
-const CACHE_NAME = 'ledger-v9';
+const CACHE_NAME = 'ledger-v10';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 /**
  * 1. INSTALL: Runs once when the browser downloads a new version of sw.js.
  * We pre-cache the core app files so offline mode works immediately.
  * self.skipWaiting() activates the new worker right away instead of waiting
- * until every open tab of Ledger is closed.
+ * until every open tab of Clear Path Ledger is closed.
  */
 self.addEventListener('install', (event) => {
   event.waitUntil(
