@@ -32,7 +32,6 @@
     formatIncomePct,
     escapeHtml,
     generateId,
-    todayISO,
     currentMonthISO,
     shiftMonth,
     formatDate,
@@ -80,9 +79,10 @@
   /*
     Computes bill urgency, months of budget, spend-adjusted time to goal,
     projected $ and months difference by Goal Date, and ideal monthly budget.
-    Note: `liveCents` for month `ym` ALREADY includes `ym`'s monthly allocation,
-    so the number of additional future monthly cycles before `goalDate` is
-    exactly `monthDiff = (goalYear - ymYear) * 12 + (goalMonth - ymMonth)`.
+    Compares `goalDate` against the START of the viewed budget month (`YYYY-MM-01`)
+    rather than today's date, because budgets allocate once per month at the
+    month boundary. Since `liveCents` for `ym` already includes `ym`'s allocation,
+    additional future monthly cycles = `monthDiff = (goalYear - ymYear) * 12 + (goalMonth - ymMonth)`.
   */
   function fmtMonths(val) {
     if (!Number.isFinite(val)) return '∞';
@@ -95,8 +95,7 @@
     goalMonthlySpendCents = 0,
     monthlyAllocCents = 0,
     liveCents = 0,
-    ym = currentMonthISO(),
-    today = todayISO()
+    ym = currentMonthISO()
   }) {
     const cleanDate = typeof goalDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(goalDate) ? goalDate : '';
     const targetCents = Math.max(0, Math.round(Number(goalAmountCents) || 0));
@@ -105,15 +104,16 @@
     const hasAmount = targetCents > 0;
     if (!hasDate && !hasAmount) return null;
 
-    // 1. Calendar months between viewed month `ym` and `goalDate`
+    // 1. Compare goalDate against start of viewed month (YYYY-MM-01)
     let monthDiff = null;
     let isPast = false;
     let dateLabel = '';
     if (hasDate) {
+      const monthStart = `${ym}-01`;
       const [yy, ymNum] = ym.split('-').map(Number);
       const [gy, gm] = cleanDate.split('-').map(Number);
       monthDiff = (gy - yy) * 12 + (gm - ymNum);
-      isPast = monthDiff < 0 || (monthDiff === 0 && ym === today.slice(0, 7) && cleanDate < today);
+      isPast = cleanDate < monthStart;
       const shortDate = formatDate(cleanDate);
       if (isPast) dateLabel = `Overdue · ${shortDate}`;
       else if (monthDiff === 0) dateLabel = `Due this mo · ${shortDate}`;
