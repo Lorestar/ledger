@@ -1,0 +1,442 @@
+/*
+  ============================================================================
+  CLEAR PATH LEDGER — Relational Database & State Layer (js/db.js)
+  ============================================================================
+  CLEAN-SLATE RELATIONAL SCHEMA (IndexedDB v2 + localStorage Fallback):
+
+  Instead of nesting everything inside one blob and linking transactions by
+  copied text names, all data lives in 7 flat, ID-indexed tables:
+    1. accounts       -> { id, name, sortOrder }
+    2. categories     -> { id, name, description, sortOrder }
+    3. subcategories  -> { id, categoryId, name, description, sortOrder }
+    4. budgets        -> { id, subcategoryId, accountId, name, description,
+                           allocType, allocPeriod, allocCents, allocPct,
+                           defaultPrevCents, sortOrder }
+    5. months         -> { ym, incomeCents, prevBalancesCents: { [budgetId]: cents } }
+    6. transactions   -> { id, date, type, amountCents, description, vendor,
+                           accountId, categoryId, subcategoryId, budgetId,
+                           notes, createdAt, updatedAt }
+    7. settings       -> { key, value }
+
+  WHY THIS DESIGN IS SO MUCH CLEANER & FASTER:
+    - Renaming an Account, Category, Sub-category, or Budget Item updates ONE
+      single record (`record.name = newName`) — zero transaction rewrites!
+    - Every money field is stored in exact integer cents (no float drift).
+    - IndexedDB indexes on `date`, `accountId`, and `budgetId` keep queries tidy.
+    - In-memory `Map` indexes (`CPL.idx`) give O(1) instant lookups across the UI.
+  ============================================================================
+*/
+(() => {
+  'use strict';
+
+  const CPL = window.CPL;
+  const { DB_NAME, DB_VERSION, LS_FALLBACK_KEY, DEFAULT_ACCOUNTS, DEFAULT_TREE, DEFAULT_SETTINGS } = CPL.config;
+  const { generateId, showToast, todayISO } = CPL.utils;
+
+  const STORES = ['accounts', 'categories', 'subcategories', 'budgets', 'months', 'transactions', 'settings'];
+
+  // -------------------------------------------------------------------------
+  // 1. Application State (Single Source of Truth)
+  // -------------------------------------------------------------------------
+  const state = {
+    activeView: 'transactions', // 'welcome' | 'transactions' | 'budgets' | 'data'
+    usingFallback: false,
+    dataVersion: 0, // Bumped whenever relational tables change (invalidates memoized caches)
+
+    // 7 Relational tables mirrored in memory
+    accounts: [],
+    categories: [],
+    subcategories: [],
+    budgets: [],
+    months: [],
+    transactions: [],
+    settings: { ...DEFAULT_SETTINGS },
+
+    // Budgets tab UI state
+    budgetMonth: '',
+    budgetHideZero: false,
+    budgetChartMode: 'category', // 'category' | 'subcategory' | 'account'
+    budgetCollapsedCatIds: new Set(),
+    budgetEdit: null,
+    budgetEditSnapshot: null,
+    confirmingBudgetDelete: false,
+    confirmingRollover: false,
+
+    // Transactions tab UI state
+    filters: {
+      query: '',
+      accountId: '',
+      categoryId: '',
+      subcategoryId: '',
+      budgetId: '',
+      type: '',
+      dateFrom: '',
+      dateTo: ''
+    },
+    txVisibleLimit: CPL.config.PAGE_SIZE,
+    rawTxVisibleLimit: CPL.config.PAGE_SIZE,
+
+    // Modals & multi-select state
+    editingTxId: null,
+    formType: 'expense',
+    confirmingTxDelete: false,
+    selectionMode: false,
+    selectedIds: new Set(),
+    confirmingBulkDelete: false,
+    pendingImport: null
+  };
+
+  // -------------------------------------------------------------------------
+  // 2. O(1) In-Memory Relational Indexes
+  // -------------------------------------------------------------------------
+  const idx = {
+    accountsById: new Map(),
+    categoriesById: new Map(),
+    subcategoriesById: new Map(),
+    budgetsById: new Map(),
+    monthsByYm: new Map(),
+    txById: new Map(),
+    subsByCatId: new Map(),
+    budgetsBySubId: new Map()
+  };
+
+  const byOrder = (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.name || '').localeCompare(b.name || '');
+
+  // Rebuilds all O(1) lookup Maps and increments dataVersion to invalidate cached snapshots
+  function rebuildIndexes() {
+    state.accounts.sort(byOrder);
+    state.categories.sort(byOrder);
+    state.subcategories.sort(byOrder);
+    state.budgets.sort(byOrder);
+
+    idx.accountsById = new Map(state.accounts.map((a) => [a.id, a]));
+    idx.categoriesById = new Map(state.categories.map((c) => [c.id, c]));
+    idx.subcategoriesById = new Map(state.subcategories.map((s) => [s.id, s]));
+    idx.budgetsById = new Map(state.budgets.map((b) => [b.id, b]));
+    idx.monthsByYm = new Map(state.months.map((m) => [m.ym, m]));
+    idx.txById = new Map(state.transactions.map((t) => [t.id, t]));
+
+    idx.subsByCatId = new Map();
+    for (const s of state.subcategories) {
+      let arr = idx.subsByCatId.get(s.categoryId);
+      if (!arr) {
+        arr = [];
+        idx.subsByCatId.set(s.categoryId, arr);
+      }
+      arr.push(s);
+    }
+
+    idx.budgetsBySubId = new Map();
+    for (const b of state.budgets) {
+      let arr = idx.budgetsBySubId.get(b.subcategoryId);
+      if (!arr) {
+        arr = [];
+        idx.budgetsBySubId.set(b.subcategoryId, arr);
+      }
+      arr.push(b);
+    }
+
+    state.dataVersion++;
+  }
+
+  // O(1) display-name resolvers used everywhere in UI, Search, Raw Data, and CSV Export
+  const getAccountName = (id) => idx.accountsById.get(id)?.name || '';
+  const getCategoryName = (id) => idx.categoriesById.get(id)?.name || '';
+  const getSubcategoryName = (id) => idx.subcategoriesById.get(id)?.name || '';
+  const getBudgetName = (id) => idx.budgetsById.get(id)?.name || '';
+
+  function getSubcategoriesForCat(categoryId) {
+    return idx.subsByCatId.get(categoryId) || [];
+  }
+
+  function getBudgetsForSub(subcategoryId) {
+    return idx.budgetsBySubId.get(subcategoryId) || [];
+  }
+
+  function getDefaultAccountId() {
+    return state.accounts[0]?.id || '';
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. IndexedDB Engine + Automatic localStorage Fallback
+  // -------------------------------------------------------------------------
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) return reject(new Error('IndexedDB unavailable'));
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains('accounts')) {
+          db.createObjectStore('accounts', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('categories')) {
+          db.createObjectStore('categories', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('subcategories')) {
+          const s = db.createObjectStore('subcategories', { keyPath: 'id' });
+          s.createIndex('by_category', 'categoryId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('budgets')) {
+          const b = db.createObjectStore('budgets', { keyPath: 'id' });
+          b.createIndex('by_subcategory', 'subcategoryId', { unique: false });
+          b.createIndex('by_account', 'accountId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('months')) {
+          db.createObjectStore('months', { keyPath: 'ym' });
+        }
+        if (!db.objectStoreNames.contains('transactions')) {
+          const t = db.createObjectStore('transactions', { keyPath: 'id' });
+          t.createIndex('by_date', 'date', { unique: false });
+          t.createIndex('by_account', 'accountId', { unique: false });
+          t.createIndex('by_budget', 'budgetId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('settings')) {
+          db.createObjectStore('settings', { keyPath: 'key' });
+        }
+      };
+
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+    });
+    return dbPromise;
+  }
+
+  function idbReq(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  async function withTx(storeNames, mode, fn) {
+    const db = await openDB();
+    const tx = db.transaction(storeNames, mode);
+    const result = fn(tx);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Database transaction aborted'));
+    });
+    return result;
+  }
+
+  function persistFallback() {
+    try {
+      localStorage.setItem(
+        LS_FALLBACK_KEY,
+        JSON.stringify({
+          initialized: true,
+          accounts: state.accounts,
+          categories: state.categories,
+          subcategories: state.subcategories,
+          budgets: state.budgets,
+          months: state.months,
+          transactions: state.transactions,
+          settings: state.settings
+        })
+      );
+    } catch (err) {
+      console.warn('localStorage fallback write failed:', err);
+      throw err;
+    }
+  }
+
+  // Centralized error boundary so a storage failure (e.g. disk full / private mode) warns the user cleanly
+  async function persist(actionFn, errorMsg = 'Could not save changes locally') {
+    try {
+      await actionFn();
+      return true;
+    } catch (err) {
+      console.error(errorMsg, err);
+      showToast(errorMsg);
+      return false;
+    }
+  }
+
+  async function loadAll() {
+    try {
+      const db = await openDB();
+      const tx = db.transaction(STORES, 'readonly');
+      const [accounts, categories, subcategories, budgets, months, transactions, settingsRows] = await Promise.all(
+        STORES.map((name) => idbReq(tx.objectStore(name).getAll()))
+      );
+      const settingsMap = Object.fromEntries(settingsRows.map((r) => [r.key, r.value]));
+      return {
+        initialized: Boolean(settingsMap.initialized),
+        accounts,
+        categories,
+        subcategories,
+        budgets,
+        months,
+        transactions,
+        settings: settingsMap
+      };
+    } catch {
+      state.usingFallback = true;
+      try {
+        const raw = localStorage.getItem(LS_FALLBACK_KEY);
+        return raw ? JSON.parse(raw) : { initialized: false };
+      } catch {
+        return { initialized: false };
+      }
+    }
+  }
+
+  async function putMany(storeName, records) {
+    const list = Array.isArray(records) ? records : [records];
+    if (!list.length) return true;
+    return persist(async () => {
+      if (state.usingFallback) return persistFallback();
+      await withTx(storeName, 'readwrite', (tx) => {
+        const store = tx.objectStore(storeName);
+        for (const rec of list) store.put(rec);
+      });
+    });
+  }
+
+  async function deleteMany(storeName, keys) {
+    const list = Array.isArray(keys) ? keys : [keys];
+    if (!list.length) return true;
+    return persist(async () => {
+      if (state.usingFallback) return persistFallback();
+      await withTx(storeName, 'readwrite', (tx) => {
+        const store = tx.objectStore(storeName);
+        for (const key of list) store.delete(key);
+      });
+    });
+  }
+
+  async function saveSetting(key, value) {
+    return persist(async () => {
+      if (state.usingFallback) return persistFallback();
+      await withTx('settings', 'readwrite', (tx) => tx.objectStore('settings').put({ key, value }));
+    });
+  }
+
+  async function runAtomic(storeNames, fn) {
+    return persist(async () => {
+      if (state.usingFallback) return persistFallback();
+      await withTx(storeNames, 'readwrite', fn);
+    });
+  }
+
+  async function replaceAll() {
+    return persist(async () => {
+      if (state.usingFallback) return persistFallback();
+      await withTx(STORES, 'readwrite', (tx) => {
+        for (const name of STORES) tx.objectStore(name).clear();
+        for (const a of state.accounts) tx.objectStore('accounts').put(a);
+        for (const c of state.categories) tx.objectStore('categories').put(c);
+        for (const s of state.subcategories) tx.objectStore('subcategories').put(s);
+        for (const b of state.budgets) tx.objectStore('budgets').put(b);
+        for (const m of state.months) tx.objectStore('months').put(m);
+        for (const t of state.transactions) tx.objectStore('transactions').put(t);
+
+        const settingsStore = tx.objectStore('settings');
+        settingsStore.put({ key: 'initialized', value: true });
+        for (const [key, value] of Object.entries(state.settings)) {
+          settingsStore.put({ key, value });
+        }
+      });
+    }, 'Could not write database to local storage');
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Clean Seed & Record Sanitizers (Schema v2)
+  // -------------------------------------------------------------------------
+  function seedDefaults() {
+    const accounts = DEFAULT_ACCOUNTS.map((name, i) => ({
+      id: generateId('acc'),
+      name,
+      sortOrder: i
+    }));
+    const defaultAccId = accounts[0].id;
+
+    const categories = [];
+    const subcategories = [];
+    const budgets = [];
+
+    DEFAULT_TREE.forEach((catDef, catIdx) => {
+      const catId = generateId('cat');
+      categories.push({ id: catId, name: catDef.name, description: '', sortOrder: catIdx });
+
+      (catDef.subcategories || []).forEach((subDef, subIdx) => {
+        const subId = generateId('sub');
+        subcategories.push({ id: subId, categoryId: catId, name: subDef.name, description: '', sortOrder: subIdx });
+
+        (subDef.items || []).forEach((itemName, itemIdx) => {
+          budgets.push({
+            id: generateId('bud'),
+            subcategoryId: subId,
+            accountId: defaultAccId,
+            name: itemName,
+            description: '',
+            allocType: 'fixed',
+            allocPeriod: 'month',
+            allocCents: 0,
+            allocPct: 0,
+            defaultPrevCents: 0,
+            sortOrder: itemIdx
+          });
+        });
+      });
+    });
+
+    state.accounts = accounts;
+    state.categories = categories;
+    state.subcategories = subcategories;
+    state.budgets = budgets;
+    state.months = [];
+    state.transactions = [];
+    state.settings = { ...DEFAULT_SETTINGS };
+    rebuildIndexes();
+  }
+
+  function sanitizeTransaction(raw) {
+    const amountCents = Math.max(0, Math.round(Number(raw.amountCents) || 0));
+    return {
+      id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('tx'),
+      date: typeof raw.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.date) ? raw.date : todayISO(),
+      type: raw.type === 'income' ? 'income' : 'expense',
+      amountCents,
+      description: String(raw.description || '').trim(),
+      vendor: String(raw.vendor || '').trim(),
+      accountId: String(raw.accountId || getDefaultAccountId()).trim(),
+      categoryId: String(raw.categoryId || '').trim(),
+      subcategoryId: String(raw.subcategoryId || '').trim(),
+      budgetId: String(raw.budgetId || '').trim(),
+      notes: String(raw.notes || '').trim(),
+      createdAt: Number(raw.createdAt) || Date.now(),
+      updatedAt: Number(raw.updatedAt) || Date.now()
+    };
+  }
+
+  // Export onto window.CPL
+  CPL.state = state;
+  CPL.idx = idx;
+  CPL.db = {
+    STORES,
+    loadAll,
+    putRecord: (storeName, record) => putMany(storeName, [record]),
+    putMany,
+    deleteRecord: (storeName, key) => deleteMany(storeName, [key]),
+    deleteMany,
+    saveSetting,
+    runAtomic,
+    replaceAll,
+    rebuildIndexes,
+    seedDefaults,
+    sanitizeTransaction,
+    getAccountName,
+    getCategoryName,
+    getSubcategoryName,
+    getBudgetName,
+    getSubcategoriesForCat,
+    getBudgetsForSub,
+    getDefaultAccountId
+  };
+})();

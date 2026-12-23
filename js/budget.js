@@ -1,0 +1,1109 @@
+/*
+  ============================================================================
+  CLEAR PATH LEDGER — 3-Level Budget Engine & UI (js/budget.js)
+  ============================================================================
+  HOW THE ENGINE WORKS:
+    Hierarchy: Category -> Sub-category -> Budget Item (linked by IDs).
+    Each Budget Item belongs to a Bank Account (`accountId`) and uses one of
+    3 allocation modes:
+      1. 'fixed'         -> exact integer cents per Week (×52.14÷12), Month, or Year (÷12)
+      2. 'pct_income'    -> % of the month's manual monthly income
+      3. 'pct_remainder' -> % of what is LEFT OVER after Pass 1
+
+  PERFORMANCE OPTIMIZATION (MEMOIZATION):
+    `computeBudgetSnapshot(ym)` caches its result keyed by `(ym, dataVersion)`.
+    Toggling Compact, Details, Hide $0, Collapse All, or switching the chart
+    between Category / Sub-category / Account reuses the cached snapshot in <1ms!
+  ============================================================================
+*/
+(() => {
+  'use strict';
+
+  const CPL = window.CPL;
+  const { CHART_COLORS } = CPL.config;
+  const {
+    $,
+    toCents,
+    centsToFixed,
+    fixedToMonthlyCents,
+    formatMoneyCents,
+    formatIncomePct,
+    escapeHtml,
+    generateId,
+    currentMonthISO,
+    shiftMonth,
+    formatMonthLabel,
+    monthDateBounds,
+    setSelectOptions,
+    showToast
+  } = CPL.utils;
+
+  // Snapshot memoization cache (invalidated automatically when state.dataVersion changes)
+  let snapshotCache = { key: '', value: null };
+  let rolloverConfirmTimer = null;
+
+  function getOrCreateMonthRecord(ym) {
+    let m = CPL.idx.monthsByYm.get(ym);
+    if (!m) {
+      m = { ym, incomeCents: null, prevBalancesCents: {} };
+      CPL.state.months.push(m);
+      CPL.idx.monthsByYm.set(ym, m);
+    }
+    if (!m.prevBalancesCents || typeof m.prevBalancesCents !== 'object') {
+      m.prevBalancesCents = {};
+    }
+    return m;
+  }
+
+  function getMonthIncomeCents(ym) {
+    const m = CPL.idx.monthsByYm.get(ym);
+    if (m && Number.isFinite(m.incomeCents)) return m.incomeCents;
+    return Math.round(Number(CPL.state.settings.defaultIncomeCents) || 0);
+  }
+
+  function getPrevBalanceCents(ym, budgetRec) {
+    const m = CPL.idx.monthsByYm.get(ym);
+    if (m && m.prevBalancesCents && Number.isFinite(m.prevBalancesCents[budgetRec.id])) {
+      return m.prevBalancesCents[budgetRec.id];
+    }
+    return Math.round(Number(budgetRec.defaultPrevCents) || 0);
+  }
+
+  // -------------------------------------------------------------------------
+  // 1. Two-Pass Relational Snapshot Computation (Memoized)
+  // -------------------------------------------------------------------------
+  function computeBudgetSnapshot(ym) {
+    const cacheKey = `${ym}:${CPL.state.dataVersion}`;
+    if (snapshotCache.key === cacheKey && snapshotCache.value) {
+      return snapshotCache.value;
+    }
+
+    const { state, idx, db } = CPL;
+    const manualIncomeCents = getMonthIncomeCents(ym);
+    const defaultAccId = db.getDefaultAccountId();
+    const monthPrefix = ym + '-';
+
+    // Step A: Aggregate month transactions in one O(T) pass using O(1) ID Maps
+    const activityByBudgetId = new Map();
+    let actualIncomeCents = 0;
+    let uncategorizedActivityCents = 0;
+    let uncategorizedTxCount = 0;
+
+    for (const t of state.transactions) {
+      if (!t.date || !t.date.startsWith(monthPrefix)) continue;
+      const cents = Math.round(Number(t.amountCents) || 0);
+      if (t.type === 'income') actualIncomeCents += cents;
+      const delta = t.type === 'income' ? cents : -cents;
+
+      let targetBudgetId = '';
+      if (t.budgetId && idx.budgetsById.has(t.budgetId)) {
+        targetBudgetId = t.budgetId;
+      } else if (t.subcategoryId) {
+        const subBudgets = db.getBudgetsForSub(t.subcategoryId);
+        if (subBudgets.length === 1) targetBudgetId = subBudgets[0].id;
+      } else if (!t.categoryId && t.type === 'expense') {
+        uncategorizedActivityCents += delta;
+        uncategorizedTxCount++;
+      }
+
+      if (targetBudgetId) {
+        activityByBudgetId.set(targetBudgetId, (activityByBudgetId.get(targetBudgetId) || 0) + delta);
+      }
+    }
+
+    // Step B: Collect all Level-3 budget buckets in sorted hierarchy order
+    const buckets = [];
+    const bucketsBySubId = new Map();
+
+    for (const cat of state.categories) {
+      for (const sub of db.getSubcategoriesForCat(cat.id)) {
+        const subList = [];
+        for (const bud of db.getBudgetsForSub(sub.id)) {
+          const accountId = idx.accountsById.has(bud.accountId) ? bud.accountId : defaultAccId;
+          const bucket = {
+            id: bud.id,
+            catId: cat.id,
+            subId: sub.id,
+            catName: cat.name,
+            subName: sub.name,
+            itemName: bud.name,
+            description: bud.description || '',
+            accountId,
+            accountName: db.getAccountName(accountId) || 'Unassigned',
+            allocType: bud.allocType || 'fixed',
+            allocPeriod: bud.allocPeriod || 'month',
+            allocCentsRaw: Math.round(Number(bud.allocCents) || 0),
+            allocPct: Number(bud.allocPct) || 0,
+            monthlyAllocCents: 0,
+            prevCents: getPrevBalanceCents(ym, bud),
+            activityCents: activityByBudgetId.get(bud.id) || 0,
+            availableCents: 0,
+            liveCents: 0
+          };
+          buckets.push(bucket);
+          subList.push(bucket);
+        }
+        bucketsBySubId.set(sub.id, subList);
+      }
+    }
+
+    // Pass 1: Fixed (Week/Month/Year -> Monthly cents) + % of Income
+    let fixedAndPctIncomeCents = 0;
+    let pctIncomeSum = 0;
+    let pctRemainderSum = 0;
+
+    for (const b of buckets) {
+      if (b.allocType === 'fixed') {
+        b.monthlyAllocCents = fixedToMonthlyCents(b.allocCentsRaw, b.allocPeriod);
+        fixedAndPctIncomeCents += b.monthlyAllocCents;
+      } else if (b.allocType === 'pct_income') {
+        pctIncomeSum += b.allocPct;
+        b.monthlyAllocCents = Math.round(manualIncomeCents * (b.allocPct / 100));
+        fixedAndPctIncomeCents += b.monthlyAllocCents;
+      } else if (b.allocType === 'pct_remainder') {
+        pctRemainderSum += b.allocPct;
+      }
+    }
+
+    // Pass 2: % of Remainder + Live Balance + Per-Account Totals
+    const remainderPoolCents = Math.max(0, manualIncomeCents - fixedAndPctIncomeCents);
+    let pctRemainderCents = 0;
+    let totalPrevCents = 0;
+    let totalActivityCents = 0;
+    let totalLiveCents = 0;
+
+    const accountMap = new Map(
+      state.accounts.map((acc) => [
+        acc.id,
+        { accountId: acc.id, accountName: acc.name, itemCount: 0, allocCents: 0, prevCents: 0, activityCents: 0, liveCents: 0 }
+      ])
+    );
+
+    for (const b of buckets) {
+      if (b.allocType === 'pct_remainder') {
+        b.monthlyAllocCents = Math.round(remainderPoolCents * (b.allocPct / 100));
+        pctRemainderCents += b.monthlyAllocCents;
+      }
+      b.availableCents = b.prevCents + b.monthlyAllocCents;
+      b.liveCents = b.availableCents + b.activityCents;
+
+      if (b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0) {
+        totalPrevCents += b.prevCents;
+        totalActivityCents += b.activityCents;
+        totalLiveCents += b.liveCents;
+      }
+
+      const accKey = b.accountId || '__unassigned__';
+      let accAgg = accountMap.get(accKey);
+      if (!accAgg) {
+        accAgg = { accountId: b.accountId, accountName: b.accountName, itemCount: 0, allocCents: 0, prevCents: 0, activityCents: 0, liveCents: 0 };
+        accountMap.set(accKey, accAgg);
+      }
+      accAgg.itemCount++;
+      accAgg.allocCents += b.monthlyAllocCents;
+      accAgg.prevCents += b.prevCents;
+      accAgg.activityCents += b.activityCents;
+      accAgg.liveCents += b.liveCents;
+    }
+
+    const totalAllocatedCents = fixedAndPctIncomeCents + pctRemainderCents;
+    const unallocatedCents = manualIncomeCents - totalAllocatedCents;
+
+    // Step C: Roll up Sub-category & Category subtotals in O(N)
+    const groups = state.categories.map((cat) => {
+      let catAlloc = 0, catPrev = 0, catAct = 0, catLive = 0;
+      const subgroups = db.getSubcategoriesForCat(cat.id).map((sub) => {
+        const items = bucketsBySubId.get(sub.id) || [];
+        let subAlloc = 0, subPrev = 0, subAct = 0, subLive = 0;
+        for (const b of items) {
+          subAlloc += b.monthlyAllocCents;
+          subPrev += b.prevCents;
+          subAct += b.activityCents;
+          subLive += b.liveCents;
+        }
+        catAlloc += subAlloc;
+        catPrev += subPrev;
+        catAct += subAct;
+        catLive += subLive;
+        return {
+          sub,
+          catId: cat.id,
+          subId: sub.id,
+          catName: cat.name,
+          subName: sub.name,
+          items,
+          allocCents: subAlloc,
+          prevCents: subPrev,
+          activityCents: subAct,
+          liveCents: subLive
+        };
+      });
+
+      return {
+        cat,
+        catId: cat.id,
+        subgroups,
+        allocCents: catAlloc,
+        prevCents: catPrev,
+        activityCents: catAct,
+        liveCents: catLive
+      };
+    });
+
+    const snap = {
+      ym,
+      manualIncomeCents,
+      actualIncomeCents,
+      fixedAndPctIncomeCents,
+      remainderPoolCents,
+      totalAllocatedCents,
+      unallocatedCents,
+      pctIncomeSum,
+      pctRemainderSum,
+      totalPrevCents,
+      totalActivityCents,
+      totalLiveCents,
+      uncategorizedActivityCents,
+      uncategorizedTxCount,
+      buckets,
+      groups,
+      accountTotals: Array.from(accountMap.values())
+    };
+
+    snapshotCache = { key: cacheKey, value: snap };
+    return snap;
+  }
+
+  // -------------------------------------------------------------------------
+  // 2. Rollover Confirmation & Monthly Income Helpers
+  // -------------------------------------------------------------------------
+  function formatAllocBadge(allocType, allocCentsRaw, allocPct, allocPeriod, monthlyCents) {
+    if (allocType === 'pct_income') return allocPct ? `${Number(allocPct.toFixed(2))}% income` : '';
+    if (allocType === 'pct_remainder') return allocPct ? `${Number(allocPct.toFixed(2))}% remainder` : '';
+    if (!allocCentsRaw) return '';
+    if (allocPeriod === 'week') {
+      return `${formatMoneyCents(allocCentsRaw)}/wk → ${formatMoneyCents(monthlyCents)}/mo`;
+    }
+    if (allocPeriod === 'year') {
+      return `${formatMoneyCents(allocCentsRaw)}/yr → ${formatMoneyCents(monthlyCents)}/mo`;
+    }
+    return `${formatMoneyCents(allocCentsRaw)}/mo`;
+  }
+
+  function updateRolloverButtonUI() {
+    const btn = $('budgetRolloverBtn');
+    if (!btn) return;
+    if (CPL.state.confirmingRollover) {
+      btn.textContent = 'Are you sure?';
+      btn.className = 'btn btn-danger-solid btn-sm';
+    } else {
+      btn.textContent = 'Roll over';
+      btn.className = 'btn btn-sm';
+    }
+  }
+
+  function resetRolloverConfirm() {
+    clearTimeout(rolloverConfirmTimer);
+    rolloverConfirmTimer = null;
+    if (!CPL.state.confirmingRollover) return;
+    CPL.state.confirmingRollover = false;
+    updateRolloverButtonUI();
+  }
+
+  async function rolloverFromPrevMonth() {
+    const ym = CPL.state.budgetMonth || currentMonthISO();
+    const prevYm = shiftMonth(ym, -1);
+
+    if (!CPL.state.confirmingRollover) {
+      CPL.state.confirmingRollover = true;
+      updateRolloverButtonUI();
+      clearTimeout(rolloverConfirmTimer);
+      rolloverConfirmTimer = setTimeout(resetRolloverConfirm, 6000);
+      showToast(`Tap again to overwrite ${formatMonthLabel(ym, true)} starting balances`);
+      return;
+    }
+
+    resetRolloverConfirm();
+    const prevSnap = computeBudgetSnapshot(prevYm);
+    const monthRec = getOrCreateMonthRecord(ym);
+    for (const b of prevSnap.buckets) {
+      monthRec.prevBalancesCents[b.id] = b.liveCents;
+    }
+    CPL.db.rebuildIndexes();
+    await CPL.db.putRecord('months', monthRec);
+    renderBudgets();
+    showToast(`Rolled over ending balances from ${formatMonthLabel(prevYm, true)}`);
+  }
+
+  async function setMonthlyIncome(ym, dollars) {
+    const cents = Math.max(0, toCents(dollars));
+    const monthRec = getOrCreateMonthRecord(ym);
+    monthRec.incomeCents = cents;
+    CPL.state.settings.defaultIncomeCents = cents;
+    CPL.db.rebuildIndexes();
+    await CPL.db.runAtomic(['months', 'settings'], (tx) => {
+      tx.objectStore('months').put(monthRec);
+      tx.objectStore('settings').put({ key: 'defaultIncomeCents', value: cents });
+    });
+    renderBudgets();
+    return cents;
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. Chart, Account Totals & 3-Level Budgets List Rendering
+  // -------------------------------------------------------------------------
+  function renderBudgetChart(snap) {
+    const mode = CPL.state.budgetChartMode || 'category';
+    document.querySelectorAll('#budgetChartModeControl .seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.chartMode === mode);
+    });
+
+    let rawSlices = [];
+    if (mode === 'category') {
+      rawSlices = snap.groups.map((g) => ({ label: g.cat.name, cents: g.allocCents }));
+    } else if (mode === 'subcategory') {
+      for (const g of snap.groups) {
+        for (const sg of g.subgroups) {
+          rawSlices.push({ label: `${g.cat.name} › ${sg.subName}`, cents: sg.allocCents });
+        }
+      }
+    } else {
+      rawSlices = snap.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents }));
+    }
+
+    const slices = rawSlices.filter((s) => s.cents > 0).sort((a, b) => b.cents - a.cents);
+    const body = $('budgetChartBody');
+    if (!slices.length) {
+      body.innerHTML = `<div class="grid-empty-cell hint-text">Allocate a monthly budget to any item below to see your ${escapeHtml(mode)} breakdown graph.</div>`;
+      return;
+    }
+
+    const totalAlloc = slices.reduce((sum, s) => sum + s.cents, 0);
+    const maxSlice = slices[0].cents || 1;
+    const radius = 56;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+
+    const svgSegments = slices
+      .map((s, idx) => {
+        const frac = s.cents / totalAlloc;
+        const dash = frac * circumference;
+        const color = CHART_COLORS[idx % CHART_COLORS.length];
+        const seg = `<circle cx="76" cy="76" r="${radius}" fill="none" stroke="${color}" stroke-width="20" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"></circle>`;
+        offset += dash;
+        return seg;
+      })
+      .join('');
+
+    const totalIncPct = formatIncomePct(totalAlloc, snap.manualIncomeCents);
+    const legendRows = slices
+      .map((s, idx) => {
+        const color = CHART_COLORS[idx % CHART_COLORS.length];
+        const barWidth = Math.max(2, (s.cents / maxSlice) * 100);
+        const shareLabel = `${Number(((s.cents / totalAlloc) * 100).toFixed(1))}%`;
+        const incPct = formatIncomePct(s.cents, snap.manualIncomeCents);
+        return `
+          <div class="chart-row">
+            <div class="chart-row-top">
+              <div class="chart-row-label" title="${escapeHtml(s.label)}">
+                <span class="chart-swatch" style="background:${color}"></span>
+                <span>${escapeHtml(s.label)}</span>
+              </div>
+              <div class="chart-row-vals tabular">
+                <strong>${formatMoneyCents(s.cents)}</strong>/mo · ${incPct ? `${incPct} inc` : shareLabel}
+              </div>
+            </div>
+            <div class="chart-bar-track">
+              <div class="chart-bar-fill" style="width:${barWidth.toFixed(1)}%;background:${color}"></div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    body.innerHTML = `
+      <div class="donut-wrap">
+        <svg class="donut-svg" viewBox="0 0 152 152" role="img" aria-label="Budget allocation donut chart">
+          <circle cx="76" cy="76" r="${radius}" fill="none" stroke="#e5e7eb" stroke-width="20"></circle>
+          ${svgSegments}
+        </svg>
+        <div class="donut-center">
+          <div class="donut-total tabular">${formatMoneyCents(totalAlloc)}</div>
+          <div class="donut-sub">${totalIncPct ? `${totalIncPct} of income` : 'per month'}</div>
+        </div>
+      </div>
+      <div class="chart-legend">${legendRows}</div>
+    `;
+  }
+
+  function renderBudgetAccounts(snap) {
+    const grid = $('budgetAccountsGrid');
+    if (!snap.accountTotals.length) {
+      grid.innerHTML = '<div class="grid-empty-cell hint-text">Add bank accounts in Manage to allocate budgets by account.</div>';
+      return;
+    }
+    grid.innerHTML = snap.accountTotals
+      .map((a) => {
+        const liveCls = a.liveCents < 0 ? 'expense-txt' : a.liveCents > 0 ? 'income-txt' : 'text-muted';
+        const incPct = formatIncomePct(a.allocCents, snap.manualIncomeCents);
+        return `
+          <div class="budget-account-tile">
+            <div class="budget-account-tile-top">
+              <span class="budget-account-name" title="${escapeHtml(a.accountName)}">${escapeHtml(a.accountName)}</span>
+              <span class="count-pill tabular">${a.itemCount}</span>
+            </div>
+            <div class="budget-account-live tabular ${liveCls}">${formatMoneyCents(a.liveCents)}</div>
+            <div class="budget-account-sub tabular">
+              ${formatMoneyCents(a.allocCents)}/mo${incPct ? ` (${incPct})` : ''} · Last mo ${formatMoneyCents(a.prevCents)}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  function renderBudgetSummary(snap) {
+    const ym = snap.ym;
+    $('budgetMonthLabel').textContent = formatMonthLabel(ym);
+    $('budgetThisMonthBtn').hidden = ym === currentMonthISO();
+    updateRolloverButtonUI();
+    $('budgetIncomeCurrency').textContent = CPL.state.settings.currency || '$';
+
+    const incInput = $('budgetMonthlyIncomeInput');
+    if (document.activeElement !== incInput) {
+      incInput.value = snap.manualIncomeCents ? centsToFixed(snap.manualIncomeCents) : '';
+    }
+
+    $('budgetActualIncomeText').textContent =
+      `Actual income in ${formatMonthLabel(ym, true)}: ${formatMoneyCents(snap.actualIncomeCents)}`;
+    $('budgetUseActualBtn').hidden =
+      snap.actualIncomeCents <= 0 || snap.actualIncomeCents === snap.manualIncomeCents;
+
+    const allocPct = snap.manualIncomeCents > 0
+      ? `${formatIncomePct(snap.totalAllocatedCents, snap.manualIncomeCents) || '0%'} of income`
+      : 'Set monthly income';
+    $('budgetSumAllocated').textContent = formatMoneyCents(snap.totalAllocatedCents);
+    $('budgetSumAllocatedSub').textContent = allocPct;
+
+    const unallocEl = $('budgetSumUnallocated');
+    unallocEl.textContent = formatMoneyCents(snap.unallocatedCents, { showSign: snap.unallocatedCents !== 0 });
+    unallocEl.className = 'budget-kpi-value tabular ' + (snap.unallocatedCents < 0 ? 'expense-txt' : snap.unallocatedCents > 0 ? 'income-txt' : '');
+    $('budgetSumRemainderSub').textContent = snap.pctRemainderSum > 0
+      ? `Remainder pool: ${formatMoneyCents(snap.remainderPoolCents)}`
+      : (snap.unallocatedCents < 0 ? 'Over monthly income' : 'Left to allocate');
+
+    const actEl = $('budgetSumActivity');
+    actEl.textContent = formatMoneyCents(snap.totalActivityCents, { showSign: snap.totalActivityCents !== 0 });
+    actEl.className = 'budget-kpi-value tabular ' + (snap.totalActivityCents < 0 ? 'expense-txt' : snap.totalActivityCents > 0 ? 'income-txt' : '');
+    $('budgetSumPrevSub').textContent = `Last mo end: ${formatMoneyCents(snap.totalPrevCents)}`;
+
+    const liveEl = $('budgetSumLive');
+    liveEl.textContent = formatMoneyCents(snap.totalLiveCents);
+    liveEl.className = 'budget-kpi-value tabular ' + (snap.totalLiveCents < 0 ? 'expense-txt' : snap.totalLiveCents > 0 ? 'income-txt' : '');
+    $('budgetSumLiveSub').textContent = 'Last mo + budget + txns';
+
+    const warnings = [];
+    if (snap.pctRemainderSum > 100) {
+      warnings.push(`"% of remainder" budgets add up to ${Number(snap.pctRemainderSum.toFixed(1))}% (exceeds 100%).`);
+    }
+    if (snap.manualIncomeCents > 0 && snap.unallocatedCents < 0) {
+      warnings.push(`Allocated budgets exceed monthly income by ${formatMoneyCents(Math.abs(snap.unallocatedCents))}.`);
+    }
+    if (snap.uncategorizedTxCount > 0) {
+      warnings.push(
+        `${snap.uncategorizedTxCount} uncategorized expense${snap.uncategorizedTxCount === 1 ? '' : 's'} in ${formatMonthLabel(ym, true)} (${formatMoneyCents(snap.uncategorizedActivityCents)}) not included in any category.`
+      );
+    }
+
+    const warnBox = $('budgetWarnings');
+    warnBox.hidden = !warnings.length;
+    warnBox.innerHTML = warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join('');
+  }
+
+  function renderBudgets() {
+    const { state } = CPL;
+    const ym = state.budgetMonth || currentMonthISO();
+    const snap = computeBudgetSnapshot(ym);
+
+    renderBudgetSummary(snap);
+    renderBudgetChart(snap);
+    renderBudgetAccounts(snap);
+
+    const isCompact = Boolean(state.settings.budgetCompact);
+    const showDetails = Boolean(state.settings.budgetShowDetails);
+    const hideZero = Boolean(state.budgetHideZero);
+
+    $('budgetCompactToggle').checked = isCompact;
+    $('budgetShowDetailsToggle').checked = showDetails;
+    $('budgetHideZeroToggle').checked = hideZero;
+
+    const container = $('budgetListContainer');
+    container.classList.toggle('is-compact', isCompact);
+
+    if (!snap.groups.length) {
+      $('budgetCollapseAllBtn').hidden = true;
+      container.innerHTML = `
+        <div class="data-card">
+          <div class="empty-state">
+            <h2>No categories yet</h2>
+            <p>Add a category, sub-category, and budget items to start allocating monthly budgets.</p>
+            <button type="button" data-budget-action="add-cat" class="btn btn-primary">+ Add Category</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0;
+    const visibleGroups = hideZero
+      ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(isActiveBucket)))
+      : snap.groups;
+
+    if (!visibleGroups.length) {
+      $('budgetCollapseAllBtn').hidden = true;
+      container.innerHTML = `
+        <div class="data-card">
+          <div class="empty-state">
+            <h2>No active budgets for ${escapeHtml(formatMonthLabel(ym, true))}</h2>
+            <p>Uncheck "Hide $0" to view and allocate any of your ${snap.groups.length} categories.</p>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    const allCollapsed = visibleGroups.every((g) => state.budgetCollapsedCatIds.has(g.catId));
+    const collapseBtn = $('budgetCollapseAllBtn');
+    collapseBtn.hidden = false;
+    collapseBtn.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
+
+    const renderBudgetItemRow = (b) => {
+      const badge = showDetails
+        ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
+        : '';
+      const incPct = formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents);
+      const spentCents = b.activityCents < 0 ? -b.activityCents : 0;
+      const pct = b.availableCents > 0
+        ? Math.min(100, Math.round((spentCents / b.availableCents) * 100))
+        : (spentCents > 0 ? 100 : 0);
+      const barStatus = b.liveCents < 0 ? 'over' : pct >= 85 && spentCents > 0 ? 'warn' : 'ok';
+      const showBar = showDetails && (b.availableCents > 0 || spentCents > 0);
+      const liveCls = b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : 'text-muted';
+      const actLabel = b.activityCents === 0
+        ? formatMoneyCents(0)
+        : formatMoneyCents(b.activityCents, { showSign: true });
+
+      return `
+        <button type="button" class="budget-row" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
+          <div class="budget-row-top">
+            <div class="budget-row-title">
+              <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
+              ${b.accountName ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>` : ''}
+              ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+            </div>
+            <div class="budget-row-figures tabular">
+              <div class="budget-row-alloc-col" title="Monthly budget allocation">
+                <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}/mo</span>
+                ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
+              </div>
+              <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
+            </div>
+          </div>
+          ${showDetails && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+          ${showDetails ? `
+            <div class="budget-metrics tabular">
+              <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
+              <span>Budget/mo: <strong>${formatMoneyCents(b.monthlyAllocCents)}</strong></span>
+              <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
+            </div>
+          ` : ''}
+          ${showBar ? `<div class="budget-progress"><div class="budget-progress-fill ${barStatus}" style="width:${pct}%"></div></div>` : ''}
+        </button>
+      `;
+    };
+
+    const renderSubgroup = (sg) => {
+      const visibleItems = hideZero ? sg.items.filter(isActiveBucket) : sg.items;
+      if (hideZero && !visibleItems.length) return '';
+      const subLiveCls = sg.liveCents < 0 ? 'expense-txt' : sg.liveCents > 0 ? 'income-txt' : 'text-muted';
+      const subIncPct = formatIncomePct(sg.allocCents, snap.manualIncomeCents);
+      const rowsHtml = visibleItems.length
+        ? `<div class="budget-rows">${visibleItems.map(renderBudgetItemRow).join('')}</div>`
+        : `<div class="budget-sub-empty">
+             <span>No budget items yet</span>
+             <button type="button" class="btn btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">+ Add Budget</button>
+           </div>`;
+
+      return `
+        <div class="budget-sub-group">
+          <div class="budget-sub-header">
+            <div class="budget-group-info">
+              <div class="budget-sub-title-row">
+                <h4>${escapeHtml(sg.subName)}</h4>
+                ${showDetails && sg.sub.description ? `<span class="budget-group-desc">${escapeHtml(sg.sub.description)}</span>` : ''}
+              </div>
+              <div class="budget-group-stats tabular">
+                <span>${formatMoneyCents(sg.allocCents)}/mo${subIncPct ? ` (${subIncPct})` : ''}</span>
+                <span>· Live <strong class="${subLiveCls}">${formatMoneyCents(sg.liveCents)}</strong></span>
+              </div>
+            </div>
+            <div class="manage-item-actions">
+              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">+ Budget</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="edit-sub" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">Edit</button>
+            </div>
+          </div>
+          ${rowsHtml}
+        </div>
+      `;
+    };
+
+    container.innerHTML = visibleGroups
+      .map((g) => {
+        const isCollapsed = state.budgetCollapsedCatIds.has(g.catId);
+        const headerLiveCls = g.liveCents < 0
+          ? 'budget-header-live-neg'
+          : g.liveCents > 0
+            ? 'budget-header-live-pos'
+            : 'budget-header-live-zero';
+        const groupIncPct = formatIncomePct(g.allocCents, snap.manualIncomeCents);
+        const subsHtml = isCollapsed
+          ? ''
+          : (g.subgroups.length
+            ? g.subgroups.map(renderSubgroup).join('')
+            : `<div class="budget-sub-empty">
+                 <span>No sub-categories yet</span>
+                 <button type="button" class="btn btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}">+ Add Sub-category</button>
+               </div>`);
+
+        return `
+          <section class="budget-group${isCollapsed ? ' is-collapsed' : ''}">
+            <div class="budget-group-header">
+              <button type="button" class="budget-group-toggle" data-budget-action="toggle-cat" data-cat-id="${escapeHtml(g.catId)}" aria-expanded="${String(!isCollapsed)}">
+                <span class="budget-group-chevron" aria-hidden="true">▾</span>
+                <div class="budget-group-info">
+                  <div class="budget-group-title-row">
+                    <h3>${escapeHtml(g.cat.name)}</h3>
+                    ${showDetails && g.cat.description ? `<span class="budget-group-desc">${escapeHtml(g.cat.description)}</span>` : ''}
+                  </div>
+                  <div class="budget-group-stats tabular">
+                    ${showDetails ? `<span>Last mo ${formatMoneyCents(g.prevCents)} ·</span>` : ''}
+                    <span>${formatMoneyCents(g.allocCents)}/mo${groupIncPct ? ` (${groupIncPct})` : ''}</span>
+                    <span>· Live <strong class="${headerLiveCls}">${formatMoneyCents(g.liveCents)}</strong></span>
+                  </div>
+                </div>
+              </button>
+              <div class="manage-item-actions">
+                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}">+ Sub</button>
+                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="edit-cat" data-cat-id="${escapeHtml(g.catId)}">Edit</button>
+              </div>
+            </div>
+            ${subsHtml}
+          </section>
+        `;
+      })
+      .join('');
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Add / Edit / Delete Budget Modal (6 Modes, Relational IDs)
+  // -------------------------------------------------------------------------
+  function resetBudgetDeleteConfirm() {
+    CPL.state.confirmingBudgetDelete = false;
+    const btn = $('deleteBudgetItemBtn');
+    btn.textContent = 'Delete';
+    btn.className = 'btn btn-danger';
+  }
+
+  function updateBudgetAllocPreview() {
+    const ctx = CPL.state.budgetEdit;
+    if (!ctx || (ctx.mode !== 'add-item' && ctx.mode !== 'edit-item')) return;
+
+    const allocType = $('budgetAllocType').value;
+    const allocPeriod = $('budgetAllocPeriod').value || 'month';
+    const rawVal = Math.max(0, parseFloat($('budgetAllocValue').value) || 0);
+    const prevCents = toCents($('budgetPrevBalance').value);
+    const cur = CPL.state.settings.currency || '$';
+    const isFixed = allocType === 'fixed';
+
+    $('budgetAllocUnit').textContent = isFixed ? cur : '%';
+    $('budgetPrevCurrency').textContent = cur;
+    $('budgetAllocPeriodWrap').hidden = !isFixed;
+    $('budgetAllocValueLabel').textContent = isFixed
+      ? (allocPeriod === 'week' ? 'Weekly Amount' : allocPeriod === 'year' ? 'Yearly Amount' : 'Monthly Amount')
+      : 'Percentage (%)';
+
+    const snap = CPL.state.budgetEditSnapshot || computeBudgetSnapshot(CPL.state.budgetMonth || currentMonthISO());
+    let calcCents = 0;
+    let note = '';
+
+    if (isFixed) {
+      const rawCents = toCents(rawVal);
+      calcCents = fixedToMonthlyCents(rawCents, allocPeriod);
+      if (allocPeriod === 'week') {
+        note = `${formatMoneyCents(rawCents)}/wk × 52.14 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+      } else if (allocPeriod === 'year') {
+        note = `${formatMoneyCents(rawCents)}/yr ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+      } else {
+        note = 'Fixed monthly budget';
+      }
+    } else if (allocType === 'pct_income') {
+      calcCents = Math.round(snap.manualIncomeCents * (rawVal / 100));
+      note = snap.manualIncomeCents > 0
+        ? `${rawVal}% of ${formatMoneyCents(snap.manualIncomeCents)} monthly income`
+        : 'Set Monthly Income on the Budgets tab';
+    } else {
+      let basePass1 = snap.fixedAndPctIncomeCents;
+      if (ctx.mode === 'edit-item' && ctx.budgetId) {
+        const curBucket = snap.buckets.find((b) => b.id === ctx.budgetId);
+        if (curBucket && curBucket.allocType !== 'pct_remainder') {
+          basePass1 -= curBucket.monthlyAllocCents;
+        }
+      }
+      const remPool = Math.max(0, snap.manualIncomeCents - basePass1);
+      calcCents = Math.round(remPool * (rawVal / 100));
+      note = snap.manualIncomeCents > 0
+        ? `${rawVal}% of ${formatMoneyCents(remPool)} remainder pool`
+        : 'Set Monthly Income on the Budgets tab';
+    }
+
+    let activityCents = 0;
+    if (ctx.mode === 'edit-item' && ctx.budgetId) {
+      const curBucket = snap.buckets.find((b) => b.id === ctx.budgetId);
+      if (curBucket) activityCents = curBucket.activityCents;
+    }
+
+    const incPct = formatIncomePct(calcCents, snap.manualIncomeCents);
+    const liveCents = prevCents + calcCents + activityCents;
+    $('budgetAllocPreview').innerHTML = `
+      <div><span>Monthly allocation</span><strong class="tabular">${formatMoneyCents(calcCents)}${incPct ? ` (${incPct} of income)` : ''}</strong></div>
+      <div><span>Live balance (${escapeHtml(formatMonthLabel(snap.ym, true))})</span><strong class="tabular ${liveCents < 0 ? 'expense-txt' : liveCents > 0 ? 'income-txt' : ''}">${formatMoneyCents(liveCents)}</strong></div>
+      <div class="hint-text">${escapeHtml(note)}${activityCents !== 0 ? ` · Month txns: ${formatMoneyCents(activityCents, { showSign: true })}` : ''}</div>
+    `;
+  }
+
+  function openBudgetItemModal({ mode, catId = '', subId = '', budgetId = '' }) {
+    const { state, idx } = CPL;
+    const ym = state.budgetMonth || currentMonthISO();
+    const snap = computeBudgetSnapshot(ym);
+    state.budgetEdit = { mode, catId, subId, budgetId };
+    state.budgetEditSnapshot = snap;
+    resetBudgetDeleteConfirm();
+
+    const isEdit = mode.startsWith('edit-');
+    const isItem = mode === 'add-item' || mode === 'edit-item';
+    const cat = idx.categoriesById.get(catId);
+    const sub = idx.subcategoriesById.get(subId);
+    const bud = idx.budgetsById.get(budgetId);
+
+    const titles = {
+      'add-cat': 'Add Category',
+      'edit-cat': 'Edit Category',
+      'add-sub': 'Add Sub-category',
+      'edit-sub': 'Edit Sub-category',
+      'add-item': 'Add Budget Item',
+      'edit-item': 'Edit Budget Item'
+    };
+    $('budgetModalTitle').textContent = titles[mode] || 'Budget';
+    const parentHint = $('budgetParentHint');
+    if (mode === 'add-sub' || mode === 'edit-sub') {
+      parentHint.hidden = false;
+      parentHint.textContent = cat ? `Under category: ${cat.name}` : '';
+    } else if (isItem) {
+      parentHint.hidden = false;
+      parentHint.textContent = cat && sub ? `Under: ${cat.name} › ${sub.name}` : '';
+    } else {
+      parentHint.hidden = true;
+      parentHint.textContent = '';
+    }
+
+    $('budgetNameLabel').textContent =
+      mode === 'add-cat' || mode === 'edit-cat'
+        ? 'Category Name'
+        : mode === 'add-sub' || mode === 'edit-sub'
+          ? 'Sub-category Name'
+          : 'Budget Item Name';
+
+    $('budgetItemName').placeholder =
+      mode === 'add-cat' || mode === 'edit-cat'
+        ? 'e.g. Housing, Food, Savings'
+        : mode === 'add-sub' || mode === 'edit-sub'
+          ? 'e.g. Utilities, Groceries, Vehicle'
+          : 'e.g. Electricity, Car Insurance, Supermarket';
+
+    const target = mode === 'edit-cat' ? cat : mode === 'edit-sub' ? sub : mode === 'edit-item' ? bud : null;
+    $('budgetItemName').value = target?.name || '';
+    $('budgetItemDesc').value = target?.description || '';
+
+    $('budgetAllocFields').hidden = !isItem;
+    if (isItem) {
+      const accountOptions = state.accounts.map((a) => ({ value: a.id, label: a.name }));
+      setSelectOptions($('budgetItemAccount'), accountOptions, {
+        value: bud?.accountId || CPL.db.getDefaultAccountId()
+      });
+      const allocType = bud?.allocType || 'fixed';
+      $('budgetAllocType').value = allocType;
+      $('budgetAllocPeriod').value = bud?.allocPeriod || 'month';
+      $('budgetAllocValue').value = allocType === 'fixed'
+        ? (bud?.allocCents ? centsToFixed(bud.allocCents) : '')
+        : (bud?.allocPct ? String(bud.allocPct) : '');
+      const prevCents = bud ? getPrevBalanceCents(ym, bud) : 0;
+      $('budgetPrevBalance').value = prevCents ? centsToFixed(prevCents) : '';
+      $('budgetPrevLabel').textContent = `End of Last Month (starts ${formatMonthLabel(ym, true)})`;
+      updateBudgetAllocPreview();
+    }
+
+    $('deleteBudgetItemBtn').hidden = !isEdit;
+    $('budgetViewTxBtn').hidden = !isEdit;
+
+    $('budgetDialog').showModal();
+    $('budgetItemName').focus();
+  }
+
+  async function handleBudgetItemSave(e) {
+    e.preventDefault();
+    const { state, idx, db } = CPL;
+    const ctx = state.budgetEdit;
+    if (!ctx) return;
+
+    const name = $('budgetItemName').value.trim();
+    if (!name) return $('budgetItemName').focus();
+    const description = $('budgetItemDesc').value.trim();
+    const ym = state.budgetMonth || currentMonthISO();
+    const isEdit = ctx.mode.startsWith('edit-');
+
+    const hasDup = (list, excludeId = '') =>
+      list.some((x) => x.id !== excludeId && x.name.toLowerCase() === name.toLowerCase());
+
+    // Notice how clean relational saves are: renaming ANY level updates just ONE record!
+    if (ctx.mode === 'add-cat') {
+      if (hasDup(state.categories)) return showToast('Category already exists');
+      const rec = { id: generateId('cat'), name, description, sortOrder: state.categories.length };
+      state.categories.push(rec);
+      db.rebuildIndexes();
+      await db.putRecord('categories', rec);
+    } else if (ctx.mode === 'edit-cat') {
+      const cat = idx.categoriesById.get(ctx.catId);
+      if (!cat) return;
+      if (hasDup(state.categories, cat.id)) return showToast('Category already exists');
+      cat.name = name;
+      cat.description = description;
+      db.rebuildIndexes();
+      await db.putRecord('categories', cat);
+    } else if (ctx.mode === 'add-sub') {
+      const siblings = db.getSubcategoriesForCat(ctx.catId);
+      if (hasDup(siblings)) return showToast('Sub-category already exists');
+      const rec = { id: generateId('sub'), categoryId: ctx.catId, name, description, sortOrder: siblings.length };
+      state.subcategories.push(rec);
+      db.rebuildIndexes();
+      await db.putRecord('subcategories', rec);
+    } else if (ctx.mode === 'edit-sub') {
+      const sub = idx.subcategoriesById.get(ctx.subId);
+      if (!sub) return;
+      if (hasDup(db.getSubcategoriesForCat(sub.categoryId), sub.id)) return showToast('Sub-category already exists');
+      sub.name = name;
+      sub.description = description;
+      db.rebuildIndexes();
+      await db.putRecord('subcategories', sub);
+    } else if (ctx.mode === 'add-item' || ctx.mode === 'edit-item') {
+      const siblings = db.getBudgetsForSub(ctx.subId);
+      const accountId = $('budgetItemAccount').value || db.getDefaultAccountId();
+      const allocType = ['fixed', 'pct_income', 'pct_remainder'].includes($('budgetAllocType').value)
+        ? $('budgetAllocType').value
+        : 'fixed';
+      const allocPeriod = ['week', 'month', 'year'].includes($('budgetAllocPeriod').value)
+        ? $('budgetAllocPeriod').value
+        : 'month';
+      const rawVal = Math.max(0, parseFloat($('budgetAllocValue').value) || 0);
+      const allocCents = allocType === 'fixed' ? toCents(rawVal) : 0;
+      const allocPct = allocType === 'fixed' ? 0 : Math.round(rawVal * 100) / 100;
+      const prevCents = toCents($('budgetPrevBalance').value);
+
+      let bud;
+      if (ctx.mode === 'add-item') {
+        if (hasDup(siblings)) return showToast('Budget item already exists');
+        bud = {
+          id: generateId('bud'),
+          subcategoryId: ctx.subId,
+          accountId,
+          name,
+          description,
+          allocType,
+          allocPeriod,
+          allocCents,
+          allocPct,
+          defaultPrevCents: prevCents,
+          sortOrder: siblings.length
+        };
+        state.budgets.push(bud);
+      } else {
+        bud = idx.budgetsById.get(ctx.budgetId);
+        if (!bud) return;
+        if (hasDup(siblings, bud.id)) return showToast('Budget item already exists');
+        Object.assign(bud, { name, description, accountId, allocType, allocPeriod, allocCents, allocPct, defaultPrevCents: prevCents });
+      }
+
+      let monthRec = null;
+      if (isEdit || prevCents !== 0) {
+        monthRec = getOrCreateMonthRecord(ym);
+        monthRec.prevBalancesCents[bud.id] = prevCents;
+      }
+
+      db.rebuildIndexes();
+      await db.runAtomic(['budgets', 'months'], (tx) => {
+        tx.objectStore('budgets').put(bud);
+        if (monthRec) tx.objectStore('months').put(monthRec);
+      });
+    }
+
+    $('budgetDialog').close();
+    CPL.app.renderFilterDropdowns();
+    CPL.app.renderAll();
+    showToast(`${isEdit ? 'Updated' : 'Added'} "${name}"`);
+  }
+
+  // Atomic referential delete: cleans up child records and detaches linked transactions cleanly
+  async function handleBudgetItemDelete() {
+    const { state, idx, db } = CPL;
+    const ctx = state.budgetEdit;
+    if (!ctx || !ctx.mode.startsWith('edit-')) return;
+
+    if (!state.confirmingBudgetDelete) {
+      state.confirmingBudgetDelete = true;
+      const btn = $('deleteBudgetItemBtn');
+      const linkedTxCount = state.transactions.filter((t) =>
+        ctx.mode === 'edit-cat'
+          ? t.categoryId === ctx.catId
+          : ctx.mode === 'edit-sub'
+            ? t.subcategoryId === ctx.subId
+            : t.budgetId === ctx.budgetId
+      ).length;
+      const suffix = linkedTxCount ? ` (${linkedTxCount} txns)` : '';
+      btn.textContent = `Confirm delete${suffix}?`;
+      btn.className = 'btn btn-danger-solid';
+      return;
+    }
+
+    const removedSubIds = new Set();
+    const removedBudgetIds = new Set();
+    let removedName = '';
+
+    if (ctx.mode === 'edit-cat') {
+      const cat = idx.categoriesById.get(ctx.catId);
+      if (!cat) return;
+      removedName = cat.name;
+      for (const s of db.getSubcategoriesForCat(cat.id)) {
+        removedSubIds.add(s.id);
+        for (const b of db.getBudgetsForSub(s.id)) removedBudgetIds.add(b.id);
+      }
+      state.categories = state.categories.filter((c) => c.id !== cat.id);
+      state.subcategories = state.subcategories.filter((s) => !removedSubIds.has(s.id));
+      state.budgets = state.budgets.filter((b) => !removedBudgetIds.has(b.id));
+      state.budgetCollapsedCatIds.delete(cat.id);
+    } else if (ctx.mode === 'edit-sub') {
+      const sub = idx.subcategoriesById.get(ctx.subId);
+      if (!sub) return;
+      removedName = sub.name;
+      removedSubIds.add(sub.id);
+      for (const b of db.getBudgetsForSub(sub.id)) removedBudgetIds.add(b.id);
+      state.subcategories = state.subcategories.filter((s) => s.id !== sub.id);
+      state.budgets = state.budgets.filter((b) => !removedBudgetIds.has(b.id));
+    } else {
+      const bud = idx.budgetsById.get(ctx.budgetId);
+      if (!bud) return;
+      removedName = bud.name;
+      removedBudgetIds.add(bud.id);
+      state.budgets = state.budgets.filter((b) => b.id !== bud.id);
+    }
+
+    // Detach any transactions pointing to deleted records & scrub deleted budgetIds from months
+    const modifiedTxs = [];
+    for (const t of state.transactions) {
+      let dirty = false;
+      if (ctx.mode === 'edit-cat' && t.categoryId === ctx.catId) {
+        t.categoryId = '';
+        t.subcategoryId = '';
+        t.budgetId = '';
+        dirty = true;
+      } else if (removedSubIds.has(t.subcategoryId)) {
+        t.subcategoryId = '';
+        t.budgetId = '';
+        dirty = true;
+      } else if (removedBudgetIds.has(t.budgetId)) {
+        t.budgetId = '';
+        dirty = true;
+      }
+      if (dirty) modifiedTxs.push(t);
+    }
+
+    const modifiedMonths = [];
+    for (const m of state.months) {
+      let dirty = false;
+      for (const bid of removedBudgetIds) {
+        if (m.prevBalancesCents && bid in m.prevBalancesCents) {
+          delete m.prevBalancesCents[bid];
+          dirty = true;
+        }
+      }
+      if (dirty) modifiedMonths.push(m);
+    }
+
+    db.rebuildIndexes();
+    await db.runAtomic(['categories', 'subcategories', 'budgets', 'months', 'transactions'], (tx) => {
+      if (ctx.mode === 'edit-cat') tx.objectStore('categories').delete(ctx.catId);
+      for (const sid of removedSubIds) tx.objectStore('subcategories').delete(sid);
+      for (const bid of removedBudgetIds) tx.objectStore('budgets').delete(bid);
+      for (const m of modifiedMonths) tx.objectStore('months').put(m);
+      for (const t of modifiedTxs) tx.objectStore('transactions').put(t);
+    });
+
+    $('budgetDialog').close();
+    CPL.app.renderFilterDropdowns();
+    CPL.app.renderAll();
+    showToast(`Removed "${removedName}"`);
+  }
+
+  function jumpToBucketTransactions() {
+    const { state } = CPL;
+    const ctx = state.budgetEdit;
+    if (!ctx) return;
+    const ym = state.budgetMonth || currentMonthISO();
+    const { from, to } = monthDateBounds(ym);
+
+    state.filters = {
+      query: '',
+      accountId: '',
+      categoryId: ctx.catId || '',
+      subcategoryId: ctx.mode === 'edit-sub' || ctx.mode === 'edit-item' ? (ctx.subId || '') : '',
+      budgetId: ctx.mode === 'edit-item' ? (ctx.budgetId || '') : '',
+      type: '',
+      dateFrom: from,
+      dateTo: to
+    };
+    state.txVisibleLimit = CPL.config.PAGE_SIZE;
+    $('searchInput').value = '';
+    $('filterType').value = '';
+    $('filterDateFrom').value = from;
+    $('filterDateTo').value = to;
+    CPL.app.renderFilterDropdowns();
+    $('filtersPanel').hidden = false;
+    $('toggleFiltersBtn').setAttribute('aria-expanded', 'true');
+    $('budgetDialog').close();
+    CPL.app.switchView('transactions');
+  }
+
+  CPL.budget = {
+    computeBudgetSnapshot,
+    formatAllocBadge,
+    updateRolloverButtonUI,
+    resetRolloverConfirm,
+    rolloverFromPrevMonth,
+    setMonthlyIncome,
+    renderBudgets,
+    resetBudgetDeleteConfirm,
+    updateBudgetAllocPreview,
+    openBudgetItemModal,
+    handleBudgetItemSave,
+    handleBudgetItemDelete,
+    jumpToBucketTransactions
+  };
+})();

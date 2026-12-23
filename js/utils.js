@@ -1,0 +1,329 @@
+/*
+  ============================================================================
+  CLEAR PATH LEDGER — Shared Utilities & Constants (js/utils.js)
+  ============================================================================
+  Loaded first via <script defer>. Creates a single namespace `window.CPL`
+  so all modules share helpers cleanly without polluting the global scope,
+  while staying 100% compatible with local file:// folders, PC, and Android.
+  ============================================================================
+*/
+(() => {
+  'use strict';
+
+  const CPL = (window.CPL = window.CPL || {});
+
+  // -------------------------------------------------------------------------
+  // 1. Config & Defaults
+  // -------------------------------------------------------------------------
+  const APP_VERSION = '2.0.0';
+  const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
+  const DB_NAME = 'clear_path_ledger_v2';
+  const DB_VERSION = 1;
+  const LS_FALLBACK_KEY = 'clear_path_ledger_v2_fallback';
+  const PAGE_SIZE = 150; // Progressive rendering chunk size for large transaction lists
+
+  const DEFAULT_ACCOUNTS = ['Checking', 'Savings', 'Cash'];
+
+  // Starter 3-level hierarchy seeded on first visit or after a full data reset
+  const DEFAULT_TREE = [
+    {
+      name: 'Food',
+      subcategories: [
+        { name: 'Groceries', items: ['Supermarket'] },
+        { name: 'Dining', items: ['Restaurants'] },
+        { name: 'Coffee', items: ['Cafes'] }
+      ]
+    },
+    {
+      name: 'Housing',
+      subcategories: [
+        { name: 'Rent & Mortgage', items: ['Rent'] },
+        { name: 'Utilities', items: ['Electricity', 'Internet'] }
+      ]
+    },
+    {
+      name: 'Transport',
+      subcategories: [
+        { name: 'Vehicle', items: ['Fuel', 'Rego & Insurance'] },
+        { name: 'Transit', items: ['Public Transit'] }
+      ]
+    },
+    {
+      name: 'Personal',
+      subcategories: [
+        { name: 'Living', items: ['Shopping', 'Health'] },
+        { name: 'Leisure', items: ['Entertainment'] }
+      ]
+    },
+    {
+      name: 'Income',
+      subcategories: [
+        { name: 'Earnings', items: ['Salary', 'Other'] }
+      ]
+    }
+  ];
+
+  const DEFAULT_SETTINGS = {
+    currency: '$',
+    density: 'compact',
+    showNotes: false,
+    searchAmounts: true,
+    budgetCompact: false,
+    budgetShowDetails: false,
+    defaultIncomeCents: 0
+  };
+
+  // Harmonious light-mode palette for the Budget Breakdown donut & bar chart
+  const CHART_COLORS = [
+    '#134e4a', '#2563eb', '#d97706', '#7c3aed',
+    '#059669', '#dc2626', '#0891b2', '#db2777',
+    '#4f46e5', '#65a30d'
+  ];
+
+  const CHECK_ICON_SVG =
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+  const NOTE_ICON_SVG =
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>';
+
+  // -------------------------------------------------------------------------
+  // 2. Cached Intl Formatters (created ONCE for fast list rendering)
+  // -------------------------------------------------------------------------
+  const moneyFmt = new Intl.NumberFormat(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  const dateFmt = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+  const monthLongFmt = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+  const monthShortFmt = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+
+  // -------------------------------------------------------------------------
+  // 3. Integer-Cents Money Math & Formatting
+  // -------------------------------------------------------------------------
+  /*
+    WHY STORE AND CALCULATE MONEY IN INTEGER CENTS?
+    JavaScript uses IEEE-754 floating-point numbers where 0.1 + 0.2 === 0.30000000000000004.
+    Storing exact integer cents (e.g. $12.34 -> 1234) directly in IndexedDB means
+    summing thousands of transactions never drifts by a cent or shows "-$0.00".
+  */
+  function toCents(dollars) {
+    const n = Number(dollars);
+    return Number.isFinite(n) ? Math.round(n * 100) : 0;
+  }
+
+  function centsToFixed(cents) {
+    const safe = Math.round(Number(cents) || 0);
+    return (safe / 100).toFixed(2);
+  }
+
+  // Converts a fixed amount in cents (per week, month, or year) into monthly integer cents.
+  // Weekly uses 52.14 weeks/year (365 / 7 = 52.1428...) divided by 12 months.
+  function fixedToMonthlyCents(amountCents, period = 'month') {
+    const cents = Math.round(Number(amountCents) || 0);
+    if (period === 'week') return Math.round((cents * 52.14) / 12);
+    if (period === 'year') return Math.round(cents / 12);
+    return cents;
+  }
+
+  function formatMoneyCents(cents, { showSign = false, type = null, currency = null } = {}) {
+    const cur = currency ?? (CPL.state?.settings?.currency || '$');
+    const intCents = Math.round(Number(cents) || 0);
+    const absText = moneyFmt.format(Math.abs(intCents) / 100);
+    if (type === 'expense') return `-${cur}${absText}`;
+    if (type === 'income') return `+${cur}${absText}`;
+    if (intCents < 0) return `-${cur}${absText}`;
+    if (showSign && intCents > 0) return `+${cur}${absText}`;
+    return `${cur}${absText}`;
+  }
+
+  function formatIncomePct(allocCents, manualIncomeCents) {
+    if (!manualIncomeCents || manualIncomeCents <= 0 || !allocCents) return '';
+    const pct = (allocCents / manualIncomeCents) * 100;
+    if (pct > 0 && pct < 0.1) return '<0.1%';
+    return `${Number(pct.toFixed(1))}%`;
+  }
+
+  // -------------------------------------------------------------------------
+  // 4. Dates, IDs, XSS Escaping & DOM Utilities
+  // -------------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+
+  function debounce(fn, ms) {
+    let timer = null;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), ms);
+    };
+  }
+
+  // Single-pass XSS escaping for safe innerHTML template strings
+  const HTML_ESCAPE_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  function escapeHtml(str) {
+    return String(str ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
+  }
+
+  // Readable prefixed IDs (e.g. "tx_a1b2c3d4", "bud_...") make Raw Data & JSON easy to inspect
+  function generateId(prefix = 'id') {
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+        : Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    return `${prefix}_${rand}`;
+  }
+
+  // Local 'YYYY-MM-DD' date string (alphabetical order === chronological order)
+  function todayISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function currentMonthISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function shiftMonth(ym, delta) {
+    const [y, m] = ym.split('-').map(Number);
+    const d = new Date(y, (m - 1) + delta, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function formatDate(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
+    const [y, m, d] = iso.split('-').map(Number);
+    return dateFmt.format(new Date(y, m - 1, d));
+  }
+
+  function formatMonthLabel(ym, short = false) {
+    const [y, m] = ym.split('-').map(Number);
+    if (!y || !m) return ym;
+    return (short ? monthShortFmt : monthLongFmt).format(new Date(y, m - 1, 1));
+  }
+
+  function monthDateBounds(ym) {
+    const [y, m] = ym.split('-').map(Number);
+    const lastDay = new Date(y, m, 0).getDate();
+    return {
+      from: `${ym}-01`,
+      to: `${ym}-${String(lastDay).padStart(2, '0')}`
+    };
+  }
+
+  function compareTransactionsDesc(a, b) {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  }
+
+  // Accepts either plain strings or { value, label } objects for clean ID-backed <select> dropdowns
+  function setSelectOptions(el, items, { emptyLabel = null, extraOptions = [], value = '' } = {}) {
+    const parts = [];
+    const validValues = new Set();
+
+    for (const opt of extraOptions) {
+      parts.push(`<option value="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</option>`);
+      validValues.add(opt.value);
+    }
+    if (emptyLabel !== null) {
+      parts.push(`<option value="">${escapeHtml(emptyLabel)}</option>`);
+      validValues.add('');
+    }
+    for (const item of items) {
+      const val = typeof item === 'string' ? item : item.value;
+      const lbl = typeof item === 'string' ? item : item.label;
+      parts.push(`<option value="${escapeHtml(val)}">${escapeHtml(lbl)}</option>`);
+      validValues.add(val);
+    }
+
+    el.innerHTML = parts.join('');
+    el.value = validValues.has(value) ? value : (el.options[0]?.value ?? '');
+    return el.value;
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const t = $('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  function bindDialog(dialogEl, closeBtnIds, onClose) {
+    for (const id of closeBtnIds) {
+      $(id).addEventListener('click', () => dialogEl.close());
+    }
+    dialogEl.addEventListener('click', (e) => {
+      if (e.target === dialogEl) dialogEl.close();
+    });
+    if (onClose) dialogEl.addEventListener('close', onClose);
+  }
+
+  function startInlineRename(container, currentName, { onSave, onCancel, btnSize = 'btn-sm' }) {
+    container.innerHTML = `
+      <input type="text" class="input inline-rename-input" value="${escapeHtml(currentName)}" maxlength="40" aria-label="New name" />
+      <div class="manage-item-actions">
+        <button type="button" class="btn btn-primary ${btnSize}" data-inline="save">Save</button>
+        <button type="button" class="btn btn-ghost ${btnSize}" data-inline="cancel">Cancel</button>
+      </div>
+    `;
+    const input = container.querySelector('input');
+    input.focus();
+    input.select();
+
+    const commit = () => onSave(input.value.trim());
+    container.querySelector('[data-inline="save"]').addEventListener('click', commit);
+    container.querySelector('[data-inline="cancel"]').addEventListener('click', onCancel);
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        commit();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        onCancel();
+      }
+    });
+  }
+
+  // Export onto window.CPL
+  CPL.config = {
+    APP_VERSION,
+    SCHEMA_VERSION,
+    DB_NAME,
+    DB_VERSION,
+    LS_FALLBACK_KEY,
+    PAGE_SIZE,
+    DEFAULT_ACCOUNTS,
+    DEFAULT_TREE,
+    DEFAULT_SETTINGS,
+    CHART_COLORS,
+    CHECK_ICON_SVG,
+    NOTE_ICON_SVG
+  };
+
+  CPL.utils = {
+    $,
+    toCents,
+    centsToFixed,
+    fixedToMonthlyCents,
+    formatMoneyCents,
+    formatIncomePct,
+    debounce,
+    escapeHtml,
+    generateId,
+    todayISO,
+    currentMonthISO,
+    shiftMonth,
+    formatDate,
+    formatMonthLabel,
+    monthDateBounds,
+    compareTransactionsDesc,
+    setSelectOptions,
+    showToast,
+    bindDialog,
+    startInlineRename
+  };
+})();
