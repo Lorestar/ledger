@@ -25,6 +25,8 @@
     $,
     toCents,
     centsToFixed,
+    evalMathFormula,
+    formulaToCents,
     fixedToMonthlyCents,
     formatMoneyCents,
     formatIncomePct,
@@ -43,6 +45,7 @@
   // Snapshot memoization cache (invalidated automatically when state.dataVersion changes)
   let snapshotCache = { key: '', value: null };
   let rolloverConfirmTimer = null;
+  let balanceAnchor = 'prev'; // 'prev' (End of Last Month) | 'start' (Start of Month)
 
   function getOrCreateMonthRecord(ym) {
     let m = CPL.idx.monthsByYm.get(ym);
@@ -470,8 +473,10 @@
     showToast(`Rolled over ending balances from ${formatMonthLabel(prevYm, true)}`);
   }
 
-  async function setMonthlyIncome(ym, dollars) {
-    const cents = Math.max(0, toCents(dollars));
+  async function setMonthlyIncome(ym, rawInput) {
+    const parsed = typeof rawInput === 'number' ? { ok: true, value: rawInput } : evalMathFormula(rawInput);
+    if (!parsed.ok) return getMonthIncomeCents(ym);
+    const cents = Math.max(0, toCents(parsed.value));
     const monthRec = getOrCreateMonthRecord(ym);
     monthRec.incomeCents = cents;
     CPL.state.settings.defaultIncomeCents = cents;
@@ -599,7 +604,7 @@
 
   function renderBudgetSummary(snap) {
     const ym = snap.ym;
-    $('budgetMonthLabel').textContent = formatMonthLabel(ym);
+    $('budgetMonthPicker').value = ym;
     $('budgetThisMonthBtn').hidden = ym === currentMonthISO();
     updateRolloverButtonUI();
     $('budgetIncomeCurrency').textContent = CPL.state.settings.currency || '$';
@@ -903,44 +908,52 @@
     btn.className = 'btn btn-danger';
   }
 
-  function updateBudgetAllocPreview() {
+  function updateBudgetAllocPreview(source = 'auto') {
     const ctx = CPL.state.budgetEdit;
     if (!ctx || (ctx.mode !== 'add-item' && ctx.mode !== 'edit-item')) return;
 
+    if (source === 'prev' || source === 'start') balanceAnchor = source;
+
     const allocType = $('budgetAllocType').value;
     const allocPeriod = $('budgetAllocPeriod').value || 'month';
-    const rawVal = Math.max(0, parseFloat($('budgetAllocValue').value) || 0);
-    const prevCents = toCents($('budgetPrevBalance').value);
+    const allocParsed = evalMathFormula($('budgetAllocValue').value);
+    const rawVal = allocParsed.ok ? Math.max(0, allocParsed.value) : 0;
     const cur = CPL.state.settings.currency || '$';
     const isFixed = allocType === 'fixed';
 
     $('budgetAllocUnit').textContent = isFixed ? cur : '%';
     $('budgetPrevCurrency').textContent = cur;
+    $('budgetStartCurrency').textContent = cur;
     $('budgetAllocPeriodWrap').hidden = !isFixed;
     $('budgetAllocValueLabel').textContent = isFixed
-      ? (allocPeriod === 'week' ? 'Weekly Amount' : allocPeriod === 'year' ? 'Yearly Amount' : 'Monthly Amount')
-      : 'Percentage (%)';
+      ? (allocPeriod === 'week' ? 'Weekly Amount (formulas ok)' : allocPeriod === 'year' ? 'Yearly Amount (formulas ok)' : 'Monthly Amount (formulas ok)')
+      : 'Percentage (%) (formulas ok)';
 
     const snap = CPL.state.budgetEditSnapshot || computeBudgetSnapshot(CPL.state.budgetMonth || currentMonthISO());
     let calcCents = 0;
     let note = '';
 
-    if (isFixed) {
+    if (!allocParsed.ok) {
+      note = 'Invalid allocation formula';
+    } else if (isFixed) {
       const rawCents = toCents(rawVal);
       calcCents = fixedToMonthlyCents(rawCents, allocPeriod);
+      const formulaPrefix = allocParsed.isFormula ? `= ${formatMoneyCents(rawCents)} · ` : '';
       if (allocPeriod === 'week') {
-        note = `${formatMoneyCents(rawCents)}/wk × 52.14 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+        note = `${formulaPrefix}${formatMoneyCents(rawCents)}/wk × 52.14 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
       } else if (allocPeriod === 'year') {
-        note = `${formatMoneyCents(rawCents)}/yr ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+        note = `${formulaPrefix}${formatMoneyCents(rawCents)}/yr ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
       } else {
-        note = 'Fixed monthly budget';
+        note = allocParsed.isFormula ? `Formula = ${formatMoneyCents(calcCents)}/mo` : 'Fixed monthly budget';
       }
     } else if (allocType === 'pct_income') {
-      calcCents = Math.round(snap.manualIncomeCents * (rawVal / 100));
+      const cleanPct = Math.round(rawVal * 100) / 100;
+      calcCents = Math.round(snap.manualIncomeCents * (cleanPct / 100));
       note = snap.manualIncomeCents > 0
-        ? `${rawVal}% of ${formatMoneyCents(snap.manualIncomeCents)} monthly income`
+        ? `${cleanPct}% of ${formatMoneyCents(snap.manualIncomeCents)} monthly income`
         : 'Set Monthly Income on the Budgets tab';
     } else {
+      const cleanPct = Math.round(rawVal * 100) / 100;
       let basePass1 = snap.fixedAndPctIncomeCents;
       if (ctx.mode === 'edit-item' && ctx.budgetId) {
         const curBucket = snap.buckets.find((b) => b.id === ctx.budgetId);
@@ -949,10 +962,42 @@
         }
       }
       const remPool = Math.max(0, snap.manualIncomeCents - basePass1);
-      calcCents = Math.round(remPool * (rawVal / 100));
+      calcCents = Math.round(remPool * (cleanPct / 100));
       note = snap.manualIncomeCents > 0
-        ? `${rawVal}% of ${formatMoneyCents(remPool)} remainder pool`
+        ? `${cleanPct}% of ${formatMoneyCents(remPool)} remainder pool`
         : 'Set Monthly Income on the Budgets tab';
+    }
+
+    // Bidirectional sync between End of Last Month (prevCents) and Start of Month (prevCents + calcCents)
+    let prevCents = 0;
+    let startCents = 0;
+    let balFormulaErr = '';
+    if (balanceAnchor === 'start') {
+      const startParsed = evalMathFormula($('budgetStartBalance').value);
+      if (!startParsed.ok) {
+        balFormulaErr = 'Invalid start-of-month formula';
+        prevCents = formulaToCents($('budgetPrevBalance').value);
+        startCents = prevCents + calcCents;
+      } else {
+        startCents = toCents(startParsed.value);
+        prevCents = startCents - calcCents;
+        if (document.activeElement !== $('budgetPrevBalance')) {
+          $('budgetPrevBalance').value = centsToFixed(prevCents);
+        }
+      }
+    } else {
+      const prevParsed = evalMathFormula($('budgetPrevBalance').value);
+      if (!prevParsed.ok) {
+        balFormulaErr = 'Invalid last-month formula';
+        prevCents = 0;
+        startCents = calcCents;
+      } else {
+        prevCents = toCents(prevParsed.value);
+        startCents = prevCents + calcCents;
+        if (document.activeElement !== $('budgetStartBalance')) {
+          $('budgetStartBalance').value = centsToFixed(startCents);
+        }
+      }
     }
 
     let activityCents = 0;
@@ -962,20 +1007,22 @@
     }
 
     const incPct = formatIncomePct(calcCents, snap.manualIncomeCents);
-    const liveCents = prevCents + calcCents + activityCents;
+    const liveCents = startCents + activityCents;
+    const noteText = balFormulaErr || note;
     $('budgetAllocPreview').innerHTML = `
       <div><span>Monthly allocation</span><strong class="tabular">${formatMoneyCents(calcCents)}${incPct ? ` (${incPct} of income)` : ''}</strong></div>
-      <div><span>Live balance (${escapeHtml(formatMonthLabel(snap.ym, true))})</span><strong class="tabular ${liveCents < 0 ? 'expense-txt' : liveCents > 0 ? 'income-txt' : ''}">${formatMoneyCents(liveCents)}</strong></div>
-      <div class="hint-text">${escapeHtml(note)}${activityCents !== 0 ? ` · Month txns: ${formatMoneyCents(activityCents, { showSign: true })}` : ''}</div>
+      <div><span>Start of month (${escapeHtml(formatMonthLabel(snap.ym, true))})</span><strong class="tabular">${formatMoneyCents(startCents)}</strong></div>
+      <div><span>Live balance</span><strong class="tabular ${liveCents < 0 ? 'expense-txt' : liveCents > 0 ? 'income-txt' : ''}">${formatMoneyCents(liveCents)}</strong></div>
+      <div class="hint-text${balFormulaErr || !allocParsed.ok ? ' expense-txt' : ''}">${escapeHtml(noteText)}${activityCents !== 0 ? ` · Month txns: ${formatMoneyCents(activityCents, { showSign: true })}` : ''}</div>
     `;
 
-    // Live Goal & Bill Planner preview
+    // Live Goal & Bill Planner preview (also formula-capable!)
     $('budgetGoalAmountCurrency').textContent = cur;
     $('budgetGoalSpendCurrency').textContent = cur;
     const goalDate = $('budgetGoalDate').value || '';
-    const goalAmountCents = Math.max(0, toCents($('budgetGoalAmount').value));
-    const goalMonthlySpendCents = Math.max(0, toCents($('budgetGoalSpend').value));
-    $('budgetClearGoalBtn').hidden = !goalDate && !goalAmountCents && !goalMonthlySpendCents;
+    const goalAmountCents = Math.max(0, formulaToCents($('budgetGoalAmount').value));
+    const goalMonthlySpendCents = Math.max(0, formulaToCents($('budgetGoalSpend').value));
+    $('budgetClearGoalBtn').hidden = !goalDate && !$('budgetGoalAmount').value.trim() && !$('budgetGoalSpend').value.trim();
 
     const goalBox = $('budgetGoalPreview');
     const goal = computeBudgetGoal({
@@ -1037,6 +1084,7 @@
     const snap = computeBudgetSnapshot(ym);
     state.budgetEdit = { mode, catId, subId, budgetId };
     state.budgetEditSnapshot = snap;
+    balanceAnchor = 'prev';
     resetBudgetDeleteConfirm();
 
     const isEdit = mode.startsWith('edit-');
@@ -1098,13 +1146,14 @@
         : (bud?.allocPct ? String(bud.allocPct) : '');
       const prevCents = bud ? getPrevBalanceCents(ym, bud) : 0;
       $('budgetPrevBalance').value = prevCents ? centsToFixed(prevCents) : '';
-      $('budgetPrevLabel').textContent = `End of Last Month (starts ${formatMonthLabel(ym, true)})`;
+      $('budgetPrevLabel').textContent = 'End of Last Month';
+      $('budgetStartLabel').textContent = `Start of ${formatMonthLabel(ym, true)}`;
 
       // Populate Goal & Bill Planner fields
       $('budgetGoalDate').value = bud?.goalDate || '';
       $('budgetGoalAmount').value = bud?.goalAmountCents ? centsToFixed(bud.goalAmountCents) : '';
       $('budgetGoalSpend').value = bud?.goalMonthlySpendCents ? centsToFixed(bud.goalMonthlySpendCents) : '';
-      updateBudgetAllocPreview();
+      updateBudgetAllocPreview('prev');
     }
 
     $('deleteBudgetItemBtn').hidden = !isEdit;
@@ -1129,7 +1178,6 @@
     const hasDup = (list, excludeId = '') =>
       list.some((x) => x.id !== excludeId && x.name.toLowerCase() === name.toLowerCase());
 
-    // Notice how clean relational saves are: renaming ANY level updates just ONE record!
     if (ctx.mode === 'add-cat') {
       if (hasDup(state.categories)) return showToast('Category already exists');
       const rec = { id: generateId('cat'), name, description, sortOrder: state.categories.length };
@@ -1168,13 +1216,60 @@
       const allocPeriod = ['week', 'month', 'year'].includes($('budgetAllocPeriod').value)
         ? $('budgetAllocPeriod').value
         : 'month';
-      const rawVal = Math.max(0, parseFloat($('budgetAllocValue').value) || 0);
+
+      // Validate all formula inputs before saving so syntax errors never silently save as $0
+      const allocParsed = evalMathFormula($('budgetAllocValue').value);
+      if (!allocParsed.ok) {
+        showToast('Check allocation formula syntax');
+        return $('budgetAllocValue').focus();
+      }
+      const prevParsed = evalMathFormula($('budgetPrevBalance').value);
+      const startParsed = evalMathFormula($('budgetStartBalance').value);
+      if (balanceAnchor === 'start' && !startParsed.ok) {
+        showToast('Check start-of-month formula syntax');
+        return $('budgetStartBalance').focus();
+      }
+      if (balanceAnchor !== 'start' && !prevParsed.ok) {
+        showToast('Check end-of-last-month formula syntax');
+        return $('budgetPrevBalance').focus();
+      }
+      const goalAmtParsed = evalMathFormula($('budgetGoalAmount').value);
+      if (!goalAmtParsed.ok) {
+        showToast('Check goal amount formula syntax');
+        return $('budgetGoalAmount').focus();
+      }
+      const goalSpendParsed = evalMathFormula($('budgetGoalSpend').value);
+      if (!goalSpendParsed.ok) {
+        showToast('Check monthly spend formula syntax');
+        return $('budgetGoalSpend').focus();
+      }
+
+      const rawVal = Math.max(0, allocParsed.value);
       const allocCents = allocType === 'fixed' ? toCents(rawVal) : 0;
       const allocPct = allocType === 'fixed' ? 0 : Math.round(rawVal * 100) / 100;
-      const prevCents = toCents($('budgetPrevBalance').value);
+
+      // Compute monthly allocation to derive prevCents cleanly if Start of Month was edited
+      const snap = state.budgetEditSnapshot || computeBudgetSnapshot(ym);
+      let monthlyCents = 0;
+      if (allocType === 'fixed') {
+        monthlyCents = fixedToMonthlyCents(allocCents, allocPeriod);
+      } else if (allocType === 'pct_income') {
+        monthlyCents = Math.round(snap.manualIncomeCents * (allocPct / 100));
+      } else {
+        let basePass1 = snap.fixedAndPctIncomeCents;
+        if (ctx.mode === 'edit-item' && ctx.budgetId) {
+          const curBucket = snap.buckets.find((b) => b.id === ctx.budgetId);
+          if (curBucket && curBucket.allocType !== 'pct_remainder') basePass1 -= curBucket.monthlyAllocCents;
+        }
+        monthlyCents = Math.round(Math.max(0, snap.manualIncomeCents - basePass1) * (allocPct / 100));
+      }
+
+      const prevCents = balanceAnchor === 'start'
+        ? toCents(startParsed.value) - monthlyCents
+        : toCents(prevParsed.value);
       const goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('budgetGoalDate').value) ? $('budgetGoalDate').value : '';
-      const goalAmountCents = Math.max(0, toCents($('budgetGoalAmount').value));
-      const goalMonthlySpendCents = Math.max(0, toCents($('budgetGoalSpend').value));
+      const goalAmountCents = Math.max(0, toCents(goalAmtParsed.value));
+      const goalMonthlySpendCents = Math.max(0, toCents(goalSpendParsed.value));
 
       let bud;
       if (ctx.mode === 'add-item') {

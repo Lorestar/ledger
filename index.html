@@ -225,7 +225,7 @@
       <section class="budget-toolbar" aria-label="Budget month navigation">
         <div class="budget-month-nav">
           <button type="button" id="budgetPrevMonthBtn" class="btn btn-sm" aria-label="Previous month">‹</button>
-          <h2 id="budgetMonthLabel" class="budget-month-label">Month</h2>
+          <input id="budgetMonthPicker" type="month" class="budget-month-picker tabular" aria-label="Select budget month" />
           <button type="button" id="budgetNextMonthBtn" class="btn btn-sm" aria-label="Next month">›</button>
           <button type="button" id="budgetThisMonthBtn" class="btn btn-ghost btn-sm" hidden>Today</button>
         </div>
@@ -238,11 +238,10 @@
       <section class="budget-summary-card" aria-label="Monthly budget overview">
         <div class="budget-income-row">
           <div class="budget-income-field">
-            <label for="budgetMonthlyIncomeInput">Monthly Income (manual for this month)</label>
-            <!-- inputmode="decimal" opens the numeric keypad with a decimal point on Android/iOS -->
+            <label for="budgetMonthlyIncomeInput">Monthly Income (supports formulas, e.g. 2500*2)</label>
             <div class="budget-input-group budget-income-input">
               <span id="budgetIncomeCurrency" class="budget-unit">$</span>
-              <input id="budgetMonthlyIncomeInput" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
+              <input id="budgetMonthlyIncomeInput" type="text" autocomplete="off" placeholder="0.00" class="tabular" />
             </div>
           </div>
           <div class="budget-income-actual">
@@ -637,17 +636,24 @@
             </select>
           </div>
           <div class="field full">
-            <label id="budgetAllocValueLabel" for="budgetAllocValue">Allocation Amount</label>
+            <label id="budgetAllocValueLabel" for="budgetAllocValue">Allocation Amount (supports formulas, e.g. 120+45.50)</label>
             <div class="budget-input-group">
               <span id="budgetAllocUnit" class="budget-unit">$</span>
-              <input id="budgetAllocValue" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
+              <input id="budgetAllocValue" type="text" autocomplete="off" placeholder="0.00 or 120+45.50" class="tabular" />
             </div>
           </div>
-          <div class="field full">
+          <div class="field">
             <label id="budgetPrevLabel" for="budgetPrevBalance">End of last month</label>
             <div class="budget-input-group">
               <span id="budgetPrevCurrency" class="budget-unit">$</span>
-              <input id="budgetPrevBalance" type="number" inputmode="decimal" step="0.01" placeholder="0.00 (positive or negative carryover)" class="tabular" />
+              <input id="budgetPrevBalance" type="text" autocomplete="off" placeholder="0.00" class="tabular" />
+            </div>
+          </div>
+          <div class="field">
+            <label id="budgetStartLabel" for="budgetStartBalance">Start of month</label>
+            <div class="budget-input-group">
+              <span id="budgetStartCurrency" class="budget-unit">$</span>
+              <input id="budgetStartBalance" type="text" autocomplete="off" placeholder="Auto-filled" class="tabular" />
             </div>
           </div>
           <div class="field full">
@@ -669,14 +675,14 @@
                 <label for="budgetGoalAmount">Goal Amount</label>
                 <div class="budget-input-group">
                   <span id="budgetGoalAmountCurrency" class="budget-unit">$</span>
-                  <input id="budgetGoalAmount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00" class="tabular" />
+                  <input id="budgetGoalAmount" type="text" autocomplete="off" placeholder="0.00 or 600*2" class="tabular" />
                 </div>
               </div>
               <div class="field full">
                 <label for="budgetGoalSpend">Expected Monthly Spend from this budget (optional)</label>
                 <div class="budget-input-group">
                   <span id="budgetGoalSpendCurrency" class="budget-unit">$</span>
-                  <input id="budgetGoalSpend" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00 (if you also spend from this budget each month)" class="tabular" />
+                  <input id="budgetGoalSpend" type="text" autocomplete="off" placeholder="0.00 (if you also spend from this budget each month)" class="tabular" />
                 </div>
               </div>
             </div>
@@ -822,7 +828,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.1.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.2.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

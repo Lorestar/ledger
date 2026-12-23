@@ -919,19 +919,32 @@
     $('tabData').hidden = tabName !== 'data';
   }
 
+  let confirmingRemoveAccountId = null;
+  let removeAccountTimer = null;
+
+  function resetAccountRemoveConfirm() {
+    clearTimeout(removeAccountTimer);
+    removeAccountTimer = null;
+    if (confirmingRemoveAccountId !== null) {
+      confirmingRemoveAccountId = null;
+      if ($('manageDialog')?.open) renderManageAccounts();
+    }
+  }
+
   function renderManageAccounts() {
     $('accountsList').innerHTML = CPL.state.accounts
-      .map(
-        (acc) => `
+      .map((acc) => {
+        const isConfirming = confirmingRemoveAccountId === acc.id;
+        return `
           <div class="manage-item" data-id="${escapeHtml(acc.id)}">
             <span class="manage-item-name">${escapeHtml(acc.name)}</span>
             <div class="manage-item-actions">
               <button type="button" class="btn btn-ghost btn-sm" data-action="rename-account">Rename</button>
-              <button type="button" class="btn btn-ghost btn-sm" data-action="remove-account">Remove</button>
+              <button type="button" class="btn ${isConfirming ? 'btn-danger-solid' : 'btn-ghost'} btn-sm" data-action="remove-account">${isConfirming ? 'Confirm remove?' : 'Remove'}</button>
             </div>
           </div>
-        `
-      )
+        `;
+      })
       .join('');
   }
 
@@ -949,6 +962,28 @@
         showToast('Keep at least one bank account');
         return;
       }
+      if (confirmingRemoveAccountId !== accId) {
+        confirmingRemoveAccountId = accId;
+        clearTimeout(removeAccountTimer);
+        removeAccountTimer = setTimeout(resetAccountRemoveConfirm, 6000);
+
+        const fallbackAcc = state.accounts.find((a) => a.id !== accId);
+        const linkedBudgets = state.budgets.filter((b) => b.accountId === accId).length;
+        const linkedTxs = state.transactions.filter((t) => t.accountId === accId).length;
+        const impact = [];
+        if (linkedBudgets) impact.push(`${linkedBudgets} budget${linkedBudgets === 1 ? '' : 's'} → ${fallbackAcc?.name || 'default'}`);
+        if (linkedTxs) impact.push(`${linkedTxs} txn${linkedTxs === 1 ? '' : 's'} unassigned`);
+        const suffix = impact.length ? ` (${impact.join(', ')})` : '';
+
+        renderManageAccounts();
+        showToast(`Tap again to remove "${acc.name}"${suffix}`);
+        return;
+      }
+
+      clearTimeout(removeAccountTimer);
+      removeAccountTimer = null;
+      confirmingRemoveAccountId = null;
+
       state.accounts = state.accounts.filter((a) => a.id !== accId);
       const fallbackAccId = state.accounts[0].id;
 
@@ -983,6 +1018,7 @@
     }
 
     if (btn.dataset.action === 'rename-account') {
+      resetAccountRemoveConfirm();
       startInlineRename(row, acc.name, {
         btnSize: 'btn-sm',
         onCancel: renderManageAccounts,
@@ -1216,6 +1252,12 @@
       B.resetRolloverConfirm();
       B.renderBudgets();
     });
+    $('budgetMonthPicker').addEventListener('change', (e) => {
+      if (!/^\d{4}-\d{2}$/.test(e.target.value)) return;
+      CPL.state.budgetMonth = e.target.value;
+      B.resetRolloverConfirm();
+      B.renderBudgets();
+    });
     $('budgetNextMonthBtn').addEventListener('click', () => {
       CPL.state.budgetMonth = shiftMonth(CPL.state.budgetMonth, 1);
       B.resetRolloverConfirm();
@@ -1253,9 +1295,13 @@
     });
 
     const saveIncomeDebounced = debounce((rawVal) => {
-      B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), parseFloat(rawVal) || 0);
-    }, 140);
+      B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), rawVal);
+    }, 160);
     $('budgetMonthlyIncomeInput').addEventListener('input', (e) => saveIncomeDebounced(e.target.value));
+    $('budgetMonthlyIncomeInput').addEventListener('blur', async (e) => {
+      const cents = await B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
+      e.target.value = cents ? centsToFixed(cents) : '';
+    });
     $('budgetUseActualBtn').addEventListener('click', async () => {
       const ym = CPL.state.budgetMonth || currentMonthISO();
       const snap = B.computeBudgetSnapshot(ym);
@@ -1278,18 +1324,19 @@
       }
     });
 
-    $('budgetAllocType').addEventListener('change', B.updateBudgetAllocPreview);
-    $('budgetAllocPeriod').addEventListener('change', B.updateBudgetAllocPreview);
-    $('budgetAllocValue').addEventListener('input', B.updateBudgetAllocPreview);
-    $('budgetPrevBalance').addEventListener('input', B.updateBudgetAllocPreview);
-    $('budgetGoalDate').addEventListener('change', B.updateBudgetAllocPreview);
-    $('budgetGoalAmount').addEventListener('input', B.updateBudgetAllocPreview);
-    $('budgetGoalSpend').addEventListener('input', B.updateBudgetAllocPreview);
+    $('budgetAllocType').addEventListener('change', () => B.updateBudgetAllocPreview('alloc'));
+    $('budgetAllocPeriod').addEventListener('change', () => B.updateBudgetAllocPreview('alloc'));
+    $('budgetAllocValue').addEventListener('input', () => B.updateBudgetAllocPreview('alloc'));
+    $('budgetPrevBalance').addEventListener('input', () => B.updateBudgetAllocPreview('prev'));
+    $('budgetStartBalance').addEventListener('input', () => B.updateBudgetAllocPreview('start'));
+    $('budgetGoalDate').addEventListener('change', () => B.updateBudgetAllocPreview('goal'));
+    $('budgetGoalAmount').addEventListener('input', () => B.updateBudgetAllocPreview('goal'));
+    $('budgetGoalSpend').addEventListener('input', () => B.updateBudgetAllocPreview('goal'));
     $('budgetClearGoalBtn').addEventListener('click', () => {
       $('budgetGoalDate').value = '';
       $('budgetGoalAmount').value = '';
       $('budgetGoalSpend').value = '';
-      B.updateBudgetAllocPreview();
+      B.updateBudgetAllocPreview('goal');
     });
     $('budgetItemForm').addEventListener('submit', B.handleBudgetItemSave);
     $('deleteBudgetItemBtn').addEventListener('click', B.handleBudgetItemDelete);
@@ -1297,7 +1344,10 @@
   }
 
   function bindManageEvents() {
-    bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn'], closeResetBox);
+    bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn'], () => {
+      closeResetBox();
+      resetAccountRemoveConfirm();
+    });
 
     $('quickShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
     $('settingsShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));

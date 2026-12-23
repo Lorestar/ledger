@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.1.0';
+  const APP_VERSION = '2.2.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -117,6 +117,114 @@
   function centsToFixed(cents) {
     const safe = Math.round(Number(cents) || 0);
     return (safe / 100).toFixed(2);
+  }
+
+  /*
+    Safe Arithmetic Formula Parser (zero eval / zero Function):
+    Supports +, -, *, /, ×, ÷, parentheses (...), unary +/-, decimals, and optional leading '='.
+    Example: "=120 + 45.50" -> 165.5, "(1200 + 300) / 12" -> 125.
+    Returns { ok, value, isFormula }. Rounds cleanly to cents via formulaToCents().
+  */
+  function evalMathFormula(raw) {
+    let s = String(raw ?? '').trim();
+    if (!s) return { ok: true, value: 0, isFormula: false };
+    const hadEq = s.startsWith('=');
+    if (hadEq) s = s.slice(1).trim();
+    // Normalize unicode operators and strip commas/spaces/currency symbols
+    s = s.replace(/×/g, '*').replace(/÷/g, '/').replace(/[,$\s€£¥]/g, '');
+    if (!s) return { ok: true, value: 0, isFormula: hadEq };
+
+    const isFormula = hadEq || /[+*/()]/.test(s) || s.slice(1).includes('-');
+
+    // Tokenize numbers & operators strictly (reject any unexpected characters)
+    const tokens = [];
+    let i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if ((ch >= '0' && ch <= '9') || ch === '.') {
+        let numStr = '';
+        let dots = 0;
+        while (i < s.length && ((s[i] >= '0' && s[i] <= '9') || s[i] === '.')) {
+          if (s[i] === '.') dots++;
+          if (dots > 1) return { ok: false, value: 0, isFormula };
+          numStr += s[i++];
+        }
+        const n = Number(numStr);
+        if (!Number.isFinite(n)) return { ok: false, value: 0, isFormula };
+        tokens.push({ type: 'num', val: n });
+      } else if ('+-*/()'.includes(ch)) {
+        tokens.push({ type: ch });
+        i++;
+      } else {
+        return { ok: false, value: 0, isFormula };
+      }
+    }
+
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+
+    function parseExpr() {
+      let left = parseTerm();
+      while (peek() && (peek().type === '+' || peek().type === '-')) {
+        const op = consume().type;
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    }
+
+    function parseTerm() {
+      let left = parseUnary();
+      while (peek() && (peek().type === '*' || peek().type === '/')) {
+        const op = consume().type;
+        const right = parseUnary();
+        if (op === '/') {
+          if (right === 0) return NaN;
+          left = left / right;
+        } else {
+          left = left * right;
+        }
+      }
+      return left;
+    }
+
+    function parseUnary() {
+      if (peek() && (peek().type === '+' || peek().type === '-')) {
+        const op = consume().type;
+        const val = parseUnary();
+        return op === '-' ? -val : val;
+      }
+      return parsePrimary();
+    }
+
+    function parsePrimary() {
+      const tok = peek();
+      if (!tok) return NaN;
+      if (tok.type === 'num') {
+        consume();
+        return tok.val;
+      }
+      if (tok.type === '(') {
+        consume();
+        const val = parseExpr();
+        if (!peek() || peek().type !== ')') return NaN;
+        consume();
+        return val;
+      }
+      return NaN;
+    }
+
+    const result = parseExpr();
+    if (pos !== tokens.length || !Number.isFinite(result)) {
+      return { ok: false, value: 0, isFormula };
+    }
+    return { ok: true, value: result, isFormula };
+  }
+
+  function formulaToCents(raw) {
+    const res = evalMathFormula(raw);
+    return res.ok ? Math.round(res.value * 100) : 0;
   }
 
   // Converts a fixed amount in cents (per week, month, or year) into monthly integer cents.
@@ -308,6 +416,8 @@
     $,
     toCents,
     centsToFixed,
+    evalMathFormula,
+    formulaToCents,
     fixedToMonthlyCents,
     formatMoneyCents,
     formatIncomePct,
