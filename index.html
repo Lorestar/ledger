@@ -2201,7 +2201,7 @@
             <label for="budgetAllocPeriod">Frequency</label>
             <select id="budgetAllocPeriod" class="select">
               <option value="month">Per Month</option>
-              <option value="week">Per Week (×52÷12)</option>
+              <option value="week">Per Week (×52.14÷12)</option>
               <option value="year">Per Year (÷12)</option>
             </select>
           </div>
@@ -2312,11 +2312,14 @@
         </div>
 
         <div class="settings-section">
-          <h3>Import JSON Backup</h3>
-          <p>Restore from a previously exported Clear Path Ledger JSON backup file.</p>
+          <h3>Import Data (JSON or CSV)</h3>
+          <p>Restore a full Clear Path Ledger JSON backup, or import transactions from a CSV file (either Clear Path Ledger's CSV export or a bank statement CSV).</p>
+          <p class="hint-text">CSV columns matched automatically: Date (YYYY-MM-DD or DD/MM/YYYY), Description, Amount (or Signed Amount, or Debit &amp; Credit), plus optional Type, Vendor, Bank Account, Category, Sub-category, Budget Item, and Notes.</p>
           <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
+          <input id="importCsvInput" type="file" accept=".csv,text/csv" hidden />
           <div class="backup-actions">
             <button type="button" id="chooseImportBtn" class="btn">Choose JSON File</button>
+            <button type="button" id="chooseCsvImportBtn" class="btn">Choose CSV File</button>
           </div>
           <div id="importModeBox" class="import-mode-box" hidden>
             <div id="importPreviewText"></div>
@@ -2359,7 +2362,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v1.8.1</span>
+              <span id="aboutVersion" class="tabular mono">v1.8.2</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -2396,7 +2399,7 @@
       // =====================================================================
       // 1. CONFIG, DEFAULTS & CACHED FORMATTERS
       // =====================================================================
-      const APP_VERSION = '1.8.1';
+      const APP_VERSION = '1.8.2';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -2772,7 +2775,7 @@
       // Converts a weekly, monthly, or yearly fixed amount into its monthly equivalent in integer cents
       function fixedToMonthlyCents(value, period = 'month') {
         const cents = toCents(value);
-        if (period === 'week') return Math.round((cents * 52) / 12);
+        if (period === 'week') return Math.round((cents * 52.14) / 12);
         if (period === 'year') return Math.round(cents / 12);
         return cents;
       }
@@ -3985,7 +3988,7 @@
         Hierarchy: Category -> Sub-category -> Budget Item.
         Each Budget Item belongs to a Bank Account (so each account's target balance
         equals the sum of all budgets assigned to it) and uses one of 3 allocation modes:
-          1. 'fixed'         -> exact amount per Week (×52÷12), Month, or Year (÷12)
+          1. 'fixed'         -> exact amount per Week (×52.14÷12), Month, or Year (÷12)
           2. 'pct_income'    -> % of the manual monthly income entered for the month
           3. 'pct_remainder' -> % of whatever income is LEFT OVER after (1) and (2)
 
@@ -4744,7 +4747,7 @@
         if (isFixed) {
           calcCents = fixedToMonthlyCents(allocVal, allocPeriod);
           if (allocPeriod === 'week') {
-            note = `${formatMoney(allocVal)}/wk × 52 ÷ 12 = ${formatMoney(calcCents / 100)}/mo`;
+            note = `${formatMoney(allocVal)}/wk × 52.14 ÷ 12 = ${formatMoney(calcCents / 100)}/mo`;
           } else if (allocPeriod === 'year') {
             note = `${formatMoney(allocVal)}/yr ÷ 12 = ${formatMoney(calcCents / 100)}/mo`;
           } else {
@@ -5189,6 +5192,240 @@
         showToast('JSON backup downloaded');
       }
 
+      /*
+        RFC 4180 CSV Parser (zero dependencies):
+        Handles UTF-8 BOM, quoted fields containing commas/newlines, escaped "" quotes,
+        and both Windows (\r\n) and Unix (\n) line endings.
+      */
+      function parseCSVRows(text) {
+        const clean = String(text || '').replace(/^\uFEFF/, '');
+        const rows = [];
+        let row = [];
+        let cell = '';
+        let inQuotes = false;
+
+        for (let i = 0; i < clean.length; i++) {
+          const ch = clean[i];
+          if (inQuotes) {
+            if (ch === '"') {
+              if (clean[i + 1] === '"') {
+                cell += '"';
+                i++;
+              } else {
+                inQuotes = false;
+              }
+            } else {
+              cell += ch;
+            }
+          } else if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === ',') {
+            row.push(cell);
+            cell = '';
+          } else if (ch === '\r') {
+            if (clean[i + 1] === '\n') i++;
+            row.push(cell);
+            rows.push(row);
+            row = [];
+            cell = '';
+          } else if (ch === '\n') {
+            row.push(cell);
+            rows.push(row);
+            row = [];
+            cell = '';
+          } else {
+            cell += ch;
+          }
+        }
+        if (cell.length > 0 || row.length > 0) {
+          row.push(cell);
+          rows.push(row);
+        }
+        return rows.filter((r) => r.some((c) => c.trim() !== ''));
+      }
+
+      // Strips the leading single-quote formula guard added by csvEscape() if present
+      function cleanCsvText(val) {
+        const s = String(val ?? '').trim();
+        return /^'[=+\-@\t\r]/.test(s) ? s.slice(1) : s;
+      }
+
+      // Parses ISO (YYYY-MM-DD, YYYY/MM/DD) and AU/international bank dates (DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY)
+      function parseFlexibleDate(raw) {
+        const s = String(raw || '').trim();
+        if (!s) return null;
+        let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+        if (m) {
+          const [, y, mo, d] = m;
+          const mNum = Number(mo), dNum = Number(d);
+          if (mNum >= 1 && mNum <= 12 && dNum >= 1 && dNum <= 31) {
+            return `${y}-${String(mNum).padStart(2, '0')}-${String(dNum).padStart(2, '0')}`;
+          }
+        }
+        m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
+        if (m) {
+          let a = Number(m[1]), b = Number(m[2]), y = Number(m[3]);
+          if (y < 100) y += y >= 70 ? 1900 : 2000;
+          // Default to DD/MM/YYYY (Australian/international standard), flipping only if 2nd part > 12
+          let day = a, month = b;
+          if (b > 12 && a <= 12) {
+            month = a;
+            day = b;
+          }
+          if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            return `${String(y).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          }
+        }
+        return null;
+      }
+
+      // Parses currency strings like "$1,234.56", "-45.20", "($45.20)", or "AUD 12.00"
+      function parseMoneyCell(raw) {
+        let s = String(raw ?? '').trim();
+        if (!s) return NaN;
+        let neg = false;
+        if (s.startsWith('(') && s.endsWith(')')) {
+          neg = true;
+          s = s.slice(1, -1);
+        }
+        s = s.replace(/[^0-9.\-+]/g, '');
+        if (!s) return NaN;
+        const n = Number(s);
+        if (!Number.isFinite(n)) return NaN;
+        return neg ? -Math.abs(n) : n;
+      }
+
+      /*
+        Converts a CSV string into Clear Path Ledger transaction objects.
+        Works with both Clear Path Ledger's own CSV export AND standard bank statement CSVs
+        (including separate Debit / Credit columns or signed Amount columns).
+      */
+      function parseTransactionsCSV(text) {
+        const rows = parseCSVRows(text);
+        if (rows.length < 2) throw new Error('CSV must include a header row and at least one transaction row');
+
+        const normHeaders = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+        const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
+
+        const col = {
+          date: findCol(['date', 'transaction date', 'trans date', 'posted date', 'value date']),
+          type: findCol(['type', 'transaction type', 'dr/cr', 'debit/credit']),
+          signedAmount: findCol(['signed amount', 'net amount', 'net']),
+          amount: findCol(['amount', 'value', 'total']),
+          debit: findCol(['debit', 'withdrawal', 'outflow', 'spent', 'money out']),
+          credit: findCol(['credit', 'deposit', 'inflow', 'received', 'money in']),
+          description: findCol(['description', 'details', 'narrative', 'memo', 'particulars', 'transaction', 'title']),
+          vendor: findCol(['vendor', 'merchant', 'payee', 'store', 'counterparty']),
+          account: findCol(['bank account', 'account', 'account name', 'card']),
+          category: findCol(['category', 'group']),
+          subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
+          budgetItem: findCol(['budget item', 'budget', 'item']),
+          notes: findCol(['notes', 'note', 'comment', 'comments', 'reference'])
+        };
+
+        if (col.date === -1) throw new Error('Could not find a Date column in the CSV header');
+        if (col.amount === -1 && col.signedAmount === -1 && col.debit === -1 && col.credit === -1) {
+          throw new Error('Could not find an Amount, Signed Amount, or Debit/Credit column');
+        }
+
+        const transactions = [];
+        const discoveredAccounts = new Set();
+        let skipped = 0;
+        let incomeCount = 0;
+        let expenseCount = 0;
+        let minDate = '';
+        let maxDate = '';
+        const defaultAcc = state.accounts[0] || 'Checking';
+        const now = Date.now();
+
+        for (let i = 1; i < rows.length; i++) {
+          const r = rows[i];
+          const get = (idx) => (idx >= 0 && idx < r.length ? r[idx] : '');
+          const date = parseFlexibleDate(get(col.date));
+          if (!date) {
+            skipped++;
+            continue;
+          }
+
+          let type = 'expense';
+          let amount = NaN;
+          const rawType = cleanCsvText(get(col.type)).toLowerCase();
+          const hasExplicitType = col.type !== -1 && rawType !== '';
+
+          if (col.debit !== -1 || col.credit !== -1) {
+            const debitVal = parseMoneyCell(get(col.debit));
+            const creditVal = parseMoneyCell(get(col.credit));
+            if (Number.isFinite(creditVal) && Math.abs(creditVal) > 0) {
+              type = 'income';
+              amount = Math.abs(creditVal);
+            } else if (Number.isFinite(debitVal) && Math.abs(debitVal) > 0) {
+              type = 'expense';
+              amount = Math.abs(debitVal);
+            }
+          }
+
+          if (!Number.isFinite(amount)) {
+            const signedVal = col.signedAmount !== -1 ? parseMoneyCell(get(col.signedAmount)) : NaN;
+            const amtVal = col.amount !== -1 ? parseMoneyCell(get(col.amount)) : NaN;
+
+            if (hasExplicitType && Number.isFinite(amtVal)) {
+              type = ['income', 'credit', 'cr', 'deposit', 'in'].includes(rawType) ? 'income' : 'expense';
+              amount = Math.abs(amtVal);
+            } else if (Number.isFinite(signedVal)) {
+              type = signedVal >= 0 ? 'income' : 'expense';
+              amount = Math.abs(signedVal);
+            } else if (Number.isFinite(amtVal)) {
+              if (hasExplicitType) {
+                type = ['income', 'credit', 'cr', 'deposit', 'in'].includes(rawType) ? 'income' : 'expense';
+              } else {
+                type = amtVal >= 0 ? 'income' : 'expense';
+              }
+              amount = Math.abs(amtVal);
+            }
+          }
+
+          if (!Number.isFinite(amount) || amount === 0) {
+            skipped++;
+            continue;
+          }
+
+          const acc = cleanCsvText(get(col.account)) || defaultAcc;
+          if (acc) discoveredAccounts.add(acc);
+
+          const tx = sanitizeTx({
+            id: generateId(),
+            type,
+            amount,
+            date,
+            description: cleanCsvText(get(col.description)),
+            vendor: cleanCsvText(get(col.vendor)),
+            account: acc,
+            category: cleanCsvText(get(col.category)),
+            subcategory: cleanCsvText(get(col.subcategory)),
+            budgetItem: cleanCsvText(get(col.budgetItem)),
+            notes: cleanCsvText(get(col.notes)),
+            createdAt: now + i,
+            updatedAt: now + i
+          });
+          transactions.push(tx);
+          if (tx.type === 'income') incomeCount++;
+          else expenseCount++;
+          if (!minDate || date < minDate) minDate = date;
+          if (!maxDate || date > maxDate) maxDate = date;
+        }
+
+        if (!transactions.length) throw new Error('No valid transaction rows found in CSV');
+        return {
+          transactions,
+          accounts: Array.from(discoveredAccounts),
+          skipped,
+          incomeCount,
+          expenseCount,
+          minDate,
+          maxDate
+        };
+      }
+
       function handleImportFileSelected(e) {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -5197,14 +5434,39 @@
           try {
             const parsed = JSON.parse(String(reader.result));
             if (!parsed || !Array.isArray(parsed.transactions)) throw new Error('Invalid backup format');
-            state.pendingImport = parsed;
+            state.pendingImport = { kind: 'json', data: parsed };
             const accCount = Array.isArray(parsed.accounts) ? parsed.accounts.length : 0;
             const catCount = Array.isArray(parsed.categories) ? parsed.categories.length : 0;
             $('importPreviewText').textContent =
-              `Ready to import ${parsed.transactions.length} transactions, ${accCount} accounts, and ${catCount} categories.`;
+              `JSON ready: ${parsed.transactions.length} transactions, ${accCount} accounts, and ${catCount} categories.`;
+            $('importMergeBtn').textContent = 'Merge with existing';
+            $('importReplaceBtn').textContent = 'Replace all data';
             $('importModeBox').hidden = false;
           } catch {
-            showToast('Could not read backup file');
+            showToast('Could not read JSON backup file');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      }
+
+      function handleCsvImportFileSelected(e) {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = parseTransactionsCSV(String(reader.result));
+            state.pendingImport = { kind: 'csv', data: parsed };
+            const range = parsed.minDate && parsed.maxDate ? ` (${parsed.minDate} to ${parsed.maxDate})` : '';
+            const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+            $('importPreviewText').textContent =
+              `CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
+            $('importMergeBtn').textContent = 'Add to existing';
+            $('importReplaceBtn').textContent = 'Replace transactions';
+            $('importModeBox').hidden = false;
+          } catch (err) {
+            showToast(err?.message || 'Could not read CSV file');
           }
         };
         reader.readAsText(file);
@@ -5231,36 +5493,55 @@
       }
 
       async function applyImport(mode) {
-        const data = state.pendingImport;
-        if (!data) return;
+        const pending = state.pendingImport;
+        if (!pending) return;
 
-        const importedTxs = data.transactions.map(sanitizeTx);
-        const importedAccs = Array.isArray(data.accounts) ? data.accounts.filter(Boolean).map(String) : [];
-        const importedCats = Array.isArray(data.categories) ? normalizeCategories(data.categories) : [];
-        const importedBudgets = normalizeBudgets(data.budgets);
-
-        if (mode === 'replace') {
-          state.transactions = importedTxs;
-          state.accounts = importedAccs.length ? importedAccs : [...DEFAULT_ACCOUNTS];
-          state.categories = importedCats.length ? importedCats : cloneDefaultCategories();
-          state.budgets = importedBudgets;
-          if (data.settings && typeof data.settings === 'object') {
-            state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+        let toastMsg = '';
+        if (pending.kind === 'csv') {
+          const { transactions: importedTxs, accounts: importedAccs } = pending.data;
+          if (mode === 'replace') {
+            state.transactions = importedTxs;
+            toastMsg = `Replaced with ${importedTxs.length} CSV transaction${importedTxs.length === 1 ? '' : 's'}`;
+          } else {
+            state.transactions = [...state.transactions, ...importedTxs];
+            toastMsg = `Added ${importedTxs.length} CSV transaction${importedTxs.length === 1 ? '' : 's'}`;
+          }
+          // Preserve existing accounts and add any new account names found in the CSV
+          if (importedAccs.length) {
+            state.accounts = Array.from(new Set([...state.accounts, ...importedAccs]));
           }
         } else {
-          // Merge by ID using a Map so duplicate imports update rather than duplicate rows
-          const map = new Map(state.transactions.map((t) => [t.id, t]));
-          for (const t of importedTxs) map.set(t.id, t);
-          state.transactions = Array.from(map.values());
-          state.accounts = Array.from(new Set([...state.accounts, ...importedAccs]));
-          state.categories = mergeCategoryTrees(state.categories, importedCats);
-          if (importedBudgets.defaultIncome && !state.budgets.defaultIncome) {
-            state.budgets.defaultIncome = importedBudgets.defaultIncome;
-          }
-          for (const [ym, mData] of Object.entries(importedBudgets.months)) {
-            const target = getBudgetMonthEntry(ym, true);
-            if (Number.isFinite(mData.income) && !Number.isFinite(target.income)) target.income = mData.income;
-            target.prevBalances = { ...(mData.prevBalances || {}), ...(target.prevBalances || {}) };
+          const data = pending.data;
+          const importedTxs = data.transactions.map(sanitizeTx);
+          const importedAccs = Array.isArray(data.accounts) ? data.accounts.filter(Boolean).map(String) : [];
+          const importedCats = Array.isArray(data.categories) ? normalizeCategories(data.categories) : [];
+          const importedBudgets = normalizeBudgets(data.budgets);
+
+          if (mode === 'replace') {
+            state.transactions = importedTxs;
+            state.accounts = importedAccs.length ? importedAccs : [...DEFAULT_ACCOUNTS];
+            state.categories = importedCats.length ? importedCats : cloneDefaultCategories();
+            state.budgets = importedBudgets;
+            if (data.settings && typeof data.settings === 'object') {
+              state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+            }
+            toastMsg = 'Backup restored';
+          } else {
+            // Merge by ID using a Map so duplicate imports update rather than duplicate rows
+            const map = new Map(state.transactions.map((t) => [t.id, t]));
+            for (const t of importedTxs) map.set(t.id, t);
+            state.transactions = Array.from(map.values());
+            state.accounts = Array.from(new Set([...state.accounts, ...importedAccs]));
+            state.categories = mergeCategoryTrees(state.categories, importedCats);
+            if (importedBudgets.defaultIncome && !state.budgets.defaultIncome) {
+              state.budgets.defaultIncome = importedBudgets.defaultIncome;
+            }
+            for (const [ym, mData] of Object.entries(importedBudgets.months)) {
+              const target = getBudgetMonthEntry(ym, true);
+              if (Number.isFinite(mData.income) && !Number.isFinite(target.income)) target.income = mData.income;
+              target.prevBalances = { ...(mData.prevBalances || {}), ...(target.prevBalances || {}) };
+            }
+            toastMsg = `Merged ${importedTxs.length} transactions`;
           }
         }
 
@@ -5272,7 +5553,7 @@
         renderCurrencyUI();
         renderFilterDropdowns();
         renderAll();
-        showToast(mode === 'replace' ? 'Backup restored' : `Merged ${importedTxs.length} transactions`);
+        showToast(toastMsg);
       }
 
       // Multi-step destructive reset: requires opening the warning panel and typing "RESET"
@@ -5591,6 +5872,8 @@
         $('exportJsonBtn').addEventListener('click', exportJSON);
         $('chooseImportBtn').addEventListener('click', () => $('importJsonInput').click());
         $('importJsonInput').addEventListener('change', handleImportFileSelected);
+        $('chooseCsvImportBtn').addEventListener('click', () => $('importCsvInput').click());
+        $('importCsvInput').addEventListener('change', handleCsvImportFileSelected);
         $('importMergeBtn').addEventListener('click', () => applyImport('merge'));
         $('importReplaceBtn').addEventListener('click', () => applyImport('replace'));
         $('importCancelBtn').addEventListener('click', () => {
