@@ -8,7 +8,7 @@
  * Bump CACHE_NAME whenever index.html or static assets change so old caches
  * are cleaned up automatically during the 'activate' step below.
  */
-const CACHE_NAME = 'ledger-v11';
+const CACHE_NAME = 'ledger-v12';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 /**

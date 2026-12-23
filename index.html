@@ -1072,15 +1072,18 @@
     .budget-list {
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
-    /* Bolder teal-accented card outline makes each parent Category container visually distinct */
+    .budget-list.is-compact {
+      gap: 8px;
+    }
+
+    /* Level 1: Category Card — dark slate-teal header with crisp white text for unmistakable hierarchy */
     .budget-group {
       background: var(--surface);
-      border: 1.5px solid #99f6e4;
-      border-left: 4px solid var(--primary);
+      border: 1px solid #cbd5e1;
       border-radius: var(--radius-md);
-      box-shadow: 0 2px 6px rgba(15, 118, 110, 0.07);
+      box-shadow: var(--shadow-sm);
       overflow: hidden;
       contain: layout style;
     }
@@ -1090,8 +1093,38 @@
       justify-content: space-between;
       gap: 10px;
       padding: 10px 14px;
-      background: var(--primary-soft);
-      border-bottom: 1.5px solid #99f6e4;
+      background: #134e4a;
+      color: #ffffff;
+    }
+    .budget-list.is-compact .budget-group-header {
+      padding: 7px 12px;
+    }
+    .budget-group-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .budget-group-chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+      font-size: 0.78rem;
+      color: rgba(255, 255, 255, 0.8);
+      transition: transform 0.15s ease;
+    }
+    .budget-group.is-collapsed .budget-group-chevron {
+      transform: rotate(-90deg);
     }
     .budget-group-info {
       min-width: 0;
@@ -1111,15 +1144,21 @@
       font-size: 0.96rem;
       font-weight: 700;
       letter-spacing: -0.015em;
-      color: var(--primary-hover);
+      color: #ffffff;
+    }
+    .budget-list.is-compact .budget-group-header h3 {
+      font-size: 0.9rem;
     }
     .budget-group-desc {
-      font-size: 0.78rem;
-      color: var(--text-secondary);
+      font-size: 0.76rem;
+      color: var(--text-muted);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       max-width: 100%;
+    }
+    .budget-group-header .budget-group-desc {
+      color: rgba(255, 255, 255, 0.74);
     }
     .budget-group-stats {
       display: flex;
@@ -1128,24 +1167,46 @@
       font-size: 0.75rem;
       color: var(--text-secondary);
     }
+    .budget-group-header .budget-group-stats {
+      color: rgba(255, 255, 255, 0.84);
+    }
+    .budget-header-live-pos { color: #a7f3d0; }
+    .budget-header-live-neg { color: #fecdd3; }
+    .budget-header-live-zero { color: rgba(255, 255, 255, 0.85); }
+
+    /* Translucent action buttons inside the dark Category header */
+    .btn-on-dark {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #ffffff;
+    }
+    .btn-on-dark:hover {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.36);
+    }
 
     .budget-rows {
       display: flex;
       flex-direction: column;
     }
-    /* Level 2: Sub-category container inside a Category card */
+
+    /* Level 2: Sub-category container inside a Category card — calm soft slate */
     .budget-sub-group {
-      border-bottom: 1.5px solid #ccfbf1;
+      border-top: 1px solid #e2e8f0;
     }
-    .budget-sub-group:last-child { border-bottom: none; }
+    .budget-sub-group:first-child { border-top: none; }
     .budget-sub-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 14px 8px 18px;
-      background: var(--surface-subtle);
-      border-bottom: 1px solid var(--border);
+      padding: 7px 14px 7px 15px;
+      background: #f1f5f9;
+      border-left: 3px solid #115e59;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .budget-list.is-compact .budget-sub-header {
+      padding: 5px 12px 5px 13px;
     }
     .budget-sub-title-row {
       display: flex;
@@ -1156,13 +1217,16 @@
     }
     .budget-sub-header h4 {
       margin: 0;
-      font-size: 0.86rem;
+      font-size: 0.84rem;
       font-weight: 700;
-      color: var(--text);
+      color: #1e293b;
+    }
+    .budget-list.is-compact .budget-sub-header h4 {
+      font-size: 0.8rem;
     }
     .budget-sub-empty {
-      padding: 10px 14px 10px 28px;
-      font-size: 0.79rem;
+      padding: 8px 14px 8px 20px;
+      font-size: 0.78rem;
       color: var(--text-muted);
       display: flex;
       align-items: center;
@@ -1170,42 +1234,71 @@
       gap: 8px;
     }
 
-    /* Level 3: Individual Budget Item rows inside a Sub-category */
+    /* Level 3: Individual Budget Item rows — clean white rows with aligned right-side numbers */
     .budget-row {
       position: relative;
       width: 100%;
       border: none;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid #f1f5f9;
       background: var(--surface);
-      padding: 10px 14px 10px 28px;
+      padding: 9px 14px 9px 18px;
       text-align: left;
       display: flex;
       flex-direction: column;
       gap: 5px;
       transition: background 0.12s ease;
     }
-    .budget-row::before {
-      content: "";
-      position: absolute;
-      left: 15px;
-      top: 11px;
-      bottom: 11px;
-      width: 2px;
-      border-radius: 999px;
-      background: #99f6e4;
+    .budget-list.is-compact .budget-row {
+      padding: 6px 12px 6px 16px;
+      gap: 3px;
     }
     .budget-row:last-child { border-bottom: none; }
-    .budget-row:hover { background: var(--surface-subtle); }
+    .budget-row:hover { background: #f8fafc; }
+
+    .budget-row-figures {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .budget-row-alloc-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.15;
+    }
+    .budget-row-alloc-amt {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .budget-row-alloc-pct {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .budget-list.is-compact .budget-row-alloc-col {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 4px;
+    }
+    .budget-list.is-compact .budget-row-name {
+      font-size: 0.85rem;
+    }
+    .budget-list.is-compact .budget-live {
+      font-size: 0.88rem;
+    }
 
     .budget-account-pill {
       display: inline-flex;
       align-items: center;
-      padding: 1px 7px;
+      padding: 1px 6px;
       border-radius: 999px;
-      background: var(--bg);
-      border: 1px solid var(--border-strong);
-      color: var(--text-secondary);
-      font-size: 0.7rem;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      color: #475569;
+      font-size: 0.69rem;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -1214,12 +1307,24 @@
       align-items: center;
       padding: 1px 6px;
       border-radius: 999px;
-      background: #eff6ff;
-      border: 1px solid #bfdbfe;
-      color: #1d4ed8;
-      font-size: 0.7rem;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+      font-size: 0.69rem;
       font-weight: 600;
       white-space: nowrap;
+    }
+    .budget-controls-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px 14px;
+    }
+    .budget-controls-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
     }
 
     /* Account Allocation Summary Strip (each account = sum of its budgets) */
@@ -1418,12 +1523,12 @@
     .budget-alloc-pill {
       display: inline-flex;
       align-items: center;
-      padding: 1px 7px;
+      padding: 1px 6px;
       border-radius: 999px;
-      background: var(--primary-soft);
-      border: 1px solid #ccfbf1;
-      color: var(--primary);
-      font-size: 0.72rem;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      color: #115e59;
+      font-size: 0.7rem;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -1808,11 +1913,24 @@
       </section>
 
       <div class="budget-controls-row">
-        <label class="inline-toggle" title="Only show budget items with an allocation, carryover, or activity">
-          <input id="budgetHideZeroToggle" type="checkbox" />
-          Hide unbudgeted ($0)
-        </label>
-        <button type="button" id="budgetExportCsvBtn" class="btn btn-xs">Export Budget CSV</button>
+        <div class="budget-controls-left">
+          <label class="inline-toggle" title="Use tighter spacing to fit more budget items on screen">
+            <input id="budgetCompactToggle" type="checkbox" />
+            Compact
+          </label>
+          <label class="inline-toggle" title="Show descriptions, last month balance, transaction totals, and progress bars">
+            <input id="budgetShowDetailsToggle" type="checkbox" />
+            Details
+          </label>
+          <label class="inline-toggle" title="Only show budget items with an allocation, carryover, or activity">
+            <input id="budgetHideZeroToggle" type="checkbox" />
+            Hide $0
+          </label>
+        </div>
+        <div class="budget-controls-right">
+          <button type="button" id="budgetCollapseAllBtn" class="btn btn-xs">Collapse all</button>
+          <button type="button" id="budgetExportCsvBtn" class="btn btn-xs">Export CSV</button>
+        </div>
       </div>
 
       <section id="budgetListContainer" class="budget-list" aria-label="Category budgets"></section>
@@ -2241,7 +2359,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v1.8.0</span>
+              <span id="aboutVersion" class="tabular mono">v1.8.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -2278,7 +2396,7 @@
       // =====================================================================
       // 1. CONFIG, DEFAULTS & CACHED FORMATTERS
       // =====================================================================
-      const APP_VERSION = '1.8.0';
+      const APP_VERSION = '1.8.1';
       const DB_NAME = 'ledger_finance_db';
       const DB_VERSION = 1;
       const LS_FALLBACK_KEY = 'ledger_finance_fallback_v1';
@@ -2326,7 +2444,9 @@
         currency: '$',
         density: 'compact',
         showNotes: false,
-        searchAmounts: true
+        searchAmounts: true,
+        budgetCompact: false,
+        budgetShowDetails: false
       };
       // Harmonious light-mode palette for the Budget Breakdown donut & bar chart
       const CHART_COLORS = [
@@ -2378,6 +2498,7 @@
         budgetMonth: '',
         budgetHideZero: false,
         budgetChartMode: 'category', // 'category' | 'subcategory' | 'account'
+        budgetCollapsedCats: new Set(), // Category names currently collapsed in the Budgets list
         budgetEdit: null,
         budgetEditSnapshot: null, // Cached snapshot while budget modal is open so typing stays instant
         confirmingBudgetDelete: false,
@@ -4376,10 +4497,19 @@
         renderBudgetChart(snap);
         renderBudgetAccounts(snap);
 
-        $('budgetHideZeroToggle').checked = Boolean(state.budgetHideZero);
+        const isCompact = Boolean(state.settings.budgetCompact);
+        const showDetails = Boolean(state.settings.budgetShowDetails);
+        const hideZero = Boolean(state.budgetHideZero);
+
+        $('budgetCompactToggle').checked = isCompact;
+        $('budgetShowDetailsToggle').checked = showDetails;
+        $('budgetHideZeroToggle').checked = hideZero;
 
         const container = $('budgetListContainer');
+        container.classList.toggle('is-compact', isCompact);
+
         if (!snap.groups.length) {
+          $('budgetCollapseAllBtn').hidden = true;
           container.innerHTML = `
             <div class="data-card">
               <div class="empty-state">
@@ -4392,34 +4522,39 @@
           return;
         }
 
-        const hideZero = Boolean(state.budgetHideZero);
         const isActiveBucket = (b) => b.allocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0;
         const visibleGroups = hideZero
           ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(isActiveBucket)))
           : snap.groups;
 
         if (!visibleGroups.length) {
+          $('budgetCollapseAllBtn').hidden = true;
           container.innerHTML = `
             <div class="data-card">
               <div class="empty-state">
                 <h2>No active budgets for ${escapeHtml(formatMonthLabel(ym, true))}</h2>
-                <p>Uncheck "Hide unbudgeted" to view and allocate any of your ${snap.groups.length} categories.</p>
+                <p>Uncheck "Hide $0" to view and allocate any of your ${snap.groups.length} categories.</p>
               </div>
             </div>
           `;
           return;
         }
 
-        // Level 3 row renderer
+        const allCollapsed = visibleGroups.every((g) => state.budgetCollapsedCats.has(g.cat.name));
+        const collapseBtn = $('budgetCollapseAllBtn');
+        collapseBtn.hidden = false;
+        collapseBtn.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
+
+        // Level 3 row renderer — clean summary by default, full metrics/bars when Details is toggled on
         const renderBudgetItemRow = (b) => {
-          const badge = formatAllocBadge(b.allocType, b.allocValue, b.allocPeriod, b.allocCents);
+          const badge = showDetails ? formatAllocBadge(b.allocType, b.allocValue, b.allocPeriod, b.allocCents) : '';
           const incPct = formatIncomePct(b.allocCents, snap.manualIncomeCents);
           const spentCents = b.activityCents < 0 ? -b.activityCents : 0;
           const pct = b.availableCents > 0
             ? Math.min(100, Math.round((spentCents / b.availableCents) * 100))
             : (spentCents > 0 ? 100 : 0);
           const barStatus = b.liveCents < 0 ? 'over' : pct >= 85 && spentCents > 0 ? 'warn' : 'ok';
-          const showBar = b.availableCents > 0 || spentCents > 0;
+          const showBar = showDetails && (b.availableCents > 0 || spentCents > 0);
           const liveCls = b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : 'text-muted';
           const actLabel = b.activityCents === 0
             ? formatMoney(0)
@@ -4432,16 +4567,23 @@
                   <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
                   ${b.account ? `<span class="budget-account-pill">${escapeHtml(b.account)}</span>` : ''}
                   ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
-                  ${incPct ? `<span class="budget-pct-pill tabular">${escapeHtml(incPct)} inc</span>` : ''}
                 </div>
-                <div class="budget-live tabular ${liveCls}">${formatMoney(b.liveCents / 100)}</div>
+                <div class="budget-row-figures tabular">
+                  <div class="budget-row-alloc-col" title="Monthly budget allocation">
+                    <span class="budget-row-alloc-amt">${formatMoney(b.allocCents / 100)}/mo</span>
+                    ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
+                  </div>
+                  <div class="budget-live ${liveCls}" title="Live balance">${formatMoney(b.liveCents / 100)}</div>
+                </div>
               </div>
-              ${b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
-              <div class="budget-metrics tabular">
-                <span>Last mo: <strong>${formatMoney(b.prevCents / 100)}</strong></span>
-                <span>Budget/mo: <strong>${formatMoney(b.allocCents / 100)}</strong></span>
-                <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
-              </div>
+              ${showDetails && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+              ${showDetails ? `
+                <div class="budget-metrics tabular">
+                  <span>Last mo: <strong>${formatMoney(b.prevCents / 100)}</strong></span>
+                  <span>Budget/mo: <strong>${formatMoney(b.allocCents / 100)}</strong></span>
+                  <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
+                </div>
+              ` : ''}
               ${showBar ? `<div class="budget-progress"><div class="budget-progress-fill ${barStatus}" style="width:${pct}%"></div></div>` : ''}
             </button>
           `;
@@ -4466,10 +4608,10 @@
                 <div class="budget-group-info">
                   <div class="budget-sub-title-row">
                     <h4>${escapeHtml(sg.subName)}</h4>
-                    ${sg.sub.description ? `<span class="budget-group-desc">${escapeHtml(sg.sub.description)}</span>` : ''}
+                    ${showDetails && sg.sub.description ? `<span class="budget-group-desc">${escapeHtml(sg.sub.description)}</span>` : ''}
                   </div>
                   <div class="budget-group-stats tabular">
-                    <span>Budget ${formatMoney(sg.allocCents / 100)}/mo${subIncPct ? ` (${subIncPct})` : ''}</span>
+                    <span>${formatMoney(sg.allocCents / 100)}/mo${subIncPct ? ` (${subIncPct})` : ''}</span>
                     <span>· Live <strong class="${subLiveCls}">${formatMoney(sg.liveCents / 100)}</strong></span>
                   </div>
                 </div>
@@ -4483,35 +4625,45 @@
           `;
         };
 
-        // Level 1 category card renderer
+        // Level 1 category card renderer — dark slate-teal header with white text & collapse toggle
         container.innerHTML = visibleGroups
           .map((g) => {
-            const groupLiveCls = g.liveCents < 0 ? 'expense-txt' : g.liveCents > 0 ? 'income-txt' : 'text-muted';
+            const isCollapsed = state.budgetCollapsedCats.has(g.cat.name);
+            const headerLiveCls = g.liveCents < 0
+              ? 'budget-header-live-neg'
+              : g.liveCents > 0
+                ? 'budget-header-live-pos'
+                : 'budget-header-live-zero';
             const groupIncPct = formatIncomePct(g.allocCents, snap.manualIncomeCents);
-            const subsHtml = g.subgroups.length
-              ? g.subgroups.map(renderSubgroup).join('')
-              : `<div class="budget-sub-empty">
-                   <span>No sub-categories yet</span>
-                   <button type="button" class="btn btn-xs" data-budget-action="add-sub" data-cat-idx="${g.catIdx}">+ Add Sub-category</button>
-                 </div>`;
+            const subsHtml = isCollapsed
+              ? ''
+              : (g.subgroups.length
+                ? g.subgroups.map(renderSubgroup).join('')
+                : `<div class="budget-sub-empty">
+                     <span>No sub-categories yet</span>
+                     <button type="button" class="btn btn-xs" data-budget-action="add-sub" data-cat-idx="${g.catIdx}">+ Add Sub-category</button>
+                   </div>`);
 
             return `
-              <section class="budget-group">
+              <section class="budget-group${isCollapsed ? ' is-collapsed' : ''}">
                 <div class="budget-group-header">
-                  <div class="budget-group-info">
-                    <div class="budget-group-title-row">
-                      <h3>${escapeHtml(g.cat.name)}</h3>
-                      ${g.cat.description ? `<span class="budget-group-desc">${escapeHtml(g.cat.description)}</span>` : ''}
+                  <button type="button" class="budget-group-toggle" data-budget-action="toggle-cat" data-cat-idx="${g.catIdx}" aria-expanded="${String(!isCollapsed)}">
+                    <span class="budget-group-chevron" aria-hidden="true">▾</span>
+                    <div class="budget-group-info">
+                      <div class="budget-group-title-row">
+                        <h3>${escapeHtml(g.cat.name)}</h3>
+                        ${showDetails && g.cat.description ? `<span class="budget-group-desc">${escapeHtml(g.cat.description)}</span>` : ''}
+                      </div>
+                      <div class="budget-group-stats tabular">
+                        ${showDetails ? `<span>Last mo ${formatMoney(g.prevCents / 100)} ·</span>` : ''}
+                        <span>${formatMoney(g.allocCents / 100)}/mo${groupIncPct ? ` (${groupIncPct})` : ''}</span>
+                        <span>· Live <strong class="${headerLiveCls}">${formatMoney(g.liveCents / 100)}</strong></span>
+                      </div>
                     </div>
-                    <div class="budget-group-stats tabular">
-                      <span>Last mo ${formatMoney(g.prevCents / 100)}</span>
-                      <span>· Budget ${formatMoney(g.allocCents / 100)}/mo${groupIncPct ? ` (${groupIncPct})` : ''}</span>
-                      <span>· Live <strong class="${groupLiveCls}">${formatMoney(g.liveCents / 100)}</strong></span>
-                    </div>
-                  </div>
+                  </button>
                   <div class="manage-item-actions">
-                    <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-sub" data-cat-idx="${g.catIdx}">+ Sub</button>
-                    <button type="button" class="btn btn-ghost btn-xs" data-budget-action="edit-cat" data-cat-idx="${g.catIdx}">Edit</button>
+                    <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-idx="${g.catIdx}">+ Sub</button>
+                    <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="edit-cat" data-cat-idx="${g.catIdx}">Edit</button>
                   </div>
                 </div>
                 ${subsHtml}
@@ -5151,6 +5303,7 @@
         state.budgets = { defaultIncome: 0, months: {} };
         state.budgetMonth = currentMonthISO();
         state.budgetHideZero = false;
+        state.budgetCollapsedCats.clear();
         state.settings = { ...DEFAULT_SETTINGS };
         state.pendingImport = null;
         $('importModeBox').hidden = true;
@@ -5332,8 +5485,21 @@
         $('budgetRolloverBtn').addEventListener('click', rolloverFromPrevMonth);
         $('budgetAddCatBtn').addEventListener('click', () => openBudgetItemModal({ mode: 'add-cat' }));
         $('budgetExportCsvBtn').addEventListener('click', exportBudgetCSV);
+        $('budgetCompactToggle').addEventListener('change', (e) => {
+          updateSetting('budgetCompact', e.target.checked);
+        });
+        $('budgetShowDetailsToggle').addEventListener('change', (e) => {
+          updateSetting('budgetShowDetails', e.target.checked);
+        });
         $('budgetHideZeroToggle').addEventListener('change', (e) => {
           state.budgetHideZero = e.target.checked;
+          renderBudgets();
+        });
+        $('budgetCollapseAllBtn').addEventListener('click', () => {
+          const allNames = state.categories.map((c) => c.name);
+          const allCollapsed = allNames.length > 0 && allNames.every((n) => state.budgetCollapsedCats.has(n));
+          if (allCollapsed) state.budgetCollapsedCats.clear();
+          else allNames.forEach((n) => state.budgetCollapsedCats.add(n));
           renderBudgets();
         });
 
@@ -5358,7 +5524,7 @@
           showToast(`Monthly income set to ${formatMoney(val)}`);
         });
 
-        // Event delegation for all 3 budget levels: Category, Sub-category, and Budget Item
+        // Event delegation for all 3 budget levels: Category (including collapse toggle), Sub-category, and Budget Item
         $('budgetListContainer').addEventListener('click', (e) => {
           const el = e.target.closest('[data-budget-action]');
           if (!el) return;
@@ -5366,7 +5532,13 @@
           const catIdx = Number(el.dataset.catIdx);
           const subIdx = Number(el.dataset.subIdx);
           const itemIdx = Number(el.dataset.itemIdx);
-          if (action === 'add-cat') openBudgetItemModal({ mode: 'add-cat' });
+          if (action === 'toggle-cat') {
+            const cat = state.categories[catIdx];
+            if (!cat) return;
+            if (state.budgetCollapsedCats.has(cat.name)) state.budgetCollapsedCats.delete(cat.name);
+            else state.budgetCollapsedCats.add(cat.name);
+            renderBudgets();
+          } else if (action === 'add-cat') openBudgetItemModal({ mode: 'add-cat' });
           else if (action === 'edit-cat') openBudgetItemModal({ mode: 'edit-cat', catIdx });
           else if (action === 'add-sub') openBudgetItemModal({ mode: 'add-sub', catIdx });
           else if (action === 'edit-sub') openBudgetItemModal({ mode: 'edit-sub', catIdx, subIdx });
