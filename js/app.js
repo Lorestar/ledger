@@ -308,6 +308,7 @@
         if (catLabel) pills.push(`<span class="tx-pill">${escapeHtml(catLabel)}</span>`);
 
         const flagPill = t.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
+        const transferPill = t.transferOnly ? '<span class="transfer-pill">⇄ Transfer</span>' : '';
         const noteIcon = t.notes && !showNotes
           ? `<span class="tx-note-dot" title="Has notes" aria-label="Has notes">${NOTE_ICON_SVG}</span>`
           : '';
@@ -325,6 +326,7 @@
             <div class="tx-main">
               <div class="tx-title-line">
                 <span class="tx-desc">${escapeHtml(t.description || t.vendor || 'Untitled')}</span>
+                ${transferPill}
                 ${flagPill}
                 ${noteIcon}
               </div>
@@ -400,6 +402,7 @@
               <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
+              <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
               <td>${escapeHtml(t.notes || '—')}</td>
               <td class="mono nowrap">${escapeHtml(t.id)}</td>
             </tr>
@@ -665,6 +668,7 @@
     populateBulkSubcategorySelect('__keep__');
     $('bulkVendor').value = '';
     $('bulkHighlight').value = '__keep__';
+    $('bulkTransferOnly').value = '__keep__';
     $('bulkDialog').showModal();
   }
 
@@ -680,10 +684,12 @@
     const newBudget = $('bulkBudgetItem').value;
     const newVendor = $('bulkVendor').value.trim();
     const newHighlight = $('bulkHighlight').value;
+    const newTransferOnly = $('bulkTransferOnly').value;
 
     if (
       newType === '__keep__' && newAccount === '__keep__' && newCategory === '__keep__' &&
-      newSub === '__keep__' && newBudget === '__keep__' && !newVendor && newHighlight === '__keep__'
+      newSub === '__keep__' && newBudget === '__keep__' && !newVendor &&
+      newHighlight === '__keep__' && newTransferOnly === '__keep__'
     ) {
       $('bulkDialog').close();
       showToast('No changes selected');
@@ -720,6 +726,8 @@
       if (newVendor) tx.vendor = newVendor;
       if (newHighlight === 'yes') tx.highlighted = true;
       else if (newHighlight === 'no') tx.highlighted = false;
+      if (newTransferOnly === 'yes') tx.transferOnly = true;
+      else if (newTransferOnly === 'no') tx.transferOnly = false;
       tx.updatedAt = now;
       modified.push(tx);
     }
@@ -830,6 +838,7 @@
       $('txVendor').value = tx.vendor || '';
       $('txNotes').value = tx.notes || '';
       $('txHighlighted').checked = Boolean(tx.highlighted);
+      $('txTransferOnly').checked = Boolean(tx.transferOnly);
       populateFormSelects(tx.accountId, tx.categoryId, tx.subcategoryId, tx.budgetId);
       $('deleteTxBtn').hidden = false;
     } else {
@@ -842,6 +851,7 @@
       $('txVendor').value = '';
       $('txNotes').value = '';
       $('txHighlighted').checked = false;
+      $('txTransferOnly').checked = false;
       populateFormSelects(CPL.db.getDefaultAccountId(), '', '', '');
       $('deleteTxBtn').hidden = true;
     }
@@ -873,6 +883,7 @@
       budgetId: $('txBudgetItem').disabled ? '' : $('txBudgetItem').value,
       notes: $('txNotes').value.trim(),
       highlighted: Boolean($('txHighlighted').checked),
+      transferOnly: Boolean($('txTransferOnly').checked),
       createdAt: existing ? existing.createdAt : Date.now(),
       updatedAt: Date.now()
     };

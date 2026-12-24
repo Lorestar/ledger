@@ -417,6 +417,7 @@
       budgetId: String(raw.budgetId || '').trim(),
       notes: String(raw.notes || '').trim(),
       highlighted: Boolean(raw.highlighted),
+      transferOnly: Boolean(raw.transferOnly),
       createdAt: Number(raw.createdAt) || Date.now(),
       updatedAt: Number(raw.updatedAt) || Date.now()
     };

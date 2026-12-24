@@ -52,7 +52,7 @@
     const { db } = CPL;
     const headers = [
       'Date', 'Type', 'Amount', 'Signed Amount', 'Description', 'Vendor',
-      'Bank Account', 'Category', 'Sub-category', 'Budget Item', 'Highlighted', 'Notes'
+      'Bank Account', 'Category', 'Sub-category', 'Budget Item', 'Transfer Only', 'Highlighted', 'Notes'
     ];
     const lines = [headers.join(',')];
     for (const t of rows) {
@@ -69,6 +69,7 @@
           csvEscape(db.getCategoryName(t.categoryId), { safeText: true }),
           csvEscape(db.getSubcategoryName(t.subcategoryId), { safeText: true }),
           csvEscape(db.getBudgetName(t.budgetId), { safeText: true }),
+          csvEscape(t.transferOnly ? 'yes' : ''),
           csvEscape(t.highlighted ? 'yes' : ''),
           csvEscape(t.notes, { safeText: true })
         ].join(',')
@@ -260,6 +261,7 @@
       category: findCol(['category', 'group']),
       subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
       budgetItem: findCol(['budget item', 'budget', 'item']),
+      transferOnly: findCol(['transfer only', 'transfer_only', 'transfer', 'is transfer']),
       highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
       notes: findCol(['notes', 'note', 'comment', 'comments', 'reference'])
     };
@@ -364,6 +366,8 @@
       const budgetId = subcategoryId && budName ? (budIdByKey.get(`${subcategoryId}:${budName.toLowerCase()}`) || '') : '';
       const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
       const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
+      const rawTransfer = cleanCsvText(get(col.transferOnly)).toLowerCase();
+      const transferOnly = ['yes', 'true', '1', 'y', 'transfer'].includes(rawTransfer);
 
       const tx = db.sanitizeTransaction({
         id: generateId('tx'),
@@ -377,6 +381,7 @@
         subcategoryId,
         budgetId,
         highlighted,
+        transferOnly,
         notes: cleanCsvText(get(col.notes)),
         createdAt: now + i,
         updatedAt: now + i

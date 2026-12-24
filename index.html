@@ -376,6 +376,7 @@
                 <th>Category</th>
                 <th>Sub-category</th>
                 <th>Budget Item</th>
+                <th>Transfer</th>
                 <th>Notes</th>
                 <th>ID</th>
               </tr>
@@ -561,6 +562,12 @@
               <span>⚑ Highlight (flag for follow-up / issue to resolve)</span>
             </label>
           </div>
+          <div class="field full">
+            <label class="transfer-toggle-box">
+              <input id="txTransferOnly" type="checkbox" />
+              <span>⇄ Transfer only (excluded from monthly spend stats)</span>
+            </label>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -617,6 +624,14 @@
               <option value="__keep__">— Keep existing —</option>
               <option value="yes">Highlight selected</option>
               <option value="no">Remove highlight</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label for="bulkTransferOnly">Transfer Only (⇄)</label>
+            <select id="bulkTransferOnly" class="select">
+              <option value="__keep__">— Keep existing —</option>
+              <option value="yes">Mark as transfer only</option>
+              <option value="no">Remove transfer only</option>
             </select>
           </div>
         </div>
@@ -699,6 +714,9 @@
           </div>
           <div class="field full">
             <div id="budgetAllocPreview" class="budget-alloc-preview tabular"></div>
+          </div>
+          <div class="field full">
+            <div id="budgetSpendHistoryBox" class="budget-spend-modal-box" hidden></div>
           </div>
 
           <!-- Goal & Bill Planner (optional per budget item) -->
@@ -879,7 +897,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.6.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.7.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
