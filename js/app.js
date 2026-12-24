@@ -48,7 +48,7 @@
 
   function getFilteredTransactions() {
     const { state, db } = CPL;
-    const { query, accountId, categoryId, subcategoryId, budgetId, type, dateFrom, dateTo } = state.filters;
+    const { query, accountId, categoryId, subcategoryId, budgetId, type, highlight, dateFrom, dateTo } = state.filters;
     const q = query.trim().toLowerCase();
     const includeAmounts = Boolean(state.settings.searchAmounts) && /\d/.test(q);
     const curSym = (state.settings.currency || '$').toLowerCase();
@@ -63,6 +63,8 @@
       if (subcategoryId && t.subcategoryId !== subcategoryId) continue;
       if (budgetId && t.budgetId !== budgetId) continue;
       if (type && t.type !== type) continue;
+      if (highlight === 'yes' && !t.highlighted) continue;
+      if (highlight === 'no' && t.highlighted) continue;
       if (dateFrom && t.date < dateFrom) continue;
       if (dateTo && t.date > dateTo) continue;
 
@@ -87,7 +89,7 @@
 
   function getActiveFilterCount() {
     const f = CPL.state.filters;
-    return [f.accountId, f.categoryId, f.subcategoryId, f.budgetId, f.type, f.dateFrom, f.dateTo].filter(Boolean).length;
+    return [f.accountId, f.categoryId, f.subcategoryId, f.budgetId, f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
   }
 
   // -------------------------------------------------------------------------
@@ -252,6 +254,10 @@
         ? `${total} transaction${total === 1 ? '' : 's'}`
         : `Showing ${filtered.length} of ${total} transactions`;
     $('storageBadge').textContent = state.usingFallback ? 'Local storage' : 'IndexedDB';
+    const hlBtn = $('quickHighlightFilterBtn');
+    const isHlActive = state.filters.highlight === 'yes';
+    hlBtn.classList.toggle('btn-highlight-active', isHlActive);
+    hlBtn.setAttribute('aria-pressed', String(isHlActive));
 
     renderBulkBar(filtered);
 
@@ -301,6 +307,7 @@
         ].filter(Boolean).join(' · ');
         if (catLabel) pills.push(`<span class="tx-pill">${escapeHtml(catLabel)}</span>`);
 
+        const flagPill = t.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
         const noteIcon = t.notes && !showNotes
           ? `<span class="tx-note-dot" title="Has notes" aria-label="Has notes">${NOTE_ICON_SVG}</span>`
           : '';
@@ -313,11 +320,12 @@
         const ariaPressedAttr = state.selectionMode ? ` aria-pressed="${isSelected}"` : '';
 
         return `
-          <button type="button" class="tx-row${isSelected ? ' selected' : ''}" data-id="${escapeHtml(t.id)}"${ariaPressedAttr}>
+          <button type="button" class="tx-row${isSelected ? ' selected' : ''}${t.highlighted ? ' is-highlighted' : ''}" data-id="${escapeHtml(t.id)}"${ariaPressedAttr}>
             ${checkboxHtml}
             <div class="tx-main">
               <div class="tx-title-line">
                 <span class="tx-desc">${escapeHtml(t.description || t.vendor || 'Untitled')}</span>
+                ${flagPill}
                 ${noteIcon}
               </div>
               <div class="tx-sub">
@@ -656,6 +664,7 @@
     );
     populateBulkSubcategorySelect('__keep__');
     $('bulkVendor').value = '';
+    $('bulkHighlight').value = '__keep__';
     $('bulkDialog').showModal();
   }
 
@@ -670,10 +679,11 @@
     const newSub = $('bulkSubcategory').value;
     const newBudget = $('bulkBudgetItem').value;
     const newVendor = $('bulkVendor').value.trim();
+    const newHighlight = $('bulkHighlight').value;
 
     if (
       newType === '__keep__' && newAccount === '__keep__' && newCategory === '__keep__' &&
-      newSub === '__keep__' && newBudget === '__keep__' && !newVendor
+      newSub === '__keep__' && newBudget === '__keep__' && !newVendor && newHighlight === '__keep__'
     ) {
       $('bulkDialog').close();
       showToast('No changes selected');
@@ -708,6 +718,8 @@
         }
       }
       if (newVendor) tx.vendor = newVendor;
+      if (newHighlight === 'yes') tx.highlighted = true;
+      else if (newHighlight === 'no') tx.highlighted = false;
       tx.updatedAt = now;
       modified.push(tx);
     }
@@ -817,6 +829,7 @@
       $('txDescription').value = tx.description || '';
       $('txVendor').value = tx.vendor || '';
       $('txNotes').value = tx.notes || '';
+      $('txHighlighted').checked = Boolean(tx.highlighted);
       populateFormSelects(tx.accountId, tx.categoryId, tx.subcategoryId, tx.budgetId);
       $('deleteTxBtn').hidden = false;
     } else {
@@ -828,6 +841,7 @@
       $('txDescription').value = '';
       $('txVendor').value = '';
       $('txNotes').value = '';
+      $('txHighlighted').checked = false;
       populateFormSelects(CPL.db.getDefaultAccountId(), '', '', '');
       $('deleteTxBtn').hidden = true;
     }
@@ -858,6 +872,7 @@
       subcategoryId: $('txSubcategory').disabled ? '' : $('txSubcategory').value,
       budgetId: $('txBudgetItem').disabled ? '' : $('txBudgetItem').value,
       notes: $('txNotes').value.trim(),
+      highlighted: Boolean($('txHighlighted').checked),
       createdAt: existing ? existing.createdAt : Date.now(),
       updatedAt: Date.now()
     };
@@ -1079,6 +1094,7 @@
     db.seedDefaults();
     state.budgetMonth = currentMonthISO();
     state.budgetHideZero = false;
+    state.budgetOnlyHighlighted = false;
     state.budgetCollapsedCatIds.clear();
     state.pendingImport = null;
     $('importModeBox').hidden = true;
@@ -1100,7 +1116,7 @@
   function clearFilters() {
     CPL.state.filters = {
       query: '', accountId: '', categoryId: '', subcategoryId: '', budgetId: '',
-      type: '', dateFrom: '', dateTo: ''
+      type: '', highlight: '', dateFrom: '', dateTo: ''
     };
     CPL.state.txVisibleLimit = PAGE_SIZE;
     $('searchInput').value = '';
@@ -1109,6 +1125,7 @@
     $('filterSubcategory').value = '';
     $('filterBudgetItem').value = '';
     $('filterType').value = '';
+    $('filterHighlight').value = '';
     $('filterDateFrom').value = '';
     $('filterDateTo').value = '';
     renderFilterSubcategoryDropdown();
@@ -1216,6 +1233,7 @@
       ['filterAccount', 'accountId'],
       ['filterBudgetItem', 'budgetId'],
       ['filterType', 'type'],
+      ['filterHighlight', 'highlight'],
       ['filterDateFrom', 'dateFrom'],
       ['filterDateTo', 'dateTo']
     ]) {
@@ -1225,6 +1243,13 @@
         renderAll();
       });
     }
+    $('quickHighlightFilterBtn').addEventListener('click', () => {
+      const next = CPL.state.filters.highlight === 'yes' ? '' : 'yes';
+      CPL.state.filters.highlight = next;
+      $('filterHighlight').value = next;
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderAll();
+    });
     $('filterCategory').addEventListener('change', (e) => {
       CPL.state.filters.categoryId = e.target.value;
       CPL.state.txVisibleLimit = PAGE_SIZE;
@@ -1277,6 +1302,10 @@
     $('budgetShowDetailsToggle').addEventListener('change', (e) => updateSetting('budgetShowDetails', e.target.checked));
     $('budgetHideZeroToggle').addEventListener('change', (e) => {
       CPL.state.budgetHideZero = e.target.checked;
+      B.renderBudgets();
+    });
+    $('budgetOnlyHighlightedToggle').addEventListener('change', (e) => {
+      CPL.state.budgetOnlyHighlighted = e.target.checked;
       B.renderBudgets();
     });
 

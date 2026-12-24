@@ -52,7 +52,7 @@
     const { db } = CPL;
     const headers = [
       'Date', 'Type', 'Amount', 'Signed Amount', 'Description', 'Vendor',
-      'Bank Account', 'Category', 'Sub-category', 'Budget Item', 'Notes'
+      'Bank Account', 'Category', 'Sub-category', 'Budget Item', 'Highlighted', 'Notes'
     ];
     const lines = [headers.join(',')];
     for (const t of rows) {
@@ -69,6 +69,7 @@
           csvEscape(db.getCategoryName(t.categoryId), { safeText: true }),
           csvEscape(db.getSubcategoryName(t.subcategoryId), { safeText: true }),
           csvEscape(db.getBudgetName(t.budgetId), { safeText: true }),
+          csvEscape(t.highlighted ? 'yes' : ''),
           csvEscape(t.notes, { safeText: true })
         ].join(',')
       );
@@ -84,7 +85,7 @@
       'Month', 'Category', 'Sub-category', 'Budget Item', 'Account',
       'Allocation Type', 'Frequency', 'Allocation Value', 'Allocated Monthly',
       '% of Income', 'End of Last Month', 'Month Activity', 'Live Balance',
-      'Goal Date', 'Goal Amount', 'Goal Monthly Spend', 'Description'
+      'Goal Date', 'Goal Amount', 'Goal Monthly Spend', 'Highlighted', 'Description'
     ];
     const lines = [headers.join(',')];
     for (const b of snap.buckets) {
@@ -110,6 +111,7 @@
           csvEscape(b.goalDate || ''),
           csvEscape(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : ''),
           csvEscape(b.goalMonthlySpendCents ? centsToFixed(b.goalMonthlySpendCents) : ''),
+          csvEscape(b.highlighted ? 'yes' : ''),
           csvEscape(b.description, { safeText: true })
         ].join(',')
       );
@@ -258,6 +260,7 @@
       category: findCol(['category', 'group']),
       subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
       budgetItem: findCol(['budget item', 'budget', 'item']),
+      highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
       notes: findCol(['notes', 'note', 'comment', 'comments', 'reference'])
     };
 
@@ -359,6 +362,8 @@
       const categoryId = catName ? (catIdByLower.get(catName.toLowerCase()) || '') : '';
       const subcategoryId = categoryId && subName ? (subIdByKey.get(`${categoryId}:${subName.toLowerCase()}`) || '') : '';
       const budgetId = subcategoryId && budName ? (budIdByKey.get(`${subcategoryId}:${budName.toLowerCase()}`) || '') : '';
+      const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
+      const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
 
       const tx = db.sanitizeTransaction({
         id: generateId('tx'),
@@ -371,6 +376,7 @@
         categoryId,
         subcategoryId,
         budgetId,
+        highlighted,
         notes: cleanCsvText(get(col.notes)),
         createdAt: now + i,
         updatedAt: now + i

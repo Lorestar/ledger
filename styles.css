@@ -1726,3 +1726,58 @@ dialog.modal::backdrop {
   outline-offset: 1px;
   border-color: var(--primary);
 }
+
+/* Yellow Highlight / Flag for items needing attention or follow-up */
+.tx-row.is-highlighted,
+.budget-row.is-highlighted {
+  background: #fef9c3;
+  border-left: 4px solid #eab308;
+}
+.tx-row.is-highlighted:hover,
+.budget-row.is-highlighted:hover {
+  background: #fef08a;
+}
+.tx-row.is-highlighted.selected {
+  background: #fef08a;
+}
+.highlight-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fde047;
+  border: 1px solid #ca8a04;
+  color: #713f12;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.highlight-toggle-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #fde047;
+  background: #fefce8;
+  color: #713f12;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.highlight-toggle-box input {
+  width: 16px;
+  height: 16px;
+  accent-color: #ca8a04;
+  cursor: pointer;
+}
+.btn-highlight-active {
+  background: #fef08a;
+  border-color: #ca8a04;
+  color: #713f12;
+  font-weight: 700;
+}
+.btn-highlight-active:hover {
+  background: #fde047;
+}

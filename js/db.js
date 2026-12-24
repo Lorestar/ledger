@@ -55,6 +55,7 @@
     // Budgets tab UI state
     budgetMonth: '',
     budgetHideZero: false,
+    budgetOnlyHighlighted: false,
     budgetChartMode: 'category', // 'category' | 'subcategory' | 'account'
     budgetCollapsedCatIds: new Set(),
     budgetEdit: null,
@@ -70,6 +71,7 @@
       subcategoryId: '',
       budgetId: '',
       type: '',
+      highlight: '', // '' | 'yes' | 'no'
       dateFrom: '',
       dateTo: ''
     },
@@ -383,6 +385,7 @@
             goalDate: '',
             goalAmountCents: 0,
             goalMonthlySpendCents: 0,
+            highlighted: false,
             sortOrder: itemIdx
           });
         });
@@ -413,6 +416,7 @@
       subcategoryId: String(raw.subcategoryId || '').trim(),
       budgetId: String(raw.budgetId || '').trim(),
       notes: String(raw.notes || '').trim(),
+      highlighted: Boolean(raw.highlighted),
       createdAt: Number(raw.createdAt) || Date.now(),
       updatedAt: Number(raw.updatedAt) || Date.now()
     };

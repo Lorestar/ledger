@@ -268,6 +268,7 @@
             goalDate: bud.goalDate || '',
             goalAmountCents: Math.max(0, Math.round(Number(bud.goalAmountCents) || 0)),
             goalMonthlySpendCents: Math.max(0, Math.round(Number(bud.goalMonthlySpendCents) || 0)),
+            highlighted: Boolean(bud.highlighted),
             goal: null
           };
           buckets.push(bucket);
@@ -674,11 +675,13 @@
     const showDetails = Boolean(state.settings.budgetShowDetails);
     const showDesc = showDescriptions || showDetails;
     const hideZero = Boolean(state.budgetHideZero);
+    const onlyHighlighted = Boolean(state.budgetOnlyHighlighted);
 
     $('budgetCompactToggle').checked = isCompact;
     $('budgetShowDescToggle').checked = showDescriptions;
     $('budgetShowDetailsToggle').checked = showDetails;
     $('budgetHideZeroToggle').checked = hideZero;
+    $('budgetOnlyHighlightedToggle').checked = onlyHighlighted;
 
     const container = $('budgetListContainer');
     container.classList.toggle('is-compact', isCompact);
@@ -697,18 +700,26 @@
       return;
     }
 
-    const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null;
-    const visibleGroups = hideZero
-      ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(isActiveBucket)))
+    const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null || b.highlighted;
+    const matchesBucketFilter = (b) => (!onlyHighlighted || b.highlighted) && (!hideZero || isActiveBucket(b));
+    const hasFilter = hideZero || onlyHighlighted;
+    const visibleGroups = hasFilter
+      ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(matchesBucketFilter)))
       : snap.groups;
 
     if (!visibleGroups.length) {
       $('budgetCollapseAllBtn').hidden = true;
+      const emptyTitle = onlyHighlighted
+        ? 'No highlighted budgets'
+        : `No active budgets for ${escapeHtml(formatMonthLabel(ym, true))}`;
+      const emptySub = onlyHighlighted
+        ? 'Uncheck "⚑ Highlighted" to view all budgets, or open any budget item to flag it for follow-up.'
+        : `Uncheck "Hide $0" to view and allocate any of your ${snap.groups.length} categories.`;
       container.innerHTML = `
         <div class="data-card">
           <div class="empty-state">
-            <h2>No active budgets for ${escapeHtml(formatMonthLabel(ym, true))}</h2>
-            <p>Uncheck "Hide $0" to view and allocate any of your ${snap.groups.length} categories.</p>
+            <h2>${emptyTitle}</h2>
+            <p>${emptySub}</p>
           </div>
         </div>
       `;
@@ -787,12 +798,14 @@
         ? formatMoneyCents(0)
         : formatMoneyCents(b.activityCents, { showSign: true });
       const rowGoalCls = b.goal && b.goal.urgency !== 'neutral' ? ` goal-${b.goal.urgency}` : '';
+      const rowHighlightCls = b.highlighted ? ' is-highlighted' : '';
 
       return `
-        <button type="button" class="budget-row${rowGoalCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
+        <button type="button" class="budget-row${rowGoalCls}${rowHighlightCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
           <div class="budget-row-top">
             <div class="budget-row-title">
               <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
+              ${b.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : ''}
               ${b.accountName ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>` : ''}
               ${formatGoalPill(b.goal)}
               ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
@@ -820,8 +833,8 @@
     };
 
     const renderSubgroup = (sg) => {
-      const visibleItems = hideZero ? sg.items.filter(isActiveBucket) : sg.items;
-      if (hideZero && !visibleItems.length) return '';
+      const visibleItems = hasFilter ? sg.items.filter(matchesBucketFilter) : sg.items;
+      if (hasFilter && !visibleItems.length) return '';
       const subLiveCls = sg.liveCents < 0 ? 'expense-txt' : sg.liveCents > 0 ? 'income-txt' : 'text-muted';
       const subIncPct = formatIncomePct(sg.allocCents, snap.manualIncomeCents);
       const rowsHtml = visibleItems.length
@@ -1156,6 +1169,7 @@
       $('budgetGoalDate').value = bud?.goalDate || '';
       $('budgetGoalAmount').value = bud?.goalAmountCents ? centsToFixed(bud.goalAmountCents) : '';
       $('budgetGoalSpend').value = bud?.goalMonthlySpendCents ? centsToFixed(bud.goalMonthlySpendCents) : '';
+      $('budgetItemHighlighted').checked = Boolean(bud?.highlighted);
       updateBudgetAllocPreview('prev');
     }
 
@@ -1273,6 +1287,7 @@
       const goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('budgetGoalDate').value) ? $('budgetGoalDate').value : '';
       const goalAmountCents = Math.max(0, toCents(goalAmtParsed.value));
       const goalMonthlySpendCents = Math.max(0, toCents(goalSpendParsed.value));
+      const highlighted = Boolean($('budgetItemHighlighted').checked);
 
       let bud;
       if (ctx.mode === 'add-item') {
@@ -1291,6 +1306,7 @@
           goalDate,
           goalAmountCents,
           goalMonthlySpendCents,
+          highlighted,
           sortOrder: siblings.length
         };
         state.budgets.push(bud);
@@ -1300,7 +1316,7 @@
         if (hasDup(siblings, bud.id)) return showToast('Budget item already exists');
         Object.assign(bud, {
           name, description, accountId, allocType, allocPeriod, allocCents, allocPct,
-          defaultPrevCents: prevCents, goalDate, goalAmountCents, goalMonthlySpendCents
+          defaultPrevCents: prevCents, goalDate, goalAmountCents, goalMonthlySpendCents, highlighted
         });
       }
 
@@ -1438,12 +1454,14 @@
       subcategoryId: ctx.mode === 'edit-sub' || ctx.mode === 'edit-item' ? (ctx.subId || '') : '',
       budgetId: ctx.mode === 'edit-item' ? (ctx.budgetId || '') : '',
       type: '',
+      highlight: '',
       dateFrom: from,
       dateTo: to
     };
     state.txVisibleLimit = CPL.config.PAGE_SIZE;
     $('searchInput').value = '';
     $('filterType').value = '';
+    $('filterHighlight').value = '';
     $('filterDateFrom').value = from;
     $('filterDateTo').value = to;
     CPL.app.renderFilterDropdowns();

@@ -167,6 +167,14 @@
             </select>
           </div>
           <div class="filter-field">
+            <label for="filterHighlight">Highlight</label>
+            <select id="filterHighlight" class="select">
+              <option value="">All items</option>
+              <option value="yes">Highlighted only</option>
+              <option value="no">Not highlighted</option>
+            </select>
+          </div>
+          <div class="filter-field">
             <label for="filterCategory">Category</label>
             <select id="filterCategory" class="select"></select>
           </div>
@@ -196,6 +204,7 @@
       <div class="list-meta">
         <span id="txCountLabel">0 transactions</span>
         <div class="list-meta-right">
+          <button type="button" id="quickHighlightFilterBtn" class="btn btn-xs" aria-pressed="false" title="Show only highlighted transactions">⚑ Highlighted</button>
           <label class="inline-toggle" title="Show transaction notes inline">
             <input id="quickShowNotesToggle" type="checkbox" />
             Show notes
@@ -315,6 +324,10 @@
           <label class="inline-toggle" title="Only show budget items with an allocation, carryover, or activity">
             <input id="budgetHideZeroToggle" type="checkbox" />
             Hide $0
+          </label>
+          <label class="inline-toggle" title="Only show highlighted budget items">
+            <input id="budgetOnlyHighlightedToggle" type="checkbox" />
+            ⚑ Highlighted
           </label>
         </div>
         <div class="budget-controls-right">
@@ -536,6 +549,12 @@
             <label for="txNotes">Notes (optional)</label>
             <textarea id="txNotes" class="textarea" placeholder="Extra details, receipt reference..."></textarea>
           </div>
+          <div class="field full">
+            <label class="highlight-toggle-box">
+              <input id="txHighlighted" type="checkbox" />
+              <span>⚑ Highlight (flag for follow-up / issue to resolve)</span>
+            </label>
+          </div>
         </div>
       </div>
       <div class="modal-footer">
@@ -585,6 +604,14 @@
           <div class="field full">
             <label for="bulkVendor">Vendor</label>
             <input id="bulkVendor" type="text" class="input" list="vendorSuggestions" placeholder="Leave blank to keep existing" autocomplete="off" />
+          </div>
+          <div class="field full">
+            <label for="bulkHighlight">Highlight (⚑ Flag)</label>
+            <select id="bulkHighlight" class="select">
+              <option value="__keep__">— Keep existing —</option>
+              <option value="yes">Highlight selected</option>
+              <option value="no">Remove highlight</option>
+            </select>
           </div>
         </div>
       </div>
@@ -691,6 +718,13 @@
               </div>
             </div>
             <div id="budgetGoalPreview" class="budget-alloc-preview tabular" hidden></div>
+          </div>
+
+          <div class="field full">
+            <label class="highlight-toggle-box">
+              <input id="budgetItemHighlighted" type="checkbox" />
+              <span>⚑ Highlight (flag for follow-up / issue to resolve)</span>
+            </label>
           </div>
         </div>
       </div>
@@ -832,7 +866,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.2.2</span>
+              <span id="aboutVersion" class="tabular mono">v2.3.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
