@@ -10,7 +10,7 @@ A lightweight, offline-first, light-mode personal finance and 3-level budget web
 | `styles.css` | Light-mode design tokens (`:root`), responsive mobile/desktop layout, and compact/details styles |
 | `js/utils.js` | Shared `window.CPL` namespace, constants, exact integer-cents math, date helpers, and XSS-safe DOM helpers |
 | `js/db.js` | Clean-slate relational **IndexedDB v2** (`clear_path_ledger_v2`) with 7 flat tables, `localStorage` fallback, and `O(1)` in-memory `Map` indexes |
-| `js/budget.js` | Memoized 3-level two-pass budget engine (`Category → Sub-category → Budget Item`), weekly (`×52.14÷12`) / monthly / yearly periods, rollover, and zero-dependency SVG Donut + Bar chart |
+| `js/budget.js` | Memoized 3-level two-pass budget engine (`Category → Sub-category → Budget Item`), weekly (`×365.25÷7÷12`) / monthly / yearly periods, rollover, and zero-dependency SVG Donut + Bar chart |
 | `js/csv.js` | RFC 4180 CSV parser & formula-safe exporter (bank statements & app exports) plus Schema v2 JSON backup import/export |
 | `js/app.js` | Fast search/filtering, active-view rendering with progressive pagination, multi-select bulk edit, and event delegation |
 | `sw.js` | Service Worker (`ledger-v14`) for full offline PWA support |

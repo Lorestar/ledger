@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.4.0';
+  const APP_VERSION = '2.5.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -71,6 +71,7 @@
     budgetCompact: false,
     budgetShowDescriptions: false,
     budgetShowDetails: false,
+    budgetSort: 'manual', // 'manual' | 'alpha' | 'amount'
     defaultIncomeCents: 0
   };
 
@@ -229,10 +230,10 @@
   }
 
   // Converts a fixed amount in cents (per week, month, or year) into monthly integer cents.
-  // Weekly uses 52.14 weeks/year (365 / 7 = 52.1428...) divided by 12 months.
+  // Weekly uses 365.25 days/year (365.25 / 7 ≈ 52.1786 weeks/year) divided by 12 months (= ×365.25÷84).
   function fixedToMonthlyCents(amountCents, period = 'month') {
     const cents = Math.round(Number(amountCents) || 0);
-    if (period === 'week') return Math.round((cents * 52.14) / 12);
+    if (period === 'week') return Math.round((cents * 365.25) / 84);
     if (period === 'year') return Math.round(cents / 12);
     return cents;
   }

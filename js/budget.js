@@ -6,7 +6,7 @@
     Hierarchy: Category -> Sub-category -> Budget Item (linked by IDs).
     Each Budget Item belongs to a Bank Account (`accountId`) and uses one of
     3 allocation modes:
-      1. 'fixed'         -> exact integer cents per Week (×52.14÷12), Month, or Year (÷12)
+      1. 'fixed'         -> exact integer cents per Week (×365.25÷7÷12), Month, or Year (÷12)
       2. 'pct_income'    -> % of the month's manual monthly income
       3. 'pct_remainder' -> % of what is LEFT OVER after Pass 1
 
@@ -490,11 +490,31 @@
     return cents;
   }
 
+  const alphaCmp = (a, b) =>
+    String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+
+  function getBudgetSortMode() {
+    const m = CPL.state.settings.budgetSort;
+    return m === 'alpha' || m === 'amount' ? m : 'manual';
+  }
+
+  function sortBudgetByMode(list, sortMode, getLabel, getAmount) {
+    if (sortMode === 'manual') return list;
+    const copy = [...list];
+    if (sortMode === 'alpha') {
+      copy.sort((a, b) => alphaCmp(getLabel(a), getLabel(b)));
+    } else if (sortMode === 'amount') {
+      copy.sort((a, b) => getAmount(b) - getAmount(a) || alphaCmp(getLabel(a), getLabel(b)));
+    }
+    return copy;
+  }
+
   // -------------------------------------------------------------------------
   // 3. Chart, Account Totals & 3-Level Budgets List Rendering
   // -------------------------------------------------------------------------
   function renderBudgetChart(snap) {
     const mode = CPL.state.budgetChartMode || 'category';
+    const sortMode = getBudgetSortMode();
     document.querySelectorAll('#budgetChartModeControl .seg-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.chartMode === mode);
     });
@@ -512,7 +532,12 @@
       rawSlices = snap.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents }));
     }
 
-    const slices = rawSlices.filter((s) => s.cents > 0).sort((a, b) => b.cents - a.cents);
+    const slices = sortBudgetByMode(
+      rawSlices.filter((s) => s.cents > 0),
+      sortMode,
+      (s) => s.label,
+      (s) => s.cents
+    );
     const body = $('budgetChartBody');
     if (!slices.length) {
       body.innerHTML = `<div class="grid-empty-cell hint-text">Allocate a monthly budget to any item below to see your ${escapeHtml(mode)} breakdown graph.</div>`;
@@ -520,7 +545,7 @@
     }
 
     const totalAlloc = slices.reduce((sum, s) => sum + s.cents, 0);
-    const maxSlice = slices[0].cents || 1;
+    const maxSlice = Math.max(...slices.map((s) => s.cents), 1);
     const radius = 56;
     const circumference = 2 * Math.PI * radius;
     let offset = 0;
@@ -676,12 +701,14 @@
     const showDesc = showDescriptions || showDetails;
     const hideZero = Boolean(state.budgetHideZero);
     const onlyHighlighted = Boolean(state.budgetOnlyHighlighted);
+    const sortMode = getBudgetSortMode();
 
     $('budgetCompactToggle').checked = isCompact;
     $('budgetShowDescToggle').checked = showDescriptions;
     $('budgetShowDetailsToggle').checked = showDetails;
     $('budgetHideZeroToggle').checked = hideZero;
     $('budgetOnlyHighlightedToggle').checked = onlyHighlighted;
+    $('budgetSortSelect').value = sortMode;
 
     const container = $('budgetListContainer');
     container.classList.toggle('is-compact', isCompact);
@@ -703,9 +730,10 @@
     const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null || b.highlighted;
     const matchesBucketFilter = (b) => (!onlyHighlighted || b.highlighted) && (!hideZero || isActiveBucket(b));
     const hasFilter = hideZero || onlyHighlighted;
-    const visibleGroups = hasFilter
+    const filteredGroups = hasFilter
       ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(matchesBucketFilter)))
       : snap.groups;
+    const visibleGroups = sortBudgetByMode(filteredGroups, sortMode, (g) => g.cat.name, (g) => g.allocCents);
 
     if (!visibleGroups.length) {
       $('budgetCollapseAllBtn').hidden = true;
@@ -833,8 +861,9 @@
     };
 
     const renderSubgroup = (sg) => {
-      const visibleItems = hasFilter ? sg.items.filter(matchesBucketFilter) : sg.items;
-      if (hasFilter && !visibleItems.length) return '';
+      const filteredItems = hasFilter ? sg.items.filter(matchesBucketFilter) : sg.items;
+      if (hasFilter && !filteredItems.length) return '';
+      const visibleItems = sortBudgetByMode(filteredItems, sortMode, (b) => b.itemName, (b) => b.monthlyAllocCents);
       const subLiveCls = sg.liveCents < 0 ? 'expense-txt' : sg.liveCents > 0 ? 'income-txt' : 'text-muted';
       const subIncPct = formatIncomePct(sg.allocCents, snap.manualIncomeCents);
       const rowsHtml = visibleItems.length
@@ -876,10 +905,11 @@
             ? 'budget-header-live-pos'
             : 'budget-header-live-zero';
         const groupIncPct = formatIncomePct(g.allocCents, snap.manualIncomeCents);
+        const sortedSubgroups = sortBudgetByMode(g.subgroups, sortMode, (sg) => sg.subName, (sg) => sg.allocCents);
         const subsHtml = isCollapsed
           ? ''
-          : (g.subgroups.length
-            ? g.subgroups.map(renderSubgroup).join('')
+          : (sortedSubgroups.length
+            ? sortedSubgroups.map(renderSubgroup).join('')
             : `<div class="budget-sub-empty">
                  <span>No sub-categories yet</span>
                  <button type="button" class="btn btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}">+ Add Sub-category</button>
@@ -956,7 +986,7 @@
       calcCents = fixedToMonthlyCents(rawCents, allocPeriod);
       const formulaPrefix = allocParsed.isFormula ? `= ${formatMoneyCents(rawCents)} · ` : '';
       if (allocPeriod === 'week') {
-        note = `${formulaPrefix}${formatMoneyCents(rawCents)}/wk × 52.14 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+        note = `${formulaPrefix}${formatMoneyCents(rawCents)}/wk × 365.25 ÷ 7 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
       } else if (allocPeriod === 'year') {
         note = `${formulaPrefix}${formatMoneyCents(rawCents)}/yr ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
       } else {

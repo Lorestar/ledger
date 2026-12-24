@@ -9,7 +9,7 @@
  *     arrive immediately when online while staying fully usable offline.
  *   - Static assets (manifest, SVG icon) -> Cache-First with background refresh.
  */
-const CACHE_NAME = 'ledger-v20';
+const CACHE_NAME = 'ledger-v21';
 const ASSETS = [
   './',
   './index.html',

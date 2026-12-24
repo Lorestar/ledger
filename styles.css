@@ -1270,6 +1270,15 @@ dialog.modal::backdrop {
   gap: 6px;
 }
 
+.budget-sort-select {
+  height: 30px;
+  padding: 0 26px 0 9px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  width: auto;
+  min-width: 118px;
+}
+
 /* Account Allocation Summary Strip (each account = sum of its budgets) */
 .budget-accounts-card {
   background: var(--surface);

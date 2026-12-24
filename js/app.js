@@ -1309,6 +1309,7 @@
       CPL.state.budgetOnlyHighlighted = e.target.checked;
       B.renderBudgets();
     });
+    $('budgetSortSelect').addEventListener('change', (e) => updateSetting('budgetSort', e.target.value));
 
     $('budgetCollapseAllBtn').addEventListener('click', () => {
       const ids = CPL.state.categories.map((c) => c.id);

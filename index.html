@@ -331,6 +331,11 @@
           </label>
         </div>
         <div class="budget-controls-right">
+          <select id="budgetSortSelect" class="select budget-sort-select" aria-label="Sort budgets and graph" title="Sort budgets list and breakdown graph">
+            <option value="manual">Sort: Manual</option>
+            <option value="alpha">Sort: A–Z</option>
+            <option value="amount">Sort: Amount ↓</option>
+          </select>
           <button type="button" id="budgetCollapseAllBtn" class="btn btn-xs">Collapse all</button>
           <button type="button" id="budgetImportCsvBtn" class="btn btn-xs">Import CSV</button>
           <button type="button" id="budgetExportCsvBtn" class="btn btn-xs">Export CSV</button>
@@ -663,7 +668,7 @@
             <label for="budgetAllocPeriod">Frequency</label>
             <select id="budgetAllocPeriod" class="select">
               <option value="month">Per Month</option>
-              <option value="week">Per Week (×52.14÷12)</option>
+              <option value="week">Per Week (×365.25÷7÷12)</option>
               <option value="year">Per Year (÷12)</option>
             </select>
           </div>
@@ -870,7 +875,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.4.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.5.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
