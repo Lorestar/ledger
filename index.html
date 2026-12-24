@@ -332,6 +332,7 @@
         </div>
         <div class="budget-controls-right">
           <button type="button" id="budgetCollapseAllBtn" class="btn btn-xs">Collapse all</button>
+          <button type="button" id="budgetImportCsvBtn" class="btn btn-xs">Import CSV</button>
           <button type="button" id="budgetExportCsvBtn" class="btn btn-xs">Export CSV</button>
         </div>
       </div>
@@ -808,22 +809,25 @@
 
         <div class="settings-section">
           <h3>Export Data</h3>
-          <p>Download your transactions for spreadsheets (CSV) or a complete backup including accounts, categories, budgets, and settings (JSON).</p>
+          <p>Download your transactions or budgets for spreadsheet editing (CSV), or a complete backup including everything (JSON).</p>
           <div class="backup-actions">
-            <button type="button" id="exportCsvBtn" class="btn">Export CSV</button>
-            <button type="button" id="exportJsonBtn" class="btn btn-primary">Export JSON Backup</button>
+            <button type="button" id="exportCsvBtn" class="btn">Transactions CSV</button>
+            <button type="button" id="exportBudgetCsvBtn" class="btn">Budgets CSV</button>
+            <button type="button" id="exportJsonBtn" class="btn btn-primary">JSON Backup</button>
           </div>
         </div>
 
         <div class="settings-section">
           <h3>Import Data (JSON or CSV)</h3>
-          <p>Restore a full Clear Path Ledger JSON backup, or import transactions from a CSV file (either Clear Path Ledger's CSV export or a bank statement CSV).</p>
-          <p class="hint-text">CSV columns matched automatically: Date (YYYY-MM-DD or DD/MM/YYYY), Description, Amount (or Signed Amount, or Debit &amp; Credit), plus optional Type, Vendor, Bank Account, Category, Sub-category, Budget Item, and Notes.</p>
+          <p>Restore a full JSON backup, import transactions from a bank statement or CSV, or bulk-update your budgets from an edited Budgets CSV.</p>
+          <p class="hint-text">Transactions CSV: Date, Description, Amount (or Debit &amp; Credit), plus optional fields. Budgets CSV: Category, Sub-category, Budget Item, Account, Allocation Type, Frequency, Allocation Value, End of Last Month, Goal fields, Highlighted, Description.</p>
           <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
           <input id="importCsvInput" type="file" accept=".csv,text/csv" hidden />
+          <input id="importBudgetCsvInput" type="file" accept=".csv,text/csv" hidden />
           <div class="backup-actions">
-            <button type="button" id="chooseImportBtn" class="btn">Choose JSON File</button>
-            <button type="button" id="chooseCsvImportBtn" class="btn">Choose CSV File</button>
+            <button type="button" id="chooseImportBtn" class="btn">JSON Backup</button>
+            <button type="button" id="chooseCsvImportBtn" class="btn">Transactions CSV</button>
+            <button type="button" id="chooseBudgetCsvImportBtn" class="btn">Budgets CSV</button>
           </div>
           <div id="importModeBox" class="import-mode-box" hidden>
             <div id="importPreviewText"></div>
@@ -866,7 +870,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.3.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.4.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

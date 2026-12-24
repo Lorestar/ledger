@@ -393,8 +393,290 @@
     return { transactions, newAccounts, skipped, incomeCount, expenseCount, minDate, maxDate };
   }
 
+  /*
+    Parses a Budgets CSV (either Clear Path Ledger's own Budgets CSV export or a
+    hand-edited spreadsheet with Category, Sub-category, Budget Item, and values).
+    Deduplicates identical (Category, Sub-category, Budget Item) rows (last row wins).
+  */
+  function parseBudgetsCSV(text) {
+    const rows = parseCSVRows(text);
+    if (rows.length < 2) throw new Error('CSV must include a header row and at least one budget row');
+
+    const normHeaders = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+    const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
+
+    const col = {
+      month: findCol(['month', 'ym']),
+      category: findCol(['category', 'group']),
+      subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
+      budgetItem: findCol(['budget item', 'budget', 'item', 'name']),
+      account: findCol(['account', 'bank account', 'account name']),
+      allocType: findCol(['allocation type', 'alloc type', 'mode', 'type']),
+      allocPeriod: findCol(['frequency', 'period', 'alloc period']),
+      allocValue: findCol(['allocation value', 'alloc value', 'value', 'amount', 'budget amount']),
+      allocMonthlyFallback: findCol(['allocated monthly', 'monthly', 'monthly budget']),
+      prevBalance: findCol(['end of last month', 'last mo end', 'last month', 'prev balance', 'carryover', 'starting balance']),
+      goalDate: findCol(['goal date', 'due date', 'target date']),
+      goalAmount: findCol(['goal amount', 'goal amt', 'goal', 'target amount']),
+      goalSpend: findCol(['goal monthly spend', 'monthly spend', 'expected spend', 'spend']),
+      highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
+      description: findCol(['description', 'desc', 'notes', 'note'])
+    };
+
+    if (col.category === -1) throw new Error('Could not find a Category column in the Budgets CSV');
+    if (col.budgetItem === -1) throw new Error('Could not find a Budget Item column in the Budgets CSV');
+
+    const parseAllocType = (raw) => {
+      const s = cleanCsvText(raw).toLowerCase().replace(/\s+/g, '_');
+      if (s === 'pct_income' || s === '%_income' || s === '%_of_income' || s === 'percent_income') return 'pct_income';
+      if (s === 'pct_remainder' || s === '%_remainder' || s === '%_of_remainder' || s === 'percent_remainder') return 'pct_remainder';
+      return 'fixed';
+    };
+
+    const parseAllocPeriod = (raw) => {
+      const s = cleanCsvText(raw).toLowerCase();
+      if (s === 'week' || s === 'weekly' || s === 'wk') return 'week';
+      if (s === 'year' || s === 'yearly' || s === 'annual' || s === 'yr') return 'year';
+      return 'month';
+    };
+
+    const byKey = new Map();
+    let skipped = 0;
+    let targetYm = '';
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      const get = (idx) => (idx >= 0 && idx < r.length ? r[idx] : '');
+
+      const catName = cleanCsvText(get(col.category));
+      const subName = cleanCsvText(get(col.subcategory)) || 'General';
+      const itemName = cleanCsvText(get(col.budgetItem));
+      if (!catName || !itemName) {
+        skipped++;
+        continue;
+      }
+
+      const rawYm = cleanCsvText(get(col.month));
+      if (!targetYm && /^\d{4}-\d{2}$/.test(rawYm)) targetYm = rawYm;
+
+      const allocType = col.allocType !== -1 ? parseAllocType(get(col.allocType)) : 'fixed';
+      const allocPeriod = col.allocPeriod !== -1 ? parseAllocPeriod(get(col.allocPeriod)) : 'month';
+
+      const rawAllocCell = col.allocValue !== -1 && get(col.allocValue).trim() !== ''
+        ? get(col.allocValue)
+        : (col.allocMonthlyFallback !== -1 ? get(col.allocMonthlyFallback) : '0');
+      const parsedAllocNum = parseMoneyCell(rawAllocCell);
+      const safeAllocNum = Number.isFinite(parsedAllocNum) ? Math.max(0, parsedAllocNum) : 0;
+      const allocCents = allocType === 'fixed' ? toCents(safeAllocNum) : 0;
+      const allocPct = allocType === 'fixed' ? 0 : Math.round(safeAllocNum * 100) / 100;
+
+      const hasPrevCol = col.prevBalance !== -1 && get(col.prevBalance).trim() !== '';
+      const parsedPrev = hasPrevCol ? parseMoneyCell(get(col.prevBalance)) : NaN;
+      const prevCents = Number.isFinite(parsedPrev) ? toCents(parsedPrev) : null;
+
+      const goalDate = col.goalDate !== -1 ? (parseFlexibleDate(get(col.goalDate)) || '') : '';
+      const parsedGoalAmt = col.goalAmount !== -1 ? parseMoneyCell(get(col.goalAmount)) : NaN;
+      const goalAmountCents = Number.isFinite(parsedGoalAmt) ? Math.max(0, toCents(parsedGoalAmt)) : 0;
+      const parsedGoalSpend = col.goalSpend !== -1 ? parseMoneyCell(get(col.goalSpend)) : NaN;
+      const goalMonthlySpendCents = Number.isFinite(parsedGoalSpend) ? Math.max(0, toCents(parsedGoalSpend)) : 0;
+
+      const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
+      const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
+
+      const key = `${catName.toLowerCase()}::${subName.toLowerCase()}::${itemName.toLowerCase()}`;
+      byKey.set(key, {
+        catName,
+        subName,
+        itemName,
+        accountName: cleanCsvText(get(col.account)),
+        allocType,
+        allocPeriod,
+        allocCents,
+        allocPct,
+        prevCents,
+        goalDate,
+        goalAmountCents,
+        goalMonthlySpendCents,
+        highlighted,
+        description: cleanCsvText(get(col.description))
+      });
+    }
+
+    const parsedRows = Array.from(byKey.values());
+    if (!parsedRows.length) throw new Error('No valid budget rows found in CSV');
+
+    // Compute preview stats (how many match existing items vs brand-new items)
+    const { state } = CPL;
+    const catByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c]));
+    const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
+    const budByKey = new Map(state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b]));
+
+    let updatedCount = 0;
+    let addedCount = 0;
+    for (const row of parsedRows) {
+      const cat = catByLower.get(row.catName.toLowerCase());
+      const sub = cat ? subByKey.get(`${cat.id}:${row.subName.toLowerCase()}`) : null;
+      const bud = sub ? budByKey.get(`${sub.id}:${row.itemName.toLowerCase()}`) : null;
+      if (bud) updatedCount++;
+      else addedCount++;
+    }
+
+    return {
+      rows: parsedRows,
+      targetYm: targetYm || state.budgetMonth || currentMonthISO(),
+      updatedCount,
+      addedCount,
+      skipped
+    };
+  }
+
+  function applyBudgetCsvImport(parsed, mode) {
+    const { state, db } = CPL;
+    const { rows, targetYm } = parsed;
+
+    // Lookups of existing records by lowercase name so we PRESERVE relational IDs (keeping txns linked!)
+    const accByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a]));
+    const catByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c]));
+    const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
+    const budByKey = new Map(state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b]));
+
+    const nextCats = mode === 'replace' ? [] : [...state.categories];
+    const nextSubs = mode === 'replace' ? [] : [...state.subcategories];
+    const nextBuds = mode === 'replace' ? [] : [...state.budgets];
+
+    const keptCatIds = new Set(nextCats.map((c) => c.id));
+    const keptSubIds = new Set(nextSubs.map((s) => s.id));
+    const keptBudIds = new Set(nextBuds.map((b) => b.id));
+
+    let monthRec = state.months.find((m) => m.ym === targetYm);
+    let monthTouched = false;
+    const ensureMonth = () => {
+      if (!monthRec) {
+        monthRec = { ym: targetYm, incomeCents: null, prevBalancesCents: {} };
+        state.months.push(monthRec);
+      }
+      if (!monthRec.prevBalancesCents) monthRec.prevBalancesCents = {};
+      monthTouched = true;
+      return monthRec;
+    };
+
+    const resolveOrCreateAccount = (name) => {
+      if (!name) return db.getDefaultAccountId();
+      const key = name.toLowerCase();
+      if (accByLower.has(key)) return accByLower.get(key).id;
+      const created = { id: generateId('acc'), name, sortOrder: state.accounts.length };
+      state.accounts.push(created);
+      accByLower.set(key, created);
+      return created.id;
+    };
+
+    for (const row of rows) {
+      // 1. Category
+      const cKey = row.catName.toLowerCase();
+      let cat = catByLower.get(cKey);
+      if (!cat) {
+        cat = { id: generateId('cat'), name: row.catName, description: '', sortOrder: nextCats.length };
+        catByLower.set(cKey, cat);
+      }
+      if (!keptCatIds.has(cat.id)) {
+        cat.sortOrder = nextCats.length;
+        nextCats.push(cat);
+        keptCatIds.add(cat.id);
+      }
+
+      // 2. Sub-category
+      const sKey = `${cat.id}:${row.subName.toLowerCase()}`;
+      let sub = subByKey.get(sKey);
+      if (!sub) {
+        sub = { id: generateId('sub'), categoryId: cat.id, name: row.subName, description: '', sortOrder: nextSubs.length };
+        subByKey.set(sKey, sub);
+      }
+      if (!keptSubIds.has(sub.id)) {
+        sub.sortOrder = nextSubs.length;
+        nextSubs.push(sub);
+        keptSubIds.add(sub.id);
+      }
+
+      // 3. Budget Item
+      const accountId = resolveOrCreateAccount(row.accountName);
+      const bKey = `${sub.id}:${row.itemName.toLowerCase()}`;
+      let bud = budByKey.get(bKey);
+      const prevVal = row.prevCents !== null ? row.prevCents : (bud ? bud.defaultPrevCents : 0);
+
+      if (!bud) {
+        bud = {
+          id: generateId('bud'),
+          subcategoryId: sub.id,
+          accountId,
+          name: row.itemName,
+          description: row.description,
+          allocType: row.allocType,
+          allocPeriod: row.allocPeriod,
+          allocCents: row.allocCents,
+          allocPct: row.allocPct,
+          defaultPrevCents: prevVal,
+          goalDate: row.goalDate,
+          goalAmountCents: row.goalAmountCents,
+          goalMonthlySpendCents: row.goalMonthlySpendCents,
+          highlighted: row.highlighted,
+          sortOrder: nextBuds.length
+        };
+        budByKey.set(bKey, bud);
+      } else {
+        Object.assign(bud, {
+          name: row.itemName,
+          description: row.description,
+          accountId,
+          allocType: row.allocType,
+          allocPeriod: row.allocPeriod,
+          allocCents: row.allocCents,
+          allocPct: row.allocPct,
+          defaultPrevCents: prevVal,
+          goalDate: row.goalDate,
+          goalAmountCents: row.goalAmountCents,
+          goalMonthlySpendCents: row.goalMonthlySpendCents,
+          highlighted: row.highlighted
+        });
+      }
+
+      if (!keptBudIds.has(bud.id)) {
+        bud.sortOrder = nextBuds.length;
+        nextBuds.push(bud);
+        keptBudIds.add(bud.id);
+      }
+
+      if (row.prevCents !== null) {
+        ensureMonth().prevBalancesCents[bud.id] = row.prevCents;
+      }
+    }
+
+    state.categories = nextCats;
+    state.subcategories = nextSubs;
+    state.budgets = nextBuds;
+
+    // On replace, cleanly detach any transactions referencing removed categories/sub-categories/budgets
+    if (mode === 'replace') {
+      for (const t of state.transactions) {
+        if (t.categoryId && !keptCatIds.has(t.categoryId)) {
+          t.categoryId = '';
+          t.subcategoryId = '';
+          t.budgetId = '';
+        } else if (t.subcategoryId && !keptSubIds.has(t.subcategoryId)) {
+          t.subcategoryId = '';
+          t.budgetId = '';
+        } else if (t.budgetId && !keptBudIds.has(t.budgetId)) {
+          t.budgetId = '';
+        }
+      }
+    }
+
+    return mode === 'replace'
+      ? `Replaced budgets with ${rows.length} CSV item${rows.length === 1 ? '' : 's'}${monthTouched ? ` (${targetYm})` : ''}`
+      : `Updated ${parsed.updatedCount} & added ${parsed.addedCount} budget item${rows.length === 1 ? '' : 's'}`;
+  }
+
   // -------------------------------------------------------------------------
-  // 3. File Handlers & Apply Import (JSON Schema v2 + CSV)
+  // 3. File Handlers & Apply Import (JSON Schema v2 + Transactions/Budgets CSV)
   // -------------------------------------------------------------------------
   function handleJsonImportSelected(e) {
     const file = e.target.files?.[0];
@@ -433,12 +715,39 @@
         const range = parsed.minDate && parsed.maxDate ? ` (${parsed.minDate} to ${parsed.maxDate})` : '';
         const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
         $('importPreviewText').textContent =
-          `CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
+          `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
         $('importMergeBtn').textContent = 'Add to existing';
         $('importReplaceBtn').textContent = 'Replace transactions';
         $('importModeBox').hidden = false;
       } catch (err) {
         showToast(err?.message || 'Could not read CSV file');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  function handleBudgetCsvImportSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = parseBudgetsCSV(String(reader.result));
+        if (!$('manageDialog').open) {
+          CPL.app.openManageModal('data');
+        }
+        CPL.state.pendingImport = { kind: 'budget-csv', data: parsed };
+        const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+        $('importPreviewText').textContent =
+          `Budgets CSV ready (${parsed.targetYm}): ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote} Your transactions, accounts & settings are preserved.`;
+        $('importMergeBtn').textContent = 'Update & add budgets';
+        $('importReplaceBtn').textContent = 'Replace all budgets';
+        const box = $('importModeBox');
+        box.hidden = false;
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } catch (err) {
+        showToast(err?.message || 'Could not read Budgets CSV file');
       }
     };
     reader.readAsText(file);
@@ -459,7 +768,9 @@
     if (!pending) return;
 
     let toastMsg = '';
-    if (pending.kind === 'csv') {
+    if (pending.kind === 'budget-csv') {
+      toastMsg = applyBudgetCsvImport(pending.data, mode);
+    } else if (pending.kind === 'csv') {
       const { transactions: importedTxs, newAccounts } = pending.data;
       if (newAccounts.length) state.accounts.push(...newAccounts);
       if (mode === 'replace') {
@@ -510,8 +821,11 @@
     parseFlexibleDate,
     parseMoneyCell,
     parseTransactionsCSV,
+    parseBudgetsCSV,
+    applyBudgetCsvImport,
     handleJsonImportSelected,
     handleCsvImportSelected,
+    handleBudgetCsvImportSelected,
     applyImport
   };
 })();

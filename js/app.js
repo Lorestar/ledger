@@ -1297,6 +1297,7 @@
     $('budgetRolloverBtn').addEventListener('click', B.rolloverFromPrevMonth);
     $('budgetAddCatBtn').addEventListener('click', () => B.openBudgetItemModal({ mode: 'add-cat' }));
     $('budgetExportCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
+    $('budgetImportCsvBtn').addEventListener('click', () => $('importBudgetCsvInput').click());
     $('budgetCompactToggle').addEventListener('change', (e) => updateSetting('budgetCompact', e.target.checked));
     $('budgetShowDescToggle').addEventListener('change', (e) => updateSetting('budgetShowDescriptions', e.target.checked));
     $('budgetShowDetailsToggle').addEventListener('change', (e) => updateSetting('budgetShowDetails', e.target.checked));
@@ -1429,11 +1430,14 @@
     });
 
     $('exportCsvBtn').addEventListener('click', () => CPL.csv.exportTransactionsCSV(getFilteredTransactions()));
+    $('exportBudgetCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
     $('exportJsonBtn').addEventListener('click', CPL.csv.exportJSON);
     $('chooseImportBtn').addEventListener('click', () => $('importJsonInput').click());
     $('importJsonInput').addEventListener('change', CPL.csv.handleJsonImportSelected);
     $('chooseCsvImportBtn').addEventListener('click', () => $('importCsvInput').click());
     $('importCsvInput').addEventListener('change', CPL.csv.handleCsvImportSelected);
+    $('chooseBudgetCsvImportBtn').addEventListener('click', () => $('importBudgetCsvInput').click());
+    $('importBudgetCsvInput').addEventListener('change', CPL.csv.handleBudgetCsvImportSelected);
     $('importMergeBtn').addEventListener('click', () => CPL.csv.applyImport('merge'));
     $('importReplaceBtn').addEventListener('click', () => CPL.csv.applyImport('replace'));
     $('importCancelBtn').addEventListener('click', () => {
@@ -1495,6 +1499,7 @@
     renderFilterDropdowns,
     renderAll,
     switchView,
+    openManageModal,
     afterBulkDataChange,
     init
   };
