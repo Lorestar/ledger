@@ -670,10 +670,13 @@
     renderBudgetAccounts(snap);
 
     const isCompact = Boolean(state.settings.budgetCompact);
+    const showDescriptions = Boolean(state.settings.budgetShowDescriptions);
     const showDetails = Boolean(state.settings.budgetShowDetails);
+    const showDesc = showDescriptions || showDetails;
     const hideZero = Boolean(state.budgetHideZero);
 
     $('budgetCompactToggle').checked = isCompact;
+    $('budgetShowDescToggle').checked = showDescriptions;
     $('budgetShowDetailsToggle').checked = showDetails;
     $('budgetHideZeroToggle').checked = hideZero;
 
@@ -802,7 +805,7 @@
               <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
             </div>
           </div>
-          ${showDetails && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+          ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
           ${showDetails ? formatGoalDetails(b.goal) : ''}
           ${showDetails ? `
             <div class="budget-metrics tabular">
@@ -834,7 +837,7 @@
             <div class="budget-group-info">
               <div class="budget-sub-title-row">
                 <h4>${escapeHtml(sg.subName)}</h4>
-                ${showDetails && sg.sub.description ? `<span class="budget-group-desc">${escapeHtml(sg.sub.description)}</span>` : ''}
+                ${showDesc && sg.sub.description ? `<span class="budget-group-desc">${escapeHtml(sg.sub.description)}</span>` : ''}
               </div>
               <div class="budget-group-stats tabular">
                 <span>${formatMoneyCents(sg.allocCents)}/mo${subIncPct ? ` (${subIncPct})` : ''}</span>
@@ -877,7 +880,7 @@
                 <div class="budget-group-info">
                   <div class="budget-group-title-row">
                     <h3>${escapeHtml(g.cat.name)}</h3>
-                    ${showDetails && g.cat.description ? `<span class="budget-group-desc">${escapeHtml(g.cat.description)}</span>` : ''}
+                    ${showDesc && g.cat.description ? `<span class="budget-group-desc">${escapeHtml(g.cat.description)}</span>` : ''}
                   </div>
                   <div class="budget-group-stats tabular">
                     ${showDetails ? `<span>Last mo ${formatMoneyCents(g.prevCents)} ·</span>` : ''}

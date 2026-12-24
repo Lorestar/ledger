@@ -1273,6 +1273,7 @@
     $('budgetAddCatBtn').addEventListener('click', () => B.openBudgetItemModal({ mode: 'add-cat' }));
     $('budgetExportCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
     $('budgetCompactToggle').addEventListener('change', (e) => updateSetting('budgetCompact', e.target.checked));
+    $('budgetShowDescToggle').addEventListener('change', (e) => updateSetting('budgetShowDescriptions', e.target.checked));
     $('budgetShowDetailsToggle').addEventListener('change', (e) => updateSetting('budgetShowDetails', e.target.checked));
     $('budgetHideZeroToggle').addEventListener('change', (e) => {
       CPL.state.budgetHideZero = e.target.checked;
