@@ -1152,9 +1152,6 @@
     if (mode === 'add-sub' || mode === 'edit-sub') {
       parentHint.hidden = false;
       parentHint.textContent = cat ? `Under category: ${cat.name}` : '';
-    } else if (isItem) {
-      parentHint.hidden = false;
-      parentHint.textContent = cat && sub ? `Under: ${cat.name} › ${sub.name}` : '';
     } else {
       parentHint.hidden = true;
       parentHint.textContent = '';
@@ -1180,6 +1177,25 @@
 
     $('budgetAllocFields').hidden = !isItem;
     if (isItem) {
+      // Populate Category › Sub-category dropdown grouped by Category so items can be moved cleanly
+      const subSelect = $('budgetItemSubcategory');
+      subSelect.innerHTML = '';
+      const selectedSubId = bud?.subcategoryId || subId;
+      for (const c of state.categories) {
+        const subs = CPL.db.getSubcategoriesForCat(c.id);
+        if (!subs.length) continue;
+        const grp = document.createElement('optgroup');
+        grp.label = c.name;
+        for (const s of subs) {
+          const opt = document.createElement('option');
+          opt.value = s.id;
+          opt.textContent = s.name;
+          grp.appendChild(opt);
+        }
+        subSelect.appendChild(grp);
+      }
+      subSelect.value = selectedSubId;
+
       const accountOptions = state.accounts.map((a) => ({ value: a.id, label: a.name }));
       setSelectOptions($('budgetItemAccount'), accountOptions, {
         value: bud?.accountId || CPL.db.getDefaultAccountId()
@@ -1225,6 +1241,8 @@
     const hasDup = (list, excludeId = '') =>
       list.some((x) => x.id !== excludeId && x.name.toLowerCase() === name.toLowerCase());
 
+    let toastMsg = `${isEdit ? 'Updated' : 'Added'} "${name}"`;
+
     if (ctx.mode === 'add-cat') {
       if (hasDup(state.categories)) return showToast('Category already exists');
       const rec = { id: generateId('cat'), name, description, sortOrder: state.categories.length };
@@ -1255,7 +1273,10 @@
       db.rebuildIndexes();
       await db.putRecord('subcategories', sub);
     } else if (ctx.mode === 'add-item' || ctx.mode === 'edit-item') {
-      const siblings = db.getBudgetsForSub(ctx.subId);
+      const targetSubId = $('budgetItemSubcategory').value || ctx.subId;
+      const targetSub = idx.subcategoriesById.get(targetSubId);
+      if (!targetSub) return showToast('Select a valid sub-category');
+      const siblings = db.getBudgetsForSub(targetSubId);
       const accountId = $('budgetItemAccount').value || db.getDefaultAccountId();
       const allocType = ['fixed', 'pct_income', 'pct_remainder'].includes($('budgetAllocType').value)
         ? $('budgetAllocType').value
@@ -1320,11 +1341,12 @@
       const highlighted = Boolean($('budgetItemHighlighted').checked);
 
       let bud;
+      const movedTxs = [];
       if (ctx.mode === 'add-item') {
-        if (hasDup(siblings)) return showToast('Budget item already exists');
+        if (hasDup(siblings)) return showToast('Budget item already exists in this sub-category');
         bud = {
           id: generateId('bud'),
-          subcategoryId: ctx.subId,
+          subcategoryId: targetSubId,
           accountId,
           name,
           description,
@@ -1343,11 +1365,28 @@
       } else {
         bud = idx.budgetsById.get(ctx.budgetId);
         if (!bud) return;
-        if (hasDup(siblings, bud.id)) return showToast('Budget item already exists');
+        if (hasDup(siblings, bud.id)) return showToast('Budget item already exists in that sub-category');
+        const movedSub = bud.subcategoryId !== targetSubId;
         Object.assign(bud, {
           name, description, accountId, allocType, allocPeriod, allocCents, allocPct,
           defaultPrevCents: prevCents, goalDate, goalAmountCents, goalMonthlySpendCents, highlighted
         });
+        if (movedSub) {
+          bud.subcategoryId = targetSubId;
+          bud.sortOrder = siblings.length;
+          // Keep existing transactions linked to this budget item consistent with its new Category & Sub-category
+          for (const t of state.transactions) {
+            if (t.budgetId === bud.id) {
+              t.categoryId = targetSub.categoryId;
+              t.subcategoryId = targetSubId;
+              movedTxs.push(t);
+            }
+          }
+          const destCat = idx.categoriesById.get(targetSub.categoryId);
+          const destLabel = destCat ? `${destCat.name} › ${targetSub.name}` : targetSub.name;
+          const txNote = movedTxs.length ? ` (${movedTxs.length} txn${movedTxs.length === 1 ? '' : 's'} updated)` : '';
+          toastMsg = `Moved "${name}" to ${destLabel}${txNote}`;
+        }
       }
 
       let monthRec = null;
@@ -1357,16 +1396,18 @@
       }
 
       db.rebuildIndexes();
-      await db.runAtomic(['budgets', 'months'], (tx) => {
+      const stores = movedTxs.length ? ['budgets', 'months', 'transactions'] : ['budgets', 'months'];
+      await db.runAtomic(stores, (tx) => {
         tx.objectStore('budgets').put(bud);
         if (monthRec) tx.objectStore('months').put(monthRec);
+        for (const t of movedTxs) tx.objectStore('transactions').put(t);
       });
     }
 
     $('budgetDialog').close();
     CPL.app.renderFilterDropdowns();
     CPL.app.renderAll();
-    showToast(`${isEdit ? 'Updated' : 'Added'} "${name}"`);
+    showToast(toastMsg);
   }
 
   // Atomic referential delete: cleans up child records and detaches linked transactions cleanly
