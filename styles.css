@@ -499,7 +499,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 dialog.modal {
   width: calc(100% - 32px);
   max-width: 490px;
+  height: min(620px, calc(100vh - 32px));
   height: min(620px, calc(100dvh - 32px));
+  max-height: calc(100vh - 32px);
   max-height: calc(100dvh - 32px);
   margin: auto;
   padding: 0;
@@ -518,6 +520,7 @@ dialog.modal[open] {
 dialog.modal::backdrop {
   background: rgba(17, 24, 39, 0.42);
   backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 @keyframes modalIn {
@@ -1593,6 +1596,7 @@ dialog.modal::backdrop {
     max-width: 100vw;
     height: 100vh;  /* Fallback for older browsers without dvh */
     height: 100dvh;
+    max-height: 100vh;
     max-height: 100dvh;
     margin: 0;
     border-radius: 0;
@@ -1885,5 +1889,24 @@ dialog.modal::backdrop {
 .budget-spend-modal-box .budget-spend-history {
   margin-top: 0;
   padding: 8px 10px;
+}
+
+/* Progressive fallback month/year picker for Firefox & Safari desktop */
+.budget-month-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.budget-month-fallback[hidden] {
+  display: none;
+}
+
+.budget-month-fallback .select {
+  height: 32px;
+  padding: 0 24px 0 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  width: auto;
 }
 

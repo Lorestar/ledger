@@ -201,8 +201,22 @@
         }
       };
 
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('Failed to open IndexedDB'));
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        dbPromise = null;
+        reject(req.error || new Error('Failed to open IndexedDB'));
+      };
+      req.onblocked = () => {
+        dbPromise = null;
+        reject(new Error('Database upgrade blocked by another open tab'));
+      };
     });
     return dbPromise;
   }
@@ -402,6 +416,88 @@
     rebuildIndexes();
   }
 
+  function sanitizeAccount(raw, fallbackOrder = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    if (!name) return null;
+    return {
+      id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('acc'),
+      name,
+      sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : fallbackOrder
+    };
+  }
+
+  function sanitizeCategory(raw, fallbackOrder = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    if (!name) return null;
+    return {
+      id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('cat'),
+      name,
+      description: String(raw.description || '').trim(),
+      sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : fallbackOrder
+    };
+  }
+
+  function sanitizeSubcategory(raw, fallbackOrder = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    const categoryId = String(raw.categoryId || '').trim();
+    if (!name || !categoryId) return null;
+    return {
+      id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('sub'),
+      categoryId,
+      name,
+      description: String(raw.description || '').trim(),
+      sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : fallbackOrder
+    };
+  }
+
+  function sanitizeBudget(raw, fallbackOrder = 0) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    const subcategoryId = String(raw.subcategoryId || '').trim();
+    if (!name || !subcategoryId) return null;
+    const allocType = ['fixed', 'pct_income', 'pct_remainder'].includes(raw.allocType) ? raw.allocType : 'fixed';
+    const allocPeriod = ['week', 'month', 'year'].includes(raw.allocPeriod) ? raw.allocPeriod : 'month';
+    return {
+      id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('bud'),
+      subcategoryId,
+      accountId: String(raw.accountId || getDefaultAccountId()).trim(),
+      name,
+      description: String(raw.description || '').trim(),
+      allocType,
+      allocPeriod,
+      allocCents: Math.max(0, Math.round(Number(raw.allocCents) || 0)),
+      allocPct: Math.max(0, Math.round((Number(raw.allocPct) || 0) * 100) / 100),
+      defaultPrevCents: Math.round(Number(raw.defaultPrevCents) || 0),
+      goalDate: typeof raw.goalDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.goalDate) ? raw.goalDate : '',
+      goalAmountCents: Math.max(0, Math.round(Number(raw.goalAmountCents) || 0)),
+      goalMonthlySpendCents: Math.max(0, Math.round(Number(raw.goalMonthlySpendCents) || 0)),
+      highlighted: Boolean(raw.highlighted),
+      sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : fallbackOrder
+    };
+  }
+
+  function sanitizeMonth(raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.ym !== 'string' || !/^\d{4}-\d{2}$/.test(raw.ym)) {
+      return null;
+    }
+    const prevBalancesCents = {};
+    if (raw.prevBalancesCents && typeof raw.prevBalancesCents === 'object') {
+      for (const [bid, val] of Object.entries(raw.prevBalancesCents)) {
+        if (bid && Number.isFinite(Number(val))) prevBalancesCents[bid] = Math.round(Number(val));
+      }
+    }
+    return {
+      ym: raw.ym,
+      incomeCents: raw.incomeCents !== null && raw.incomeCents !== undefined && Number.isFinite(Number(raw.incomeCents))
+        ? Math.max(0, Math.round(Number(raw.incomeCents)))
+        : null,
+      prevBalancesCents
+    };
+  }
+
   function sanitizeTransaction(raw) {
     const amountCents = Math.max(0, Math.round(Number(raw.amountCents) || 0));
     return {
@@ -438,6 +534,11 @@
     replaceAll,
     rebuildIndexes,
     seedDefaults,
+    sanitizeAccount,
+    sanitizeCategory,
+    sanitizeSubcategory,
+    sanitizeBudget,
+    sanitizeMonth,
     sanitizeTransaction,
     getAccountName,
     getCategoryName,

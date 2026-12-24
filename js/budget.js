@@ -332,6 +332,10 @@
       ])
     );
 
+    const m0Label = formatMonthLabel(m0, true);
+    const m1Label = formatMonthLabel(m1, true);
+    const m2Label = formatMonthLabel(m2, true);
+
     for (const b of buckets) {
       if (b.allocType === 'pct_remainder') {
         b.monthlyAllocCents = Math.round(remainderPoolCents * (b.allocPct / 100));
@@ -348,9 +352,9 @@
         ym
       });
       b.spendHistory = [
-        { ym: m0, label: formatMonthLabel(m0, true), spentCents: spendByBudgetM0.get(b.id) || 0 },
-        { ym: m1, label: formatMonthLabel(m1, true), spentCents: spendByBudgetM1.get(b.id) || 0 },
-        { ym: m2, label: formatMonthLabel(m2, true), spentCents: spendByBudgetM2.get(b.id) || 0 }
+        { ym: m0, label: m0Label, spentCents: spendByBudgetM0.get(b.id) || 0 },
+        { ym: m1, label: m1Label, spentCents: spendByBudgetM1.get(b.id) || 0 },
+        { ym: m2, label: m2Label, spentCents: spendByBudgetM2.get(b.id) || 0 }
       ].map((entry) => ({
         ...entry,
         pct: b.monthlyAllocCents > 0 ? Math.round((entry.spentCents / b.monthlyAllocCents) * 100) : null,
@@ -659,9 +663,69 @@
       .join('');
   }
 
+  function formatSpendHistoryHtml(history, label = 'Spent:') {
+    if (!history || !history.length) return '';
+    const anyOver = history.some((h) => h.overBudget);
+    const chips = history
+      .map((h) => {
+        const pctTxt = h.pct !== null ? ` (${h.pct}%)` : '';
+        return `<span class="spend-month-chip${h.overBudget ? ' is-over-budget' : ''}"><span class="spend-month-name">${escapeHtml(h.label)}:</span> <strong>${formatMoneyCents(h.spentCents)}${escapeHtml(pctTxt)}</strong></span>`;
+      })
+      .join('');
+    return `<div class="budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}"><span class="budget-spend-history-label">${escapeHtml(label)}</span>${chips}</div>`;
+  }
+
+  function computeItemMonthlyCents({ snap, allocType, allocPeriod, allocCents, allocPct, excludeBudgetId = '' }) {
+    if (allocType === 'fixed') {
+      return { monthlyCents: fixedToMonthlyCents(allocCents, allocPeriod), remPool: 0 };
+    }
+    if (allocType === 'pct_income') {
+      return { monthlyCents: Math.round(snap.manualIncomeCents * (allocPct / 100)), remPool: 0 };
+    }
+    let basePass1 = snap.fixedAndPctIncomeCents;
+    if (excludeBudgetId) {
+      const curBucket = snap.buckets.find((b) => b.id === excludeBudgetId);
+      if (curBucket && curBucket.allocType !== 'pct_remainder') {
+        basePass1 -= curBucket.monthlyAllocCents;
+      }
+    }
+    const remPool = Math.max(0, snap.manualIncomeCents - basePass1);
+    return { monthlyCents: Math.round(remPool * (allocPct / 100)), remPool };
+  }
+
+  const FALLBACK_MONTH_OPTIONS = Array.from({ length: 12 }, (_, i) => {
+    const mm = String(i + 1).padStart(2, '0');
+    const lbl = formatMonthLabel(`2026-${mm}`, true).replace(/\s*\d{4}$/, '');
+    return { value: mm, label: lbl };
+  });
+
+  function syncBudgetMonthPickerUI(ym) {
+    const picker = $('budgetMonthPicker');
+    const fallback = $('budgetMonthFallback');
+    if (!picker) return;
+    picker.value = ym;
+
+    // Firefox & Safari desktop degrade <input type="month"> to type="text"; show clean Month + Year selects there
+    const supportsNativeMonth = picker.type === 'month';
+    if (fallback) {
+      picker.hidden = !supportsNativeMonth;
+      fallback.hidden = supportsNativeMonth;
+      if (!supportsNativeMonth) {
+        const [yStr, mStr] = ym.split('-');
+        const yNum = Number(yStr) || new Date().getFullYear();
+        const minY = Math.min(yNum - 2, new Date().getFullYear() - 5);
+        const maxY = Math.max(yNum + 2, new Date().getFullYear() + 5);
+        const yearOpts = [];
+        for (let y = minY; y <= maxY; y++) yearOpts.push({ value: String(y), label: String(y) });
+        setSelectOptions($('budgetMonthSelect'), FALLBACK_MONTH_OPTIONS, { value: mStr || '01' });
+        setSelectOptions($('budgetYearSelect'), yearOpts, { value: String(yNum) });
+      }
+    }
+  }
+
   function renderBudgetSummary(snap) {
     const ym = snap.ym;
-    $('budgetMonthPicker').value = ym;
+    syncBudgetMonthPickerUI(ym);
     $('budgetThisMonthBtn').hidden = ym === currentMonthISO();
     updateRolloverButtonUI();
     $('budgetIncomeCurrency').textContent = CPL.state.settings.currency || '$';
@@ -841,18 +905,6 @@
       return parts.length ? `<div class="budget-goal-summary tabular">${parts.join('')}</div>` : '';
     };
 
-    const formatSpendHistoryHtml = (history) => {
-      if (!history || !history.length) return '';
-      const anyOver = history.some((h) => h.overBudget);
-      const chips = history
-        .map((h) => {
-          const pctTxt = h.pct !== null ? ` (${h.pct}%)` : '';
-          return `<span class="spend-month-chip${h.overBudget ? ' is-over-budget' : ''}"><span class="spend-month-name">${escapeHtml(h.label)}:</span> <strong>${formatMoneyCents(h.spentCents)}${escapeHtml(pctTxt)}</strong></span>`;
-        })
-        .join('');
-      return `<div class="budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}"><span class="budget-spend-history-label">Spent:</span>${chips}</div>`;
-    };
-
     const renderBudgetItemRow = (b) => {
       const badge = showDetails
         ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
@@ -1025,37 +1077,36 @@
 
     if (!allocParsed.ok) {
       note = 'Invalid allocation formula';
-    } else if (isFixed) {
-      const rawCents = toCents(rawVal);
-      calcCents = fixedToMonthlyCents(rawCents, allocPeriod);
-      const formulaPrefix = allocParsed.isFormula ? `= ${formatMoneyCents(rawCents)} · ` : '';
-      if (allocPeriod === 'week') {
-        note = `${formulaPrefix}${formatMoneyCents(rawCents)}/wk × 365.25 ÷ 7 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
-      } else if (allocPeriod === 'year') {
-        note = `${formulaPrefix}${formatMoneyCents(rawCents)}/yr ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
-      } else {
-        note = allocParsed.isFormula ? `Formula = ${formatMoneyCents(calcCents)}/mo` : 'Fixed monthly budget';
-      }
-    } else if (allocType === 'pct_income') {
-      const cleanPct = Math.round(rawVal * 100) / 100;
-      calcCents = Math.round(snap.manualIncomeCents * (cleanPct / 100));
-      note = snap.manualIncomeCents > 0
-        ? `${cleanPct}% of ${formatMoneyCents(snap.manualIncomeCents)} monthly income`
-        : 'Set Monthly Income on the Budgets tab';
     } else {
-      const cleanPct = Math.round(rawVal * 100) / 100;
-      let basePass1 = snap.fixedAndPctIncomeCents;
-      if (ctx.mode === 'edit-item' && ctx.budgetId) {
-        const curBucket = snap.buckets.find((b) => b.id === ctx.budgetId);
-        if (curBucket && curBucket.allocType !== 'pct_remainder') {
-          basePass1 -= curBucket.monthlyAllocCents;
+      const rawCents = isFixed ? toCents(rawVal) : 0;
+      const cleanPct = isFixed ? 0 : Math.round(rawVal * 100) / 100;
+      const { monthlyCents, remPool } = computeItemMonthlyCents({
+        snap,
+        allocType,
+        allocPeriod,
+        allocCents: rawCents,
+        allocPct: cleanPct,
+        excludeBudgetId: ctx.mode === 'edit-item' ? ctx.budgetId : ''
+      });
+      calcCents = monthlyCents;
+      if (isFixed) {
+        const formulaPrefix = allocParsed.isFormula ? `= ${formatMoneyCents(rawCents)} · ` : '';
+        if (allocPeriod === 'week') {
+          note = `${formulaPrefix}${formatMoneyCents(rawCents)}/wk × 365.25 ÷ 7 ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+        } else if (allocPeriod === 'year') {
+          note = `${formulaPrefix}${formatMoneyCents(rawCents)}/yr ÷ 12 = ${formatMoneyCents(calcCents)}/mo`;
+        } else {
+          note = allocParsed.isFormula ? `Formula = ${formatMoneyCents(calcCents)}/mo` : 'Fixed monthly budget';
         }
+      } else if (allocType === 'pct_income') {
+        note = snap.manualIncomeCents > 0
+          ? `${cleanPct}% of ${formatMoneyCents(snap.manualIncomeCents)} monthly income`
+          : 'Set Monthly Income on the Budgets tab';
+      } else {
+        note = snap.manualIncomeCents > 0
+          ? `${cleanPct}% of ${formatMoneyCents(remPool)} remainder pool`
+          : 'Set Monthly Income on the Budgets tab';
       }
-      const remPool = Math.max(0, snap.manualIncomeCents - basePass1);
-      calcCents = Math.round(remPool * (cleanPct / 100));
-      note = snap.manualIncomeCents > 0
-        ? `${cleanPct}% of ${formatMoneyCents(remPool)} remainder pool`
-        : 'Set Monthly Income on the Budgets tab';
     }
 
     // Bidirectional sync between End of Last Month (prevCents) and Start of Month (prevCents + calcCents)
@@ -1115,15 +1166,8 @@
         pct: calcCents > 0 ? Math.round((h.spentCents / calcCents) * 100) : null,
         overBudget: calcCents > 0 && h.spentCents > calcCents
       }));
-      const anyOver = liveHistory.some((h) => h.overBudget);
-      const chips = liveHistory
-        .map((h) => {
-          const pctTxt = h.pct !== null ? ` (${h.pct}%)` : '';
-          return `<span class="spend-month-chip${h.overBudget ? ' is-over-budget' : ''}"><span class="spend-month-name">${escapeHtml(h.label)}:</span> <strong>${formatMoneyCents(h.spentCents)}${escapeHtml(pctTxt)}</strong></span>`;
-        })
-        .join('');
       spendBox.hidden = false;
-      spendBox.innerHTML = `<div class="budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}"><span class="budget-spend-history-label">Spent (excl. transfers):</span>${chips}</div>`;
+      spendBox.innerHTML = formatSpendHistoryHtml(liveHistory, 'Spent (excl. transfers):');
     } else {
       spendBox.hidden = true;
       spendBox.innerHTML = '';
@@ -1386,19 +1430,14 @@
 
       // Compute monthly allocation to derive prevCents cleanly if Start of Month was edited
       const snap = state.budgetEditSnapshot || computeBudgetSnapshot(ym);
-      let monthlyCents = 0;
-      if (allocType === 'fixed') {
-        monthlyCents = fixedToMonthlyCents(allocCents, allocPeriod);
-      } else if (allocType === 'pct_income') {
-        monthlyCents = Math.round(snap.manualIncomeCents * (allocPct / 100));
-      } else {
-        let basePass1 = snap.fixedAndPctIncomeCents;
-        if (ctx.mode === 'edit-item' && ctx.budgetId) {
-          const curBucket = snap.buckets.find((b) => b.id === ctx.budgetId);
-          if (curBucket && curBucket.allocType !== 'pct_remainder') basePass1 -= curBucket.monthlyAllocCents;
-        }
-        monthlyCents = Math.round(Math.max(0, snap.manualIncomeCents - basePass1) * (allocPct / 100));
-      }
+      const { monthlyCents } = computeItemMonthlyCents({
+        snap,
+        allocType,
+        allocPeriod,
+        allocCents,
+        allocPct,
+        excludeBudgetId: ctx.mode === 'edit-item' ? ctx.budgetId : ''
+      });
 
       const prevCents = balanceAnchor === 'start'
         ? toCents(startParsed.value) - monthlyCents

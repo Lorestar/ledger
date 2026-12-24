@@ -235,6 +235,10 @@
         <div class="budget-month-nav">
           <button type="button" id="budgetPrevMonthBtn" class="btn btn-sm" aria-label="Previous month">‹</button>
           <input id="budgetMonthPicker" type="month" class="budget-month-picker tabular" aria-label="Select budget month" />
+          <span id="budgetMonthFallback" class="budget-month-fallback" hidden>
+            <select id="budgetMonthSelect" class="select" aria-label="Select month"></select>
+            <select id="budgetYearSelect" class="select tabular" aria-label="Select year"></select>
+          </span>
           <button type="button" id="budgetNextMonthBtn" class="btn btn-sm" aria-label="Next month">›</button>
           <button type="button" id="budgetThisMonthBtn" class="btn btn-ghost btn-sm" hidden>Today</button>
         </div>
@@ -377,6 +381,7 @@
                 <th>Sub-category</th>
                 <th>Budget Item</th>
                 <th>Transfer</th>
+                <th>Flagged</th>
                 <th>Notes</th>
                 <th>ID</th>
               </tr>
@@ -897,7 +902,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.7.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.7.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

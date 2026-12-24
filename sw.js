@@ -9,7 +9,7 @@
  *     arrive immediately when online while staying fully usable offline.
  *   - Static assets (manifest, SVG icon) -> Cache-First with background refresh.
  */
-const CACHE_NAME = 'ledger-v23';
+const CACHE_NAME = 'ledger-v24';
 const ASSETS = [
   './',
   './index.html',
@@ -45,6 +45,8 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+
   const isAppCode =
     event.request.mode === 'navigate' ||
     (event.request.headers.get('accept') || '').includes('text/html') ||
@@ -53,7 +55,7 @@ self.addEventListener('fetch', (event) => {
   const cacheIfValid = (request, response) => {
     if (response && response.status === 200 && response.type === 'basic') {
       const copy = response.clone();
-      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+      event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)));
     }
     return response;
   };

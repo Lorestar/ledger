@@ -199,16 +199,20 @@
     return /^'[=+\-@\t\r]/.test(s) ? s.slice(1) : s;
   }
 
-  // Supports ISO (YYYY-MM-DD) and AU/international bank dates (DD/MM/YYYY, DD-MM-YYYY)
+  // Supports ISO (YYYY-MM-DD) and AU/international bank dates (DD/MM/YYYY, DD-MM-YYYY), rejecting impossible calendar dates
+  function formatValidISO(y, mo, d) {
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(y, mo - 1, d);
+    if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  }
+
   function parseFlexibleDate(raw) {
     const s = String(raw || '').trim();
     if (!s) return null;
     let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
     if (m) {
-      const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-      if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
-        return `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      }
+      return formatValidISO(Number(m[1]), Number(m[2]), Number(m[3]));
     }
     m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
     if (m) {
@@ -219,9 +223,7 @@
         month = a;
         day = b;
       }
-      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-        return `${String(y).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      }
+      return formatValidISO(y, month, day);
     }
     return null;
   }
@@ -526,8 +528,22 @@
       else addedCount++;
     }
 
+    const presentCols = {
+      account: col.account !== -1,
+      allocType: col.allocType !== -1,
+      allocPeriod: col.allocPeriod !== -1,
+      allocValue: col.allocValue !== -1 || col.allocMonthlyFallback !== -1,
+      prevBalance: col.prevBalance !== -1,
+      goalDate: col.goalDate !== -1,
+      goalAmount: col.goalAmount !== -1,
+      goalSpend: col.goalSpend !== -1,
+      highlighted: col.highlighted !== -1,
+      description: col.description !== -1
+    };
+
     return {
       rows: parsedRows,
+      presentCols,
       targetYm: targetYm || state.budgetMonth || currentMonthISO(),
       updatedCount,
       addedCount,
@@ -538,6 +554,12 @@
   function applyBudgetCsvImport(parsed, mode) {
     const { state, db } = CPL;
     const { rows, targetYm } = parsed;
+    const present = parsed.presentCols || {
+      account: true, allocType: true, allocPeriod: true, allocValue: true,
+      prevBalance: true, goalDate: true, goalAmount: true, goalSpend: true,
+      highlighted: true, description: true
+    };
+    const isReplace = mode === 'replace';
 
     // Lookups of existing records by lowercase name so we PRESERVE relational IDs (keeping txns linked!)
     const accByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a]));
@@ -545,9 +567,9 @@
     const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
     const budByKey = new Map(state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b]));
 
-    const nextCats = mode === 'replace' ? [] : [...state.categories];
-    const nextSubs = mode === 'replace' ? [] : [...state.subcategories];
-    const nextBuds = mode === 'replace' ? [] : [...state.budgets];
+    const nextCats = isReplace ? [] : [...state.categories];
+    const nextSubs = isReplace ? [] : [...state.subcategories];
+    const nextBuds = isReplace ? [] : [...state.budgets];
 
     const keptCatIds = new Set(nextCats.map((c) => c.id));
     const keptSubIds = new Set(nextSubs.map((s) => s.id));
@@ -603,12 +625,12 @@
       }
 
       // 3. Budget Item
-      const accountId = resolveOrCreateAccount(row.accountName);
       const bKey = `${sub.id}:${row.itemName.toLowerCase()}`;
       let bud = budByKey.get(bKey);
       const prevVal = row.prevCents !== null ? row.prevCents : (bud ? bud.defaultPrevCents : 0);
 
       if (!bud) {
+        const accountId = resolveOrCreateAccount(row.accountName);
         bud = {
           id: generateId('bud'),
           subcategoryId: sub.id,
@@ -628,20 +650,24 @@
         };
         budByKey.set(bKey, bud);
       } else {
-        Object.assign(bud, {
-          name: row.itemName,
-          description: row.description,
-          accountId,
-          allocType: row.allocType,
-          allocPeriod: row.allocPeriod,
-          allocCents: row.allocCents,
-          allocPct: row.allocPct,
-          defaultPrevCents: prevVal,
-          goalDate: row.goalDate,
-          goalAmountCents: row.goalAmountCents,
-          goalMonthlySpendCents: row.goalMonthlySpendCents,
-          highlighted: row.highlighted
-        });
+        bud.name = row.itemName;
+        if (isReplace || present.account) {
+          bud.accountId = row.accountName ? resolveOrCreateAccount(row.accountName) : (isReplace ? db.getDefaultAccountId() : bud.accountId);
+        }
+        if (isReplace || present.allocType) bud.allocType = row.allocType;
+        if (isReplace || present.allocPeriod) bud.allocPeriod = row.allocPeriod;
+        if (isReplace || present.allocValue) {
+          // If the CSV omitted Allocation Type on merge, respect the existing budget's allocType
+          const effType = (isReplace || present.allocType) ? row.allocType : bud.allocType;
+          bud.allocCents = effType === 'fixed' ? (row.allocType === 'fixed' ? row.allocCents : toCents(row.allocPct)) : 0;
+          bud.allocPct = effType === 'fixed' ? 0 : (row.allocType === 'fixed' ? Math.round(row.allocCents) / 100 : row.allocPct);
+        }
+        if (isReplace || row.prevCents !== null) bud.defaultPrevCents = prevVal;
+        if (isReplace || present.goalDate) bud.goalDate = row.goalDate;
+        if (isReplace || present.goalAmount) bud.goalAmountCents = row.goalAmountCents;
+        if (isReplace || present.goalSpend) bud.goalMonthlySpendCents = row.goalMonthlySpendCents;
+        if (isReplace || present.highlighted) bud.highlighted = row.highlighted;
+        if (isReplace || present.description) bud.description = row.description;
       }
 
       if (!keptBudIds.has(bud.id)) {
@@ -767,6 +793,26 @@
     return Array.from(map.values());
   }
 
+  function mergeMonths(baseList, incomingList) {
+    const map = new Map(
+      baseList.map((m) => [m.ym, { ...m, prevBalancesCents: { ...(m.prevBalancesCents || {}) } }])
+    );
+    for (const inc of incomingList || []) {
+      if (!inc || !inc.ym) continue;
+      const cur = map.get(inc.ym);
+      if (!cur) {
+        map.set(inc.ym, { ...inc, prevBalancesCents: { ...(inc.prevBalancesCents || {}) } });
+      } else {
+        map.set(inc.ym, {
+          ym: inc.ym,
+          incomeCents: inc.incomeCents !== null ? inc.incomeCents : cur.incomeCents,
+          prevBalancesCents: { ...cur.prevBalancesCents, ...(inc.prevBalancesCents || {}) }
+        });
+      }
+    }
+    return Array.from(map.values());
+  }
+
   async function applyImport(mode) {
     const { state, db } = CPL;
     const pending = state.pendingImport;
@@ -787,24 +833,30 @@
       }
     } else {
       const d = pending.data;
-      const importedTxs = (d.transactions || []).map(db.sanitizeTransaction);
+      const importedAccounts = (Array.isArray(d.accounts) ? d.accounts : []).map((a, i) => db.sanitizeAccount(a, i)).filter(Boolean);
+      const importedCats = (Array.isArray(d.categories) ? d.categories : []).map((c, i) => db.sanitizeCategory(c, i)).filter(Boolean);
+      const importedSubs = (Array.isArray(d.subcategories) ? d.subcategories : []).map((s, i) => db.sanitizeSubcategory(s, i)).filter(Boolean);
+      const importedBuds = (Array.isArray(d.budgets) ? d.budgets : []).map((b, i) => db.sanitizeBudget(b, i)).filter(Boolean);
+      const importedMonths = (Array.isArray(d.months) ? d.months : []).map(db.sanitizeMonth).filter(Boolean);
+      const importedTxs = (Array.isArray(d.transactions) ? d.transactions : []).map(db.sanitizeTransaction);
+
       if (mode === 'replace') {
-        state.accounts = Array.isArray(d.accounts) && d.accounts.length ? d.accounts : state.accounts;
-        state.categories = Array.isArray(d.categories) ? d.categories : [];
-        state.subcategories = Array.isArray(d.subcategories) ? d.subcategories : [];
-        state.budgets = Array.isArray(d.budgets) ? d.budgets : [];
-        state.months = Array.isArray(d.months) ? d.months : [];
+        state.accounts = importedAccounts.length ? importedAccounts : state.accounts;
+        state.categories = importedCats;
+        state.subcategories = importedSubs;
+        state.budgets = importedBuds;
+        state.months = importedMonths;
         state.transactions = importedTxs;
         if (d.settings && typeof d.settings === 'object') {
           state.settings = { ...DEFAULT_SETTINGS, ...d.settings };
         }
         toastMsg = 'Backup restored';
       } else {
-        state.accounts = mergeById(state.accounts, d.accounts);
-        state.categories = mergeById(state.categories, d.categories);
-        state.subcategories = mergeById(state.subcategories, d.subcategories);
-        state.budgets = mergeById(state.budgets, d.budgets);
-        state.months = mergeById(state.months, d.months, 'ym');
+        state.accounts = mergeById(state.accounts, importedAccounts);
+        state.categories = mergeById(state.categories, importedCats);
+        state.subcategories = mergeById(state.subcategories, importedSubs);
+        state.budgets = mergeById(state.budgets, importedBuds);
+        state.months = mergeMonths(state.months, importedMonths);
         state.transactions = mergeById(state.transactions, importedTxs);
         toastMsg = `Merged ${importedTxs.length} transactions`;
       }

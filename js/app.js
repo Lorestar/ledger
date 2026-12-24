@@ -46,12 +46,20 @@
     return Boolean(cleanNumQ && (fixed.includes(cleanNumQ) || plain.includes(cleanNumQ) || signed.includes(cleanNumQ)));
   }
 
+  let filteredTxCache = { key: '', value: null };
+
   function getFilteredTransactions() {
     const { state, db } = CPL;
     const { query, accountId, categoryId, subcategoryId, budgetId, type, highlight, dateFrom, dateTo } = state.filters;
     const q = query.trim().toLowerCase();
-    const includeAmounts = Boolean(state.settings.searchAmounts) && /\d/.test(q);
+    const searchAmounts = Boolean(state.settings.searchAmounts);
     const curSym = (state.settings.currency || '$').toLowerCase();
+    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accountId}|${categoryId}|${subcategoryId}|${budgetId}|${type}|${highlight}|${dateFrom}|${dateTo}`;
+    if (filteredTxCache.key === cacheKey && filteredTxCache.value) {
+      return filteredTxCache.value;
+    }
+
+    const includeAmounts = searchAmounts && /\d/.test(q);
     const cleanNumQ = includeAmounts
       ? q.replaceAll(curSym, '').replace(/[,$\s]/g, '')
       : '';
@@ -84,6 +92,7 @@
     }
 
     out.sort(compareTransactionsDesc);
+    filteredTxCache = { key: cacheKey, value: out };
     return out;
   }
 
@@ -382,7 +391,7 @@
     const txBody = $('rawTxTableBody');
     const rawMoreBar = $('rawTxMoreBar');
     if (!sortedTxs.length) {
-      txBody.innerHTML = '<tr><td colspan="12" class="table-empty-cell">No transactions saved yet.</td></tr>';
+      txBody.innerHTML = '<tr><td colspan="14" class="table-empty-cell">No transactions saved yet.</td></tr>';
       rawMoreBar.hidden = true;
     } else {
       const limit = Math.max(PAGE_SIZE, state.rawTxVisibleLimit);
@@ -403,6 +412,7 @@
               <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
               <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
+              <td class="nowrap">${t.highlighted ? 'Yes' : '—'}</td>
               <td>${escapeHtml(t.notes || '—')}</td>
               <td class="mono nowrap">${escapeHtml(t.id)}</td>
             </tr>
@@ -1171,7 +1181,9 @@
     $('welcomeGoTxBtn').addEventListener('click', () => switchView('transactions'));
     $('welcomeGoBudgetsBtn').addEventListener('click', () => switchView('budgets'));
     $('welcomeGoDataBtn').addEventListener('click', () => switchView('data'));
-    $('dataExportCsvBtn').addEventListener('click', () => CPL.csv.exportTransactionsCSV(getFilteredTransactions()));
+    $('dataExportCsvBtn').addEventListener('click', () =>
+      CPL.csv.exportTransactionsCSV([...CPL.state.transactions].sort(compareTransactionsDesc))
+    );
     $('dataExportJsonBtn').addEventListener('click', CPL.csv.exportJSON);
 
     $('rawTxMoreBar').addEventListener('click', (e) => {
@@ -1294,6 +1306,15 @@
       B.resetRolloverConfirm();
       B.renderBudgets();
     });
+    const onFallbackMonthChange = () => {
+      const ym = `${$('budgetYearSelect').value}-${$('budgetMonthSelect').value}`;
+      if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      CPL.state.budgetMonth = ym;
+      B.resetRolloverConfirm();
+      B.renderBudgets();
+    };
+    $('budgetMonthSelect').addEventListener('change', onFallbackMonthChange);
+    $('budgetYearSelect').addEventListener('change', onFallbackMonthChange);
     $('budgetNextMonthBtn').addEventListener('click', () => {
       CPL.state.budgetMonth = shiftMonth(CPL.state.budgetMonth, 1);
       B.resetRolloverConfirm();
