@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.7.1';
+  const APP_VERSION = '2.8.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -68,9 +68,12 @@
     density: 'compact',
     showNotes: false,
     searchAmounts: true,
+    budgetViewMode: 'standard', // 'compact' | 'standard' | 'descriptions' | 'details'
     budgetCompact: false,
     budgetShowDescriptions: false,
     budgetShowDetails: false,
+    budgetChartCollapsed: false,
+    budgetAccountsCollapsed: false,
     budgetSort: 'manual', // 'manual' | 'alpha' | 'amount'
     defaultIncomeCents: 0
   };
@@ -95,6 +98,12 @@
     maximumFractionDigits: 2
   });
   const dateFmt = new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+  const dateWeekdayFmt = new Intl.DateTimeFormat(undefined, {
+    weekday: 'long',
     month: 'short',
     day: 'numeric',
     year: 'numeric'
@@ -307,6 +316,12 @@
     return dateFmt.format(new Date(y, m - 1, d));
   }
 
+  function formatDateWithWeekday(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || 'No date';
+    const [y, m, d] = iso.split('-').map(Number);
+    return dateWeekdayFmt.format(new Date(y, m - 1, d));
+  }
+
   function formatMonthLabel(ym, short = false) {
     const [y, m] = ym.split('-').map(Number);
     if (!y || !m) return ym;
@@ -430,6 +445,7 @@
     currentMonthISO,
     shiftMonth,
     formatDate,
+    formatDateWithWeekday,
     formatMonthLabel,
     monthDateBounds,
     compareTransactionsDesc,

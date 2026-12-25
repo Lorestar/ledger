@@ -28,6 +28,7 @@
     currentMonthISO,
     shiftMonth,
     formatDate,
+    formatDateWithWeekday,
     compareTransactionsDesc,
     setSelectOptions,
     showToast,
@@ -297,61 +298,111 @@
       return;
     }
 
-    // Progressive rendering: paint up to `txVisibleLimit` rows so 5,000+ imports stay silky on mobile
+    // Pre-compute per-date totals across ALL filtered transactions (accurate even across pagination boundaries)
+    const dayStats = new Map();
+    for (const t of filtered) {
+      const key = t.date || '';
+      let stat = dayStats.get(key);
+      if (!stat) {
+        stat = { count: 0, netCents: 0 };
+        dayStats.set(key, stat);
+      }
+      stat.count += 1;
+      stat.netCents += t.type === 'income' ? t.amountCents : -t.amountCents;
+    }
+
+    // Progressive rendering: paint up to `txVisibleLimit` rows so 5,000+ imports stay silky on mobile.
+    // Transactions are already sorted newest-first, so consecutive rows share the same date header.
     const limit = Math.max(PAGE_SIZE, state.txVisibleLimit);
     const slice = filtered.slice(0, limit);
-    const rowsHtml = slice
-      .map((t) => {
-        const isSelected = state.selectionMode && state.selectedIds.has(t.id);
-        const metaParts = [formatDate(t.date)];
-        if (t.vendor) metaParts.push(escapeHtml(t.vendor));
+    const htmlParts = [];
+    let currentDate = null;
 
-        const pills = [];
-        const accName = db.getAccountName(t.accountId);
-        if (accName) pills.push(`<span class="tx-pill">${escapeHtml(accName)}</span>`);
-        const catLabel = [
-          db.getCategoryName(t.categoryId),
-          db.getSubcategoryName(t.subcategoryId),
-          db.getBudgetName(t.budgetId)
-        ].filter(Boolean).join(' · ');
-        if (catLabel) pills.push(`<span class="tx-pill">${escapeHtml(catLabel)}</span>`);
+    for (const t of slice) {
+      const dateKey = t.date || '';
+      if (dateKey !== currentDate) {
+        if (currentDate !== null) htmlParts.push('</div>');
+        currentDate = dateKey;
+        const stat = dayStats.get(dateKey);
+        const dateLabel = formatDateWithWeekday(dateKey);
+        let dayMetaHtml = '';
+        if (stat && stat.count > 1) {
+          const dayNetCls = stat.netCents > 0 ? 'income-txt' : stat.netCents < 0 ? 'expense-txt' : '';
+          dayMetaHtml = `<span class="tx-date-meta tabular">${stat.count} items · <strong class="${dayNetCls}">${formatMoneyCents(stat.netCents, { showSign: true })}</strong></span>`;
+        }
+        htmlParts.push(
+          `<div class="tx-date-group"><div class="tx-date-header"><span class="tx-date-label">${escapeHtml(dateLabel)}</span>${dayMetaHtml}</div>`
+        );
+      }
 
-        const flagPill = t.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
-        const transferPill = t.transferOnly ? '<span class="transfer-pill">⇄ Transfer</span>' : '';
-        const noteIcon = t.notes && !showNotes
-          ? `<span class="tx-note-dot" title="Has notes" aria-label="Has notes">${NOTE_ICON_SVG}</span>`
-          : '';
-        const notesLine = t.notes && showNotes
-          ? `<div class="tx-notes-preview">${escapeHtml(t.notes)}</div>`
-          : '';
-        const checkboxHtml = state.selectionMode
-          ? `<span class="tx-check" aria-hidden="true">${isSelected ? CHECK_ICON_SVG : ''}</span>`
-          : '';
-        const ariaPressedAttr = state.selectionMode ? ` aria-pressed="${isSelected}"` : '';
+      const isSelected = state.selectionMode && state.selectedIds.has(t.id);
+      const primaryTitle = t.description || t.vendor || 'Untitled';
+      const showVendorInline = Boolean(
+        t.description &&
+        t.vendor &&
+        t.vendor.trim().toLowerCase() !== t.description.trim().toLowerCase()
+      );
+      const vendorHtml = showVendorInline
+        ? `<span class="tx-vendor">· ${escapeHtml(t.vendor)}</span>`
+        : '';
 
-        return `
-          <button type="button" class="tx-row${isSelected ? ' selected' : ''}${t.highlighted ? ' is-highlighted' : ''}" data-id="${escapeHtml(t.id)}"${ariaPressedAttr}>
-            ${checkboxHtml}
-            <div class="tx-main">
-              <div class="tx-title-line">
-                <span class="tx-desc">${escapeHtml(t.description || t.vendor || 'Untitled')}</span>
-                ${transferPill}
-                ${flagPill}
-                ${noteIcon}
-              </div>
-              <div class="tx-sub">
-                <span class="tabular">${metaParts.join(' · ')}</span>
-                ${pills.join('')}
-              </div>
-              ${notesLine}
+      const accName = db.getAccountName(t.accountId);
+      const accHtml = accName ? `<span class="tx-acc-tag">${escapeHtml(accName)}</span>` : '';
+
+      const catParts = [
+        db.getCategoryName(t.categoryId),
+        db.getSubcategoryName(t.subcategoryId),
+        db.getBudgetName(t.budgetId)
+      ].filter(Boolean);
+      let catHtml = '';
+      if (catParts.length === 1) {
+        catHtml = `<span class="tx-cat-path"><span class="tx-cat-leaf">${escapeHtml(catParts[0])}</span></span>`;
+      } else if (catParts.length > 1) {
+        const parents = catParts.slice(0, -1).map((p) => escapeHtml(p)).join('<span class="tx-cat-sep" aria-hidden="true">›</span>');
+        const leaf = escapeHtml(catParts[catParts.length - 1]);
+        catHtml = `<span class="tx-cat-path"><span class="tx-cat-parent">${parents}<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">${leaf}</span></span>`;
+      }
+
+      const subLine = (accHtml || catHtml)
+        ? `<div class="tx-sub">${accHtml}${catHtml}</div>`
+        : '';
+
+      const flagPill = t.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
+      const transferPill = t.transferOnly ? '<span class="transfer-pill">⇄ Transfer</span>' : '';
+      const noteIcon = t.notes && !showNotes
+        ? `<span class="tx-note-dot" title="Has notes" aria-label="Has notes">${NOTE_ICON_SVG}</span>`
+        : '';
+      const notesLine = t.notes && showNotes
+        ? `<div class="tx-notes-preview">${escapeHtml(t.notes)}</div>`
+        : '';
+      const checkboxHtml = state.selectionMode
+        ? `<span class="tx-check" aria-hidden="true">${isSelected ? CHECK_ICON_SVG : ''}</span>`
+        : '';
+      const ariaPressedAttr = state.selectionMode ? ` aria-pressed="${isSelected}"` : '';
+
+      htmlParts.push(`
+        <button type="button" class="tx-row${isSelected ? ' selected' : ''}${t.highlighted ? ' is-highlighted' : ''}" data-id="${escapeHtml(t.id)}"${ariaPressedAttr}>
+          ${checkboxHtml}
+          <div class="tx-main">
+            <div class="tx-title-line">
+              <span class="tx-desc">${escapeHtml(primaryTitle)}</span>
+              ${vendorHtml}
+              ${transferPill}
+              ${flagPill}
+              ${noteIcon}
             </div>
-            <div class="tx-amount tabular ${t.type === 'income' ? 'income' : 'expense'}">
-              ${formatMoneyCents(t.amountCents, { type: t.type })}
-            </div>
-          </button>
-        `;
-      })
-      .join('');
+            ${subLine}
+            ${notesLine}
+          </div>
+          <div class="tx-amount tabular ${t.type === 'income' ? 'income' : 'expense'}">
+            ${formatMoneyCents(t.amountCents, { type: t.type })}
+          </div>
+        </button>
+      `);
+    }
+    if (currentDate !== null) htmlParts.push('</div>');
+
+    const rowsHtml = htmlParts.join('');
 
     const remaining = filtered.length - slice.length;
     const moreBar = remaining > 0
@@ -1330,9 +1381,29 @@
     $('budgetAddCatBtn').addEventListener('click', () => B.openBudgetItemModal({ mode: 'add-cat' }));
     $('budgetExportCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
     $('budgetImportCsvBtn').addEventListener('click', () => $('importBudgetCsvInput').click());
-    $('budgetCompactToggle').addEventListener('change', (e) => updateSetting('budgetCompact', e.target.checked));
-    $('budgetShowDescToggle').addEventListener('change', (e) => updateSetting('budgetShowDescriptions', e.target.checked));
-    $('budgetShowDetailsToggle').addEventListener('change', (e) => updateSetting('budgetShowDetails', e.target.checked));
+    $('budgetViewModeControl').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn || !btn.dataset.budgetView) return;
+      const mode = btn.dataset.budgetView;
+      const s = CPL.state.settings;
+      s.budgetViewMode = mode;
+      s.budgetCompact = mode === 'compact';
+      s.budgetShowDescriptions = mode === 'descriptions' || mode === 'details';
+      s.budgetShowDetails = mode === 'details';
+      await Promise.all([
+        CPL.db.saveSetting('budgetViewMode', s.budgetViewMode),
+        CPL.db.saveSetting('budgetCompact', s.budgetCompact),
+        CPL.db.saveSetting('budgetShowDescriptions', s.budgetShowDescriptions),
+        CPL.db.saveSetting('budgetShowDetails', s.budgetShowDetails)
+      ]);
+      B.renderBudgets();
+    });
+    $('toggleBudgetChartBtn').addEventListener('click', () => {
+      updateSetting('budgetChartCollapsed', !CPL.state.settings.budgetChartCollapsed);
+    });
+    $('toggleBudgetAccountsBtn').addEventListener('click', () => {
+      updateSetting('budgetAccountsCollapsed', !CPL.state.settings.budgetAccountsCollapsed);
+    });
     $('budgetHideZeroToggle').addEventListener('change', (e) => {
       CPL.state.budgetHideZero = e.target.checked;
       B.renderBudgets();

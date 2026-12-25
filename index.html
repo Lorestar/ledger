@@ -292,7 +292,10 @@
       <!-- Budget Breakdown Chart (SVG Donut + Bars, toggleable by Category / Sub-category / Account) -->
       <section id="budgetChartCard" class="budget-chart-card" aria-label="Budget breakdown graph">
         <div class="budget-section-head">
-          <h3>Budget Breakdown</h3>
+          <button type="button" id="toggleBudgetChartBtn" class="budget-section-toggle" aria-expanded="true" aria-controls="budgetChartBody">
+            <span class="section-chevron" aria-hidden="true">▾</span>
+            <h3>Budget Breakdown</h3>
+          </button>
           <div id="budgetChartModeControl" class="segmented-3 budget-chart-toggle" role="group" aria-label="Group chart by">
             <button type="button" class="seg-btn active" data-chart-mode="category">Category</button>
             <button type="button" class="seg-btn" data-chart-mode="subcategory">Sub-category</button>
@@ -305,26 +308,23 @@
       <!-- Account Totals Strip: each bank account equals the sum of all budgets assigned to it -->
       <section id="budgetAccountsCard" class="budget-accounts-card" aria-label="Budget totals by bank account">
         <div class="budget-section-head">
-          <h3>Account Totals</h3>
-          <span class="hint-text">Target live balance = sum of all budgets in each account</span>
+          <button type="button" id="toggleBudgetAccountsBtn" class="budget-section-toggle" aria-expanded="true" aria-controls="budgetAccountsGrid">
+            <span class="section-chevron" aria-hidden="true">▾</span>
+            <h3>Account Totals</h3>
+          </button>
+          <span id="budgetAccountsHint" class="hint-text">Target live balance = sum of all budgets in each account</span>
         </div>
         <div id="budgetAccountsGrid" class="budget-accounts-grid"></div>
       </section>
 
       <div class="budget-controls-row">
         <div class="budget-controls-left">
-          <label class="inline-toggle" title="Use tighter spacing to fit more budget items on screen">
-            <input id="budgetCompactToggle" type="checkbox" />
-            Compact
-          </label>
-          <label class="inline-toggle" title="Show descriptions on categories, sub-categories, and budget items">
-            <input id="budgetShowDescToggle" type="checkbox" />
-            Descriptions
-          </label>
-          <label class="inline-toggle" title="Show last month balance, transaction totals, goal breakdown, and progress bars">
-            <input id="budgetShowDetailsToggle" type="checkbox" />
-            Details
-          </label>
+          <div id="budgetViewModeControl" class="segmented-4 budget-view-toggle" role="group" aria-label="Budget detail level">
+            <button type="button" class="seg-btn" data-budget-view="compact" aria-pressed="false" title="Tightest 1-line scan: names, monthly budget &amp; live balance">Compact</button>
+            <button type="button" class="seg-btn active" data-budget-view="standard" aria-pressed="true" title="Clean overview with account &amp; goal tags">Standard</button>
+            <button type="button" class="seg-btn" data-budget-view="descriptions" aria-pressed="false" title="Standard view plus descriptions">Desc</button>
+            <button type="button" class="seg-btn" data-budget-view="details" aria-pressed="false" title="Full breakdown: descriptions, goal planner, Last mo / Txns, 3-month spend &amp; progress bars">Details</button>
+          </div>
           <label class="inline-toggle" title="Only show budget items with an allocation, carryover, or activity">
             <input id="budgetHideZeroToggle" type="checkbox" />
             Hide $0
@@ -902,7 +902,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.7.1</span>
+              <span id="aboutVersion" class="tabular mono">v2.8.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

@@ -533,6 +533,16 @@
     return m === 'alpha' || m === 'amount' ? m : 'manual';
   }
 
+  function getBudgetViewMode(settings = CPL.state.settings) {
+    const m = settings?.budgetViewMode;
+    if (m === 'compact' || m === 'standard' || m === 'descriptions' || m === 'details') return m;
+    // Backwards-compatible fallback for saved data/backups from v2.7.x and earlier
+    if (settings?.budgetShowDetails) return 'details';
+    if (settings?.budgetShowDescriptions) return 'descriptions';
+    if (settings?.budgetCompact) return 'compact';
+    return 'standard';
+  }
+
   function sortBudgetByMode(list, sortMode, getLabel, getAmount) {
     if (sortMode === 'manual') return list;
     const copy = [...list];
@@ -548,6 +558,17 @@
   // 3. Chart, Account Totals & 3-Level Budgets List Rendering
   // -------------------------------------------------------------------------
   function renderBudgetChart(snap) {
+    const collapsed = Boolean(CPL.state.settings.budgetChartCollapsed);
+    const card = $('budgetChartCard');
+    const toggleBtn = $('toggleBudgetChartBtn');
+    const modeCtrl = $('budgetChartModeControl');
+    const body = $('budgetChartBody');
+    if (card) card.classList.toggle('is-collapsed', collapsed);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    if (modeCtrl) modeCtrl.hidden = collapsed;
+    if (body) body.hidden = collapsed;
+    if (collapsed) return;
+
     const mode = CPL.state.budgetChartMode || 'category';
     const sortMode = getBudgetSortMode();
     document.querySelectorAll('#budgetChartModeControl .seg-btn').forEach((btn) => {
@@ -573,7 +594,6 @@
       (s) => s.label,
       (s) => s.cents
     );
-    const body = $('budgetChartBody');
     if (!slices.length) {
       body.innerHTML = `<div class="grid-empty-cell hint-text">Allocate a monthly budget to any item below to see your ${escapeHtml(mode)} breakdown graph.</div>`;
       return;
@@ -638,7 +658,17 @@
   }
 
   function renderBudgetAccounts(snap) {
+    const collapsed = Boolean(CPL.state.settings.budgetAccountsCollapsed);
+    const card = $('budgetAccountsCard');
+    const toggleBtn = $('toggleBudgetAccountsBtn');
+    const hint = $('budgetAccountsHint');
     const grid = $('budgetAccountsGrid');
+    if (card) card.classList.toggle('is-collapsed', collapsed);
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    if (hint) hint.hidden = collapsed;
+    if (grid) grid.hidden = collapsed;
+    if (collapsed) return;
+
     if (!snap.accountTotals.length) {
       grid.innerHTML = '<div class="grid-empty-cell hint-text">Add bank accounts in Manage to allocate budgets by account.</div>';
       return;
@@ -790,22 +820,26 @@
     renderBudgetChart(snap);
     renderBudgetAccounts(snap);
 
-    const isCompact = Boolean(state.settings.budgetCompact);
-    const showDescriptions = Boolean(state.settings.budgetShowDescriptions);
-    const showDetails = Boolean(state.settings.budgetShowDetails);
-    const showDesc = showDescriptions || showDetails;
+    const viewMode = getBudgetViewMode();
+    const isCompact = viewMode === 'compact';
+    const showDesc = viewMode === 'descriptions' || viewMode === 'details';
+    const showDetails = viewMode === 'details';
     const hideZero = Boolean(state.budgetHideZero);
     const onlyHighlighted = Boolean(state.budgetOnlyHighlighted);
     const sortMode = getBudgetSortMode();
 
-    $('budgetCompactToggle').checked = isCompact;
-    $('budgetShowDescToggle').checked = showDescriptions;
-    $('budgetShowDetailsToggle').checked = showDetails;
+    document.querySelectorAll('#budgetViewModeControl .seg-btn').forEach((btn) => {
+      const active = btn.dataset.budgetView === viewMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
     $('budgetHideZeroToggle').checked = hideZero;
     $('budgetOnlyHighlightedToggle').checked = onlyHighlighted;
     $('budgetSortSelect').value = sortMode;
 
     const container = $('budgetListContainer');
+    container.classList.remove('view-compact', 'view-standard', 'view-descriptions', 'view-details');
+    container.classList.add(`view-${viewMode}`);
     container.classList.toggle('is-compact', isCompact);
 
     if (!snap.groups.length) {
@@ -858,6 +892,12 @@
       if (!g) return '';
       const pillCls = g.urgency !== 'neutral' ? ` goal-pill-${g.urgency}` : '';
       let text = '';
+      if (isCompact) {
+        // In Compact mode, keep rows on 1 clean line by showing only urgent/status goal cues
+        if (g.urgency === 'neutral') return '';
+        text = g.isMet ? 'Funded' : (g.dateLabel || formatMoneyCents(g.goalAmountCents));
+        return `<span class="budget-goal-pill is-mini tabular${pillCls}">${escapeHtml(text)}</span>`;
+      }
       if (g.isMet) {
         text = g.hasDate ? `Funded · ${formatDate(g.goalDate)}` : 'Goal funded';
       } else if (g.hasDate && g.hasAmount) {
@@ -909,7 +949,7 @@
       const badge = showDetails
         ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
         : '';
-      const incPct = formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents);
+      const incPct = !isCompact ? formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) : '';
       const spentCents = b.activityCents < 0 ? -b.activityCents : 0;
       const pct = b.availableCents > 0
         ? Math.min(100, Math.round((spentCents / b.availableCents) * 100))
@@ -922,20 +962,28 @@
         : formatMoneyCents(b.activityCents, { showSign: true });
       const rowGoalCls = b.goal && b.goal.urgency !== 'neutral' ? ` goal-${b.goal.urgency}` : '';
       const rowHighlightCls = b.highlighted ? ' is-highlighted' : '';
+      const flagHtml = b.highlighted
+        ? (isCompact
+          ? '<span class="highlight-pill is-mini" title="Flagged">⚑</span>'
+          : '<span class="highlight-pill">⚑ Flagged</span>')
+        : '';
+      const accountHtml = !isCompact && b.accountName
+        ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>`
+        : '';
 
       return `
         <button type="button" class="budget-row${rowGoalCls}${rowHighlightCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
           <div class="budget-row-top">
             <div class="budget-row-title">
               <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
-              ${b.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : ''}
-              ${b.accountName ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>` : ''}
+              ${flagHtml}
+              ${accountHtml}
               ${formatGoalPill(b.goal)}
               ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
             </div>
             <div class="budget-row-figures tabular">
               <div class="budget-row-alloc-col" title="Monthly budget allocation">
-                <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}/mo</span>
+                <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
                 ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
               </div>
               <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
@@ -961,7 +1009,7 @@
       if (hasFilter && !filteredItems.length) return '';
       const visibleItems = sortBudgetByMode(filteredItems, sortMode, (b) => b.itemName, (b) => b.monthlyAllocCents);
       const subLiveCls = sg.liveCents < 0 ? 'expense-txt' : sg.liveCents > 0 ? 'income-txt' : 'text-muted';
-      const subIncPct = formatIncomePct(sg.allocCents, snap.manualIncomeCents);
+      const subIncPct = !isCompact ? formatIncomePct(sg.allocCents, snap.manualIncomeCents) : '';
       const rowsHtml = visibleItems.length
         ? `<div class="budget-rows">${visibleItems.map(renderBudgetItemRow).join('')}</div>`
         : `<div class="budget-sub-empty">
@@ -979,11 +1027,11 @@
               </div>
               <div class="budget-group-stats tabular">
                 <span>${formatMoneyCents(sg.allocCents)}/mo${subIncPct ? ` (${subIncPct})` : ''}</span>
-                <span>· Live <strong class="${subLiveCls}">${formatMoneyCents(sg.liveCents)}</strong></span>
+                <span>· <strong class="${subLiveCls}">${formatMoneyCents(sg.liveCents)}</strong></span>
               </div>
             </div>
             <div class="manage-item-actions">
-              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">+ Budget</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}" title="Add budget item" aria-label="Add budget item">${isCompact ? '+' : '+ Budget'}</button>
               <button type="button" class="btn btn-ghost btn-xs" data-budget-action="edit-sub" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">Edit</button>
             </div>
           </div>
@@ -992,7 +1040,17 @@
       `;
     };
 
-    container.innerHTML = visibleGroups
+    const colHeaderHtml = `
+      <div class="budget-col-head" aria-hidden="true">
+        <span>Budget Item</span>
+        <div class="budget-row-figures">
+          <span>Monthly</span>
+          <span>Live</span>
+        </div>
+      </div>
+    `;
+
+    const groupsHtml = visibleGroups
       .map((g) => {
         const isCollapsed = state.budgetCollapsedCatIds.has(g.catId);
         const headerLiveCls = g.liveCents < 0
@@ -1000,7 +1058,7 @@
           : g.liveCents > 0
             ? 'budget-header-live-pos'
             : 'budget-header-live-zero';
-        const groupIncPct = formatIncomePct(g.allocCents, snap.manualIncomeCents);
+        const groupIncPct = !isCompact ? formatIncomePct(g.allocCents, snap.manualIncomeCents) : '';
         const sortedSubgroups = sortBudgetByMode(g.subgroups, sortMode, (sg) => sg.subName, (sg) => sg.allocCents);
         const subsHtml = isCollapsed
           ? ''
@@ -1024,12 +1082,12 @@
                   <div class="budget-group-stats tabular">
                     ${showDetails ? `<span>Last mo ${formatMoneyCents(g.prevCents)} ·</span>` : ''}
                     <span>${formatMoneyCents(g.allocCents)}/mo${groupIncPct ? ` (${groupIncPct})` : ''}</span>
-                    <span>· Live <strong class="${headerLiveCls}">${formatMoneyCents(g.liveCents)}</strong></span>
+                    <span>· <strong class="${headerLiveCls}">${formatMoneyCents(g.liveCents)}</strong></span>
                   </div>
                 </div>
               </button>
               <div class="manage-item-actions">
-                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}">+ Sub</button>
+                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}" title="Add sub-category" aria-label="Add sub-category">${isCompact ? '+' : '+ Sub'}</button>
                 <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="edit-cat" data-cat-id="${escapeHtml(g.catId)}">Edit</button>
               </div>
             </div>
@@ -1038,6 +1096,8 @@
         `;
       })
       .join('');
+
+    container.innerHTML = colHeaderHtml + groupsHtml;
   }
 
   // -------------------------------------------------------------------------
@@ -1650,6 +1710,7 @@
   }
 
   CPL.budget = {
+    getBudgetViewMode,
     computeBudgetGoal,
     computeBudgetSnapshot,
     formatAllocBadge,
