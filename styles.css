@@ -162,6 +162,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   flex-direction: column;
   gap: 14px;
 }
+.main-wrap.is-wide-view {
+  max-width: 1240px;
+}
 
 /* Summary Strip */
 .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -748,6 +751,7 @@ dialog.modal::backdrop {
 .settings-section h3 { margin: 0; font-size: 0.875rem; font-weight: 700; }
 .settings-section p { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 
+.segmented-2,
 .segmented-3,
 .segmented-4 {
   display: grid;
@@ -757,6 +761,10 @@ dialog.modal::backdrop {
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 9px;
+}
+.segmented-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
 }
 .segmented-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -915,13 +923,29 @@ dialog.modal::backdrop {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 14px 16px;
+  padding: 13px 16px;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 10px 14px;
+}
+.data-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.raw-wrap-control {
+  padding: 2px;
+  border-radius: 8px;
+}
+.raw-wrap-control .seg-btn {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 .data-title { margin: 0; font-size: 1rem; font-weight: 700; }
 .data-subtitle { margin-top: 2px; }
@@ -931,16 +955,35 @@ dialog.modal::backdrop {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   overflow: hidden;
+  min-width: 0;
 }
 .data-card-header {
-  padding: 10px 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--border);
   background: var(--surface-subtle);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 6px 10px;
 }
 .data-card-header h3 { margin: 0; font-size: 0.875rem; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+.raw-limit-control {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+.raw-limit-control .seg-btn {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
 .count-pill {
   display: inline-flex;
   align-items: center;
@@ -955,7 +998,7 @@ dialog.modal::backdrop {
 .data-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .data-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
 .data-table th, .data-table td {
-  padding: 7px 11px;
+  padding: 6px 11px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
@@ -971,7 +1014,30 @@ dialog.modal::backdrop {
 }
 .data-table tr:last-child td { border-bottom: none; }
 .data-table .num { text-align: right; }
-.data-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+/* Generous widths for text-heavy columns + Single-line vs Wrap modes */
+.data-table .col-wide { min-width: 220px; }
+.data-table .col-wider { min-width: 300px; }
+#viewData.raw-nowrap .data-table td {
+  white-space: nowrap;
+}
+#viewData.raw-wrap .data-table td {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+#viewData.raw-wrap .data-table td.nowrap {
+  white-space: nowrap;
+}
+#viewData.raw-wrap .data-table .col-wide {
+  min-width: 220px;
+  max-width: 360px;
+}
+#viewData.raw-wrap .data-table .col-wider {
+  min-width: 320px;
+  max-width: 520px;
+}
+
+.data-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 
 /* Settings About Rows */
 .about-rows { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; }

@@ -76,7 +76,14 @@
       dateTo: ''
     },
     txVisibleLimit: CPL.config.PAGE_SIZE,
-    rawTxVisibleLimit: CPL.config.PAGE_SIZE,
+    rawLimits: {
+      transactions: 10,
+      budgets: 10,
+      categories: 10,
+      accounts: 10,
+      months: 10,
+      settings: 10
+    },
 
     // Modals & multi-select state
     editingTxId: null,

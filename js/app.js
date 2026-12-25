@@ -433,142 +433,202 @@
       `${state.transactions.length} transactions · ${state.accounts.length} accounts · ${state.budgets.length} budgets`;
   }
 
-  function renderRawData() {
-    const { state, db } = CPL;
-    const sortedTxs = [...state.transactions].sort(compareTransactionsDesc);
-    $('rawTxCount').textContent = String(sortedTxs.length);
-    $('rawStorageLabel').textContent = state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
+  function renderRawSection({ section, items, renderRow, tbodyId, countId, moreBarId, emptyColspan, emptyText }) {
+    const limits = CPL.state.rawLimits || {};
+    const limitVal = limits[section] === 'all' ? 'all' : (Number(limits[section]) || 10);
+    const total = items.length;
+    const slice = limitVal === 'all' ? items : items.slice(0, limitVal);
+    const shown = slice.length;
+    const remaining = total - shown;
 
-    const txBody = $('rawTxTableBody');
-    const rawMoreBar = $('rawTxMoreBar');
-    if (!sortedTxs.length) {
-      txBody.innerHTML = '<tr><td colspan="14" class="table-empty-cell">No transactions saved yet.</td></tr>';
-      rawMoreBar.hidden = true;
-    } else {
-      const limit = Math.max(PAGE_SIZE, state.rawTxVisibleLimit);
-      const slice = sortedTxs.slice(0, limit);
-      txBody.innerHTML = slice
-        .map((t) => {
-          const signedCents = t.type === 'income' ? t.amountCents : -t.amountCents;
-          return `
-            <tr>
-              <td class="tabular nowrap">${escapeHtml(t.date)}</td>
-              <td class="nowrap">${escapeHtml(t.type)}</td>
-              <td class="tabular nowrap num">${escapeHtml(centsToFixed(t.amountCents))}</td>
-              <td class="tabular nowrap num ${t.type === 'income' ? 'income-txt' : 'expense-txt'}">${escapeHtml(centsToFixed(signedCents))}</td>
-              <td>${escapeHtml(t.description || '—')}</td>
-              <td>${escapeHtml(t.vendor || '—')}</td>
-              <td class="nowrap">${escapeHtml(db.getAccountName(t.accountId) || '—')}</td>
-              <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
-              <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
-              <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
-              <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
-              <td class="nowrap">${t.highlighted ? 'Yes' : '—'}</td>
-              <td>${escapeHtml(t.notes || '—')}</td>
-              <td class="mono nowrap">${escapeHtml(t.id)}</td>
-            </tr>
-          `;
-        })
-        .join('');
+    const countEl = $(countId);
+    if (countEl) {
+      countEl.textContent = remaining > 0 ? `${shown} / ${total}` : String(total);
+    }
 
-      const remaining = sortedTxs.length - slice.length;
+    document.querySelectorAll(`.raw-limit-control[data-raw-section="${section}"] .seg-btn`).forEach((btn) => {
+      const active = btn.dataset.limit === String(limitVal);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    const tbody = $(tbodyId);
+    tbody.innerHTML = total
+      ? slice.map(renderRow).join('')
+      : `<tr><td colspan="${emptyColspan}" class="table-empty-cell">${escapeHtml(emptyText)}</td></tr>`;
+
+    const moreBar = $(moreBarId);
+    if (moreBar) {
       if (remaining > 0) {
-        rawMoreBar.hidden = false;
-        rawMoreBar.innerHTML = `
-          <span class="tabular">Showing ${slice.length} of ${sortedTxs.length}</span>
-          <button type="button" data-raw-page="more" class="btn btn-xs">Show ${Math.min(PAGE_SIZE, remaining)} more</button>
-          <button type="button" data-raw-page="all" class="btn btn-ghost btn-xs">Show all</button>
+        const show100Btn = limitVal < 100 && total > 100
+          ? `<button type="button" data-raw-section="${section}" data-limit="100" class="btn btn-xs">Show 100</button>`
+          : '';
+        moreBar.hidden = false;
+        moreBar.innerHTML = `
+          <span class="tabular">Showing first ${shown} of ${total}</span>
+          ${show100Btn}
+          <button type="button" data-raw-section="${section}" data-limit="all" class="btn btn-ghost btn-xs">Show all (${total})</button>
         `;
       } else {
-        rawMoreBar.hidden = true;
+        moreBar.hidden = true;
       }
     }
+  }
+
+  function renderRawData() {
+    const { state, db } = CPL;
+    const wrap = Boolean(state.settings.rawWrap);
+    const viewEl = $('viewData');
+    viewEl.classList.toggle('raw-wrap', wrap);
+    viewEl.classList.toggle('raw-nowrap', !wrap);
+    document.querySelectorAll('#rawWrapControl .seg-btn').forEach((btn) => {
+      const active = (btn.dataset.rawWrap === 'true') === wrap;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    $('rawStorageLabel').textContent = state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
+
+    // Table 1: Transactions
+    const sortedTxs = [...state.transactions].sort(compareTransactionsDesc);
+    renderRawSection({
+      section: 'transactions',
+      items: sortedTxs,
+      tbodyId: 'rawTxTableBody',
+      countId: 'rawTxCount',
+      moreBarId: 'rawTxMoreBar',
+      emptyColspan: 14,
+      emptyText: 'No transactions saved yet.',
+      renderRow: (t) => {
+        const signedCents = t.type === 'income' ? t.amountCents : -t.amountCents;
+        return `
+          <tr>
+            <td class="tabular nowrap">${escapeHtml(t.date)}</td>
+            <td class="nowrap">${escapeHtml(t.type)}</td>
+            <td class="tabular nowrap num">${escapeHtml(centsToFixed(t.amountCents))}</td>
+            <td class="tabular nowrap num ${t.type === 'income' ? 'income-txt' : 'expense-txt'}">${escapeHtml(centsToFixed(signedCents))}</td>
+            <td class="col-wide">${escapeHtml(t.description || '—')}</td>
+            <td class="col-wide">${escapeHtml(t.vendor || '—')}</td>
+            <td class="nowrap">${escapeHtml(db.getAccountName(t.accountId) || '—')}</td>
+            <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
+            <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
+            <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
+            <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
+            <td class="nowrap">${t.highlighted ? 'Yes' : '—'}</td>
+            <td class="col-wider">${escapeHtml(t.notes || '—')}</td>
+            <td class="mono nowrap">${escapeHtml(t.id)}</td>
+          </tr>
+        `;
+      }
+    });
 
     // Table 2: Budgets (Level 3 items)
     const ym = state.budgetMonth || currentMonthISO();
     const snap = CPL.budget.computeBudgetSnapshot(ym);
-    $('rawBudgetCount').textContent = String(snap.buckets.length);
-    $('rawBudgetsTableBody').innerHTML = snap.buckets.length
-      ? snap.buckets
-          .map((b) => {
-            const modeLabel = b.allocType === 'fixed' ? `fixed/${b.allocPeriod}` : b.allocType;
-            const rawVal = b.allocType === 'fixed' ? centsToFixed(b.allocCentsRaw) : `${b.allocPct}%`;
-            const incPct = formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) || '—';
-            return `
-              <tr>
-                <td class="mono nowrap">${escapeHtml(b.id)}</td>
-                <td class="nowrap"><strong>${escapeHtml(b.catName)}</strong></td>
-                <td class="nowrap">${escapeHtml(b.subName)}</td>
-                <td class="nowrap">${escapeHtml(b.itemName)}</td>
-                <td class="nowrap">${escapeHtml(b.accountName)}</td>
-                <td class="mono nowrap">${escapeHtml(modeLabel)}</td>
-                <td class="tabular nowrap num">${escapeHtml(rawVal)}</td>
-                <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.monthlyAllocCents))}</td>
-                <td class="tabular nowrap num">${escapeHtml(incPct)}</td>
-                <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.prevCents))}</td>
-                <td class="tabular nowrap num ${b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : ''}">${escapeHtml(centsToFixed(b.liveCents))}</td>
-                <td class="tabular nowrap">${escapeHtml(b.goalDate || '—')}</td>
-                <td class="tabular nowrap num">${escapeHtml(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : '—')}</td>
-                <td>${escapeHtml(b.description || '—')}</td>
-              </tr>
-            `;
-          })
-          .join('')
-      : '<tr><td colspan="14" class="table-empty-cell">No budget items</td></tr>';
+    renderRawSection({
+      section: 'budgets',
+      items: snap.buckets,
+      tbodyId: 'rawBudgetsTableBody',
+      countId: 'rawBudgetCount',
+      moreBarId: 'rawBudgetsMoreBar',
+      emptyColspan: 14,
+      emptyText: 'No budget items',
+      renderRow: (b) => {
+        const modeLabel = b.allocType === 'fixed' ? `fixed/${b.allocPeriod}` : b.allocType;
+        const rawVal = b.allocType === 'fixed' ? centsToFixed(b.allocCentsRaw) : `${b.allocPct}%`;
+        const incPct = formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) || '—';
+        return `
+          <tr>
+            <td class="mono nowrap">${escapeHtml(b.id)}</td>
+            <td class="nowrap"><strong>${escapeHtml(b.catName)}</strong></td>
+            <td class="nowrap">${escapeHtml(b.subName)}</td>
+            <td class="col-wide">${escapeHtml(b.itemName)}</td>
+            <td class="nowrap">${escapeHtml(b.accountName)}</td>
+            <td class="mono nowrap">${escapeHtml(modeLabel)}</td>
+            <td class="tabular nowrap num">${escapeHtml(rawVal)}</td>
+            <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.monthlyAllocCents))}</td>
+            <td class="tabular nowrap num">${escapeHtml(incPct)}</td>
+            <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.prevCents))}</td>
+            <td class="tabular nowrap num ${b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : ''}">${escapeHtml(centsToFixed(b.liveCents))}</td>
+            <td class="tabular nowrap">${escapeHtml(b.goalDate || '—')}</td>
+            <td class="tabular nowrap num">${escapeHtml(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : '—')}</td>
+            <td class="col-wider">${escapeHtml(b.description || '—')}</td>
+          </tr>
+        `;
+      }
+    });
 
     // Table 3: Categories & Sub-categories
-    const catRows = [];
+    const catEntries = [];
     for (const c of state.categories) {
-      catRows.push(`
-        <tr>
-          <td class="nowrap"><strong>Category</strong></td>
-          <td class="mono nowrap">${escapeHtml(c.id)}</td>
-          <td class="text-muted">—</td>
-          <td class="nowrap"><strong>${escapeHtml(c.name)}</strong></td>
-          <td>${escapeHtml(c.description || '—')}</td>
-        </tr>
-      `);
+      catEntries.push({ isCat: true, id: c.id, parent: '—', name: c.name, description: c.description || '—' });
       for (const s of db.getSubcategoriesForCat(c.id)) {
-        catRows.push(`
-          <tr>
-            <td class="nowrap text-muted">Sub-category</td>
-            <td class="mono nowrap">${escapeHtml(s.id)}</td>
-            <td class="nowrap">${escapeHtml(c.name)}</td>
-            <td class="nowrap">${escapeHtml(s.name)}</td>
-            <td>${escapeHtml(s.description || '—')}</td>
-          </tr>
-        `);
+        catEntries.push({ isCat: false, id: s.id, parent: c.name, name: s.name, description: s.description || '—' });
       }
     }
-    $('rawCatCount').textContent = String(state.categories.length + state.subcategories.length);
-    $('rawCategoriesTableBody').innerHTML = catRows.length
-      ? catRows.join('')
-      : '<tr><td colspan="5" class="table-empty-cell">No categories</td></tr>';
+    renderRawSection({
+      section: 'categories',
+      items: catEntries,
+      tbodyId: 'rawCategoriesTableBody',
+      countId: 'rawCatCount',
+      moreBarId: 'rawCategoriesMoreBar',
+      emptyColspan: 5,
+      emptyText: 'No categories',
+      renderRow: (e) => e.isCat
+        ? `
+          <tr>
+            <td class="nowrap"><strong>Category</strong></td>
+            <td class="mono nowrap">${escapeHtml(e.id)}</td>
+            <td class="text-muted">—</td>
+            <td class="col-wide"><strong>${escapeHtml(e.name)}</strong></td>
+            <td class="col-wider">${escapeHtml(e.description)}</td>
+          </tr>
+        `
+        : `
+          <tr>
+            <td class="nowrap text-muted">Sub-category</td>
+            <td class="mono nowrap">${escapeHtml(e.id)}</td>
+            <td class="nowrap">${escapeHtml(e.parent)}</td>
+            <td class="col-wide">${escapeHtml(e.name)}</td>
+            <td class="col-wider">${escapeHtml(e.description)}</td>
+          </tr>
+        `
+    });
 
     // Table 4: Bank Accounts
-    $('rawAccCount').textContent = String(state.accounts.length);
-    $('rawAccountsTableBody').innerHTML = state.accounts.length
-      ? state.accounts.map((a) => `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td>${escapeHtml(a.name)}</td></tr>`).join('')
-      : '<tr><td colspan="2" class="table-empty-cell">No accounts</td></tr>';
+    renderRawSection({
+      section: 'accounts',
+      items: state.accounts,
+      tbodyId: 'rawAccountsTableBody',
+      countId: 'rawAccCount',
+      moreBarId: 'rawAccountsMoreBar',
+      emptyColspan: 2,
+      emptyText: 'No accounts',
+      renderRow: (a) => `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${escapeHtml(a.name)}</td></tr>`
+    });
 
     // Table 5: Monthly Plans
     const sortedMonths = [...state.months].sort((a, b) => b.ym.localeCompare(a.ym));
-    $('rawMonthsCount').textContent = String(sortedMonths.length);
-    $('rawMonthsTableBody').innerHTML = sortedMonths.length
-      ? sortedMonths
-          .map((m) => {
-            const incText = Number.isFinite(m.incomeCents) ? centsToFixed(m.incomeCents) : '(default)';
-            const carryCount = m.prevBalancesCents ? Object.keys(m.prevBalancesCents).length : 0;
-            return `
-              <tr>
-                <td class="mono nowrap">${escapeHtml(m.ym)}</td>
-                <td class="tabular nowrap num">${escapeHtml(incText)}</td>
-                <td class="tabular nowrap num">${carryCount}</td>
-              </tr>
-            `;
-          })
-          .join('')
-      : '<tr><td colspan="3" class="table-empty-cell">No monthly overrides yet</td></tr>';
+    renderRawSection({
+      section: 'months',
+      items: sortedMonths,
+      tbodyId: 'rawMonthsTableBody',
+      countId: 'rawMonthsCount',
+      moreBarId: 'rawMonthsMoreBar',
+      emptyColspan: 3,
+      emptyText: 'No monthly overrides yet',
+      renderRow: (m) => {
+        const incText = Number.isFinite(m.incomeCents) ? centsToFixed(m.incomeCents) : '(default)';
+        const carryCount = m.prevBalancesCents ? Object.keys(m.prevBalancesCents).length : 0;
+        return `
+          <tr>
+            <td class="mono nowrap">${escapeHtml(m.ym)}</td>
+            <td class="tabular nowrap num">${escapeHtml(incText)}</td>
+            <td class="tabular nowrap num">${carryCount}</td>
+          </tr>
+        `;
+      }
+    });
 
     // Table 6: Settings
     const settingRows = [
@@ -577,9 +637,16 @@
       ['storage', state.usingFallback ? 'localStorage' : `IndexedDB (${DB_NAME})`],
       ...Object.entries(state.settings).map(([k, v]) => [k, String(v)])
     ];
-    $('rawSettingsTableBody').innerHTML = settingRows
-      .map(([k, v]) => `<tr><td class="mono nowrap">${escapeHtml(k)}</td><td class="mono">${escapeHtml(v)}</td></tr>`)
-      .join('');
+    renderRawSection({
+      section: 'settings',
+      items: settingRows,
+      tbodyId: 'rawSettingsTableBody',
+      countId: 'rawSettingsCount',
+      moreBarId: 'rawSettingsMoreBar',
+      emptyColspan: 2,
+      emptyText: 'No settings',
+      renderRow: ([k, v]) => `<tr><td class="mono nowrap">${escapeHtml(k)}</td><td class="mono col-wide">${escapeHtml(v)}</td></tr>`
+    });
   }
 
   function renderAll() {
@@ -601,6 +668,8 @@
       if (active) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+    const mainWrap = typeof document.querySelector === 'function' ? document.querySelector('.main-wrap') : null;
+    if (mainWrap) mainWrap.classList.toggle('is-wide-view', viewName === 'data');
     $('viewWelcome').hidden = viewName !== 'welcome';
     $('viewTransactions').hidden = viewName !== 'transactions';
     $('viewBudgets').hidden = viewName !== 'budgets';
@@ -1206,7 +1275,14 @@
 
   function afterBulkDataChange() {
     CPL.state.txVisibleLimit = PAGE_SIZE;
-    CPL.state.rawTxVisibleLimit = PAGE_SIZE;
+    CPL.state.rawLimits = {
+      transactions: 10,
+      budgets: 10,
+      categories: 10,
+      accounts: 10,
+      months: 10,
+      settings: 10
+    };
     enterSelectionMode(false, { render: false });
     renderManageAccounts();
     renderCurrencyUI();
@@ -1237,12 +1313,19 @@
     );
     $('dataExportJsonBtn').addEventListener('click', CPL.csv.exportJSON);
 
-    $('rawTxMoreBar').addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-raw-page]');
-      if (!btn) return;
-      CPL.state.rawTxVisibleLimit =
-        btn.dataset.rawPage === 'all' ? CPL.state.transactions.length : CPL.state.rawTxVisibleLimit + PAGE_SIZE;
-      renderRawData();
+    $('viewData').addEventListener('click', (e) => {
+      const wrapBtn = e.target.closest('#rawWrapControl .seg-btn[data-raw-wrap]');
+      if (wrapBtn) {
+        updateSetting('rawWrap', wrapBtn.dataset.rawWrap === 'true');
+        return;
+      }
+      const limitBtn = e.target.closest('button[data-raw-section][data-limit]');
+      if (limitBtn) {
+        const { rawSection, limit } = limitBtn.dataset;
+        if (!CPL.state.rawLimits) CPL.state.rawLimits = {};
+        CPL.state.rawLimits[rawSection] = limit === 'all' ? 'all' : (Number(limit) || 10);
+        renderRawData();
+      }
     });
   }
 

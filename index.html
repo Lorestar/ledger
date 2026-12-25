@@ -350,21 +350,32 @@
     </div>
 
     <!-- Raw Data View (transparent read-only view of everything saved in the browser database) -->
-    <div id="viewData" class="view-panel" hidden>
+    <div id="viewData" class="view-panel raw-nowrap" hidden>
       <section class="data-header-card">
         <div>
           <h2 class="data-title">Raw Saved Data</h2>
           <p class="hint-text data-subtitle">Direct read-only view of all 7 relational tables in local storage (<span id="rawStorageLabel" class="mono">IndexedDB</span>), matching JSON &amp; CSV exports.</p>
         </div>
-        <div class="backup-actions">
-          <button type="button" id="dataExportCsvBtn" class="btn btn-sm">Export CSV</button>
-          <button type="button" id="dataExportJsonBtn" class="btn btn-primary btn-sm">Export JSON</button>
+        <div class="data-header-actions">
+          <div id="rawWrapControl" class="segmented-2 raw-wrap-control" role="group" aria-label="Line wrapping">
+            <button type="button" class="seg-btn active" data-raw-wrap="false" aria-pressed="true" title="Keep every row on a single line with horizontal scroll">Single line</button>
+            <button type="button" class="seg-btn" data-raw-wrap="true" aria-pressed="false" title="Wrap long text across multiple lines in wider columns">Wrap</button>
+          </div>
+          <div class="backup-actions">
+            <button type="button" id="dataExportCsvBtn" class="btn btn-sm">Export CSV</button>
+            <button type="button" id="dataExportJsonBtn" class="btn btn-primary btn-sm">Export JSON</button>
+          </div>
         </div>
       </section>
 
       <section class="data-card">
         <div class="data-card-header">
           <h3>Transactions <span id="rawTxCount" class="count-pill tabular">0</span></h3>
+          <div class="raw-limit-control" data-raw-section="transactions" role="group" aria-label="Transactions rows to show">
+            <button type="button" class="seg-btn active" data-raw-section="transactions" data-limit="10" aria-pressed="true">10</button>
+            <button type="button" class="seg-btn" data-raw-section="transactions" data-limit="100" aria-pressed="false">100</button>
+            <button type="button" class="seg-btn" data-raw-section="transactions" data-limit="all" aria-pressed="false">All</button>
+          </div>
         </div>
         <div class="data-table-wrap">
           <table class="data-table">
@@ -374,15 +385,15 @@
                 <th>Type</th>
                 <th class="num">Amount</th>
                 <th class="num">Signed</th>
-                <th>Description</th>
-                <th>Vendor</th>
+                <th class="col-wide">Description</th>
+                <th class="col-wide">Vendor</th>
                 <th>Bank Account</th>
                 <th>Category</th>
                 <th>Sub-category</th>
                 <th>Budget Item</th>
                 <th>Transfer</th>
                 <th>Flagged</th>
-                <th>Notes</th>
+                <th class="col-wider">Notes</th>
                 <th>ID</th>
               </tr>
             </thead>
@@ -395,6 +406,11 @@
       <section class="data-card">
         <div class="data-card-header">
           <h3>Budgets (Level 3 Items) <span id="rawBudgetCount" class="count-pill tabular">0</span></h3>
+          <div class="raw-limit-control" data-raw-section="budgets" role="group" aria-label="Budgets rows to show">
+            <button type="button" class="seg-btn active" data-raw-section="budgets" data-limit="10" aria-pressed="true">10</button>
+            <button type="button" class="seg-btn" data-raw-section="budgets" data-limit="100" aria-pressed="false">100</button>
+            <button type="button" class="seg-btn" data-raw-section="budgets" data-limit="all" aria-pressed="false">All</button>
+          </div>
         </div>
         <div class="data-table-wrap">
           <table class="data-table">
@@ -403,7 +419,7 @@
                 <th>ID</th>
                 <th>Category</th>
                 <th>Sub-category</th>
-                <th>Budget Item</th>
+                <th class="col-wide">Budget Item</th>
                 <th>Account</th>
                 <th>Mode</th>
                 <th class="num">Value</th>
@@ -413,18 +429,24 @@
                 <th class="num">Live</th>
                 <th>Goal Date</th>
                 <th class="num">Goal Amt</th>
-                <th>Description</th>
+                <th class="col-wider">Description</th>
               </tr>
             </thead>
             <tbody id="rawBudgetsTableBody"></tbody>
           </table>
         </div>
+        <div id="rawBudgetsMoreBar" class="list-more-bar" hidden></div>
       </section>
 
       <div class="data-grid-2">
         <section class="data-card">
           <div class="data-card-header">
             <h3>Categories &amp; Sub-categories <span id="rawCatCount" class="count-pill tabular">0</span></h3>
+            <div class="raw-limit-control" data-raw-section="categories" role="group" aria-label="Categories rows to show">
+              <button type="button" class="seg-btn active" data-raw-section="categories" data-limit="10" aria-pressed="true">10</button>
+              <button type="button" class="seg-btn" data-raw-section="categories" data-limit="100" aria-pressed="false">100</button>
+              <button type="button" class="seg-btn" data-raw-section="categories" data-limit="all" aria-pressed="false">All</button>
+            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -433,30 +455,37 @@
                   <th>Level</th>
                   <th>ID</th>
                   <th>Parent</th>
-                  <th>Name</th>
-                  <th>Description</th>
+                  <th class="col-wide">Name</th>
+                  <th class="col-wider">Description</th>
                 </tr>
               </thead>
               <tbody id="rawCategoriesTableBody"></tbody>
             </table>
           </div>
+          <div id="rawCategoriesMoreBar" class="list-more-bar" hidden></div>
         </section>
 
         <section class="data-card">
           <div class="data-card-header">
             <h3>Bank Accounts <span id="rawAccCount" class="count-pill tabular">0</span></h3>
+            <div class="raw-limit-control" data-raw-section="accounts" role="group" aria-label="Bank Accounts rows to show">
+              <button type="button" class="seg-btn active" data-raw-section="accounts" data-limit="10" aria-pressed="true">10</button>
+              <button type="button" class="seg-btn" data-raw-section="accounts" data-limit="100" aria-pressed="false">100</button>
+              <button type="button" class="seg-btn" data-raw-section="accounts" data-limit="all" aria-pressed="false">All</button>
+            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>ID</th>
-                  <th>Name</th>
+                  <th class="col-wide">Name</th>
                 </tr>
               </thead>
               <tbody id="rawAccountsTableBody"></tbody>
             </table>
           </div>
+          <div id="rawAccountsMoreBar" class="list-more-bar" hidden></div>
         </section>
       </div>
 
@@ -464,6 +493,11 @@
         <section class="data-card">
           <div class="data-card-header">
             <h3>Monthly Plans <span id="rawMonthsCount" class="count-pill tabular">0</span></h3>
+            <div class="raw-limit-control" data-raw-section="months" role="group" aria-label="Monthly Plans rows to show">
+              <button type="button" class="seg-btn active" data-raw-section="months" data-limit="10" aria-pressed="true">10</button>
+              <button type="button" class="seg-btn" data-raw-section="months" data-limit="100" aria-pressed="false">100</button>
+              <button type="button" class="seg-btn" data-raw-section="months" data-limit="all" aria-pressed="false">All</button>
+            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -477,23 +511,30 @@
               <tbody id="rawMonthsTableBody"></tbody>
             </table>
           </div>
+          <div id="rawMonthsMoreBar" class="list-more-bar" hidden></div>
         </section>
 
         <section class="data-card">
           <div class="data-card-header">
-            <h3>Settings</h3>
+            <h3>Settings <span id="rawSettingsCount" class="count-pill tabular">0</span></h3>
+            <div class="raw-limit-control" data-raw-section="settings" role="group" aria-label="Settings rows to show">
+              <button type="button" class="seg-btn active" data-raw-section="settings" data-limit="10" aria-pressed="true">10</button>
+              <button type="button" class="seg-btn" data-raw-section="settings" data-limit="100" aria-pressed="false">100</button>
+              <button type="button" class="seg-btn" data-raw-section="settings" data-limit="all" aria-pressed="false">All</button>
+            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Key</th>
-                  <th>Value</th>
+                  <th class="col-wide">Value</th>
                 </tr>
               </thead>
               <tbody id="rawSettingsTableBody"></tbody>
             </table>
           </div>
+          <div id="rawSettingsMoreBar" class="list-more-bar" hidden></div>
         </section>
       </div>
     </div>
@@ -902,7 +943,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.8.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.8.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
