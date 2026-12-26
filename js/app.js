@@ -173,25 +173,58 @@
     const showNotes = Boolean(s.showNotes);
     const searchAmounts = Boolean(s.searchAmounts);
 
+    const densityClasses = ['density-compact', 'density-normal', 'density-comfortable'];
+    if (document.body?.classList) {
+      document.body.classList.remove(...densityClasses);
+      document.body.classList.add(`density-${density}`);
+    }
     const listEl = $('txListContainer');
-    listEl.classList.remove('density-compact', 'density-normal', 'density-comfortable');
+    listEl.classList.remove(...densityClasses);
     listEl.classList.add(`density-${density}`);
 
     $('quickShowNotesToggle').checked = showNotes;
     $('settingsShowNotesToggle').checked = showNotes;
     $('settingsSearchAmountsToggle').checked = searchAmounts;
 
-    const amtBtn = $('toggleSearchAmountsBtn');
-    amtBtn.setAttribute('aria-pressed', String(searchAmounts));
-    amtBtn.classList.toggle('btn-toggle-active', searchAmounts);
-    $('amountSearchSym').textContent = s.currency || '$';
     $('searchInput').placeholder = searchAmounts
-      ? 'Search description, vendor, amount, notes...'
-      : 'Search description, vendor, category, notes...';
+      ? 'Search description, vendor, amount, notes... (/)'
+      : 'Search description, vendor, category, notes... (/)';
 
     document.querySelectorAll('#densityControl .seg-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.density === density);
+      const active = btn.dataset.density === density;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
+  }
+
+  function renderActiveFilterChips() {
+    const { state, db } = CPL;
+    const f = state.filters;
+    const chips = [];
+    if (f.accountId) chips.push({ key: 'accountId', label: `Account: ${db.getAccountName(f.accountId) || f.accountId}` });
+    if (f.type) chips.push({ key: 'type', label: f.type === 'income' ? 'Type: Income' : 'Type: Expenses' });
+    if (f.highlight === 'yes') chips.push({ key: 'highlight', label: '⚑ Highlighted' });
+    else if (f.highlight === 'no') chips.push({ key: 'highlight', label: 'Not highlighted' });
+    if (f.categoryId) chips.push({ key: 'categoryId', label: `Category: ${db.getCategoryName(f.categoryId) || f.categoryId}` });
+    if (f.subcategoryId) chips.push({ key: 'subcategoryId', label: `Sub: ${db.getSubcategoryName(f.subcategoryId) || f.subcategoryId}` });
+    if (f.budgetId) chips.push({ key: 'budgetId', label: `Budget: ${db.getBudgetName(f.budgetId) || f.budgetId}` });
+    if (f.dateFrom) chips.push({ key: 'dateFrom', label: `From: ${formatDate(f.dateFrom)}` });
+    if (f.dateTo) chips.push({ key: 'dateTo', label: `To: ${formatDate(f.dateTo)}` });
+
+    const el = $('activeFilterChips');
+    if (!el) return;
+    if (!chips.length) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    const clearAllHtml = chips.length > 1
+      ? '<button type="button" class="filter-chip filter-chip-clear" data-clear-filter="all">Clear all</button>'
+      : '';
+    el.innerHTML = chips
+      .map((c) => `<button type="button" class="filter-chip" data-clear-filter="${c.key}" title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`)
+      .join('') + clearAllHtml;
   }
 
   function resetBulkDeleteConfirm() {
@@ -257,13 +290,13 @@
     badge.hidden = activeCount === 0;
     badge.textContent = String(activeCount);
     $('filterActiveText').textContent = activeCount > 0 ? `${activeCount} active filter${activeCount > 1 ? 's' : ''}` : '';
+    renderActiveFilterChips();
 
     const total = state.transactions.length;
     $('txCountLabel').textContent =
       filtered.length === total
         ? `${total} transaction${total === 1 ? '' : 's'}`
         : `Showing ${filtered.length} of ${total} transactions`;
-    $('storageBadge').textContent = state.usingFallback ? 'Local storage' : 'IndexedDB';
     const hlBtn = $('quickHighlightFilterBtn');
     const isHlActive = state.filters.highlight === 'yes';
     hlBtn.classList.toggle('btn-highlight-active', isHlActive);
@@ -475,9 +508,8 @@
     }
   }
 
-  function renderRawData() {
-    const { state, db } = CPL;
-    const wrap = Boolean(state.settings.rawWrap);
+  function syncRawWrapUI() {
+    const wrap = Boolean(CPL.state.settings.rawWrap);
     const viewEl = $('viewData');
     viewEl.classList.toggle('raw-wrap', wrap);
     viewEl.classList.toggle('raw-nowrap', !wrap);
@@ -486,167 +518,188 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', String(active));
     });
+  }
 
-    $('rawStorageLabel').textContent = state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
+  function renderRawSectionByKey(section) {
+    const { state, db } = CPL;
 
-    // Table 1: Transactions
-    const sortedTxs = [...state.transactions].sort(compareTransactionsDesc);
-    renderRawSection({
-      section: 'transactions',
-      items: sortedTxs,
-      tbodyId: 'rawTxTableBody',
-      countId: 'rawTxCount',
-      moreBarId: 'rawTxMoreBar',
-      emptyColspan: 14,
-      emptyText: 'No transactions saved yet.',
-      renderRow: (t) => {
-        const signedCents = t.type === 'income' ? t.amountCents : -t.amountCents;
-        return `
-          <tr>
-            <td class="tabular nowrap">${escapeHtml(t.date)}</td>
-            <td class="nowrap">${escapeHtml(t.type)}</td>
-            <td class="tabular nowrap num">${escapeHtml(centsToFixed(t.amountCents))}</td>
-            <td class="tabular nowrap num ${t.type === 'income' ? 'income-txt' : 'expense-txt'}">${escapeHtml(centsToFixed(signedCents))}</td>
-            <td class="col-wide">${escapeHtml(t.description || '—')}</td>
-            <td class="col-wide">${escapeHtml(t.vendor || '—')}</td>
-            <td class="nowrap">${escapeHtml(db.getAccountName(t.accountId) || '—')}</td>
-            <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
-            <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
-            <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
-            <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
-            <td class="nowrap">${t.highlighted ? 'Yes' : '—'}</td>
-            <td class="col-wider">${escapeHtml(t.notes || '—')}</td>
-            <td class="mono nowrap">${escapeHtml(t.id)}</td>
-          </tr>
-        `;
-      }
-    });
-
-    // Table 2: Budgets (Level 3 items)
-    const ym = state.budgetMonth || currentMonthISO();
-    const snap = CPL.budget.computeBudgetSnapshot(ym);
-    renderRawSection({
-      section: 'budgets',
-      items: snap.buckets,
-      tbodyId: 'rawBudgetsTableBody',
-      countId: 'rawBudgetCount',
-      moreBarId: 'rawBudgetsMoreBar',
-      emptyColspan: 14,
-      emptyText: 'No budget items',
-      renderRow: (b) => {
-        const modeLabel = b.allocType === 'fixed' ? `fixed/${b.allocPeriod}` : b.allocType;
-        const rawVal = b.allocType === 'fixed' ? centsToFixed(b.allocCentsRaw) : `${b.allocPct}%`;
-        const incPct = formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) || '—';
-        return `
-          <tr>
-            <td class="mono nowrap">${escapeHtml(b.id)}</td>
-            <td class="nowrap"><strong>${escapeHtml(b.catName)}</strong></td>
-            <td class="nowrap">${escapeHtml(b.subName)}</td>
-            <td class="col-wide">${escapeHtml(b.itemName)}</td>
-            <td class="nowrap">${escapeHtml(b.accountName)}</td>
-            <td class="mono nowrap">${escapeHtml(modeLabel)}</td>
-            <td class="tabular nowrap num">${escapeHtml(rawVal)}</td>
-            <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.monthlyAllocCents))}</td>
-            <td class="tabular nowrap num">${escapeHtml(incPct)}</td>
-            <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.prevCents))}</td>
-            <td class="tabular nowrap num ${b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : ''}">${escapeHtml(centsToFixed(b.liveCents))}</td>
-            <td class="tabular nowrap">${escapeHtml(b.goalDate || '—')}</td>
-            <td class="tabular nowrap num">${escapeHtml(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : '—')}</td>
-            <td class="col-wider">${escapeHtml(b.description || '—')}</td>
-          </tr>
-        `;
-      }
-    });
-
-    // Table 3: Categories & Sub-categories
-    const catEntries = [];
-    for (const c of state.categories) {
-      catEntries.push({ isCat: true, id: c.id, parent: '—', name: c.name, description: c.description || '—' });
-      for (const s of db.getSubcategoriesForCat(c.id)) {
-        catEntries.push({ isCat: false, id: s.id, parent: c.name, name: s.name, description: s.description || '—' });
-      }
+    if (section === 'transactions') {
+      const sortedTxs = [...state.transactions].sort(compareTransactionsDesc);
+      renderRawSection({
+        section: 'transactions',
+        items: sortedTxs,
+        tbodyId: 'rawTxTableBody',
+        countId: 'rawTxCount',
+        moreBarId: 'rawTxMoreBar',
+        emptyColspan: 14,
+        emptyText: 'No transactions saved yet.',
+        renderRow: (t) => {
+          const signedCents = t.type === 'income' ? t.amountCents : -t.amountCents;
+          return `
+            <tr>
+              <td class="tabular nowrap">${escapeHtml(t.date)}</td>
+              <td class="nowrap">${escapeHtml(t.type)}</td>
+              <td class="tabular nowrap num">${escapeHtml(centsToFixed(t.amountCents))}</td>
+              <td class="tabular nowrap num ${t.type === 'income' ? 'income-txt' : 'expense-txt'}">${escapeHtml(centsToFixed(signedCents))}</td>
+              <td class="col-wide">${escapeHtml(t.description || '—')}</td>
+              <td class="col-wide">${escapeHtml(t.vendor || '—')}</td>
+              <td class="nowrap">${escapeHtml(db.getAccountName(t.accountId) || '—')}</td>
+              <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
+              <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
+              <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
+              <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
+              <td class="nowrap">${t.highlighted ? 'Yes' : '—'}</td>
+              <td class="col-wider">${escapeHtml(t.notes || '—')}</td>
+              <td class="mono nowrap">${escapeHtml(t.id)}</td>
+            </tr>
+          `;
+        }
+      });
+      return;
     }
-    renderRawSection({
-      section: 'categories',
-      items: catEntries,
-      tbodyId: 'rawCategoriesTableBody',
-      countId: 'rawCatCount',
-      moreBarId: 'rawCategoriesMoreBar',
-      emptyColspan: 5,
-      emptyText: 'No categories',
-      renderRow: (e) => e.isCat
-        ? `
-          <tr>
-            <td class="nowrap"><strong>Category</strong></td>
-            <td class="mono nowrap">${escapeHtml(e.id)}</td>
-            <td class="text-muted">—</td>
-            <td class="col-wide"><strong>${escapeHtml(e.name)}</strong></td>
-            <td class="col-wider">${escapeHtml(e.description)}</td>
-          </tr>
-        `
-        : `
-          <tr>
-            <td class="nowrap text-muted">Sub-category</td>
-            <td class="mono nowrap">${escapeHtml(e.id)}</td>
-            <td class="nowrap">${escapeHtml(e.parent)}</td>
-            <td class="col-wide">${escapeHtml(e.name)}</td>
-            <td class="col-wider">${escapeHtml(e.description)}</td>
-          </tr>
-        `
-    });
 
-    // Table 4: Bank Accounts
-    renderRawSection({
-      section: 'accounts',
-      items: state.accounts,
-      tbodyId: 'rawAccountsTableBody',
-      countId: 'rawAccCount',
-      moreBarId: 'rawAccountsMoreBar',
-      emptyColspan: 2,
-      emptyText: 'No accounts',
-      renderRow: (a) => `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${escapeHtml(a.name)}</td></tr>`
-    });
+    if (section === 'budgets') {
+      const ym = state.budgetMonth || currentMonthISO();
+      const snap = CPL.budget.computeBudgetSnapshot(ym);
+      renderRawSection({
+        section: 'budgets',
+        items: snap.buckets,
+        tbodyId: 'rawBudgetsTableBody',
+        countId: 'rawBudgetCount',
+        moreBarId: 'rawBudgetsMoreBar',
+        emptyColspan: 14,
+        emptyText: 'No budget items',
+        renderRow: (b) => {
+          const modeLabel = b.allocType === 'fixed' ? `fixed/${b.allocPeriod}` : b.allocType;
+          const rawVal = b.allocType === 'fixed' ? centsToFixed(b.allocCentsRaw) : `${b.allocPct}%`;
+          const incPct = formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) || '—';
+          return `
+            <tr>
+              <td class="mono nowrap">${escapeHtml(b.id)}</td>
+              <td class="nowrap"><strong>${escapeHtml(b.catName)}</strong></td>
+              <td class="nowrap">${escapeHtml(b.subName)}</td>
+              <td class="col-wide">${escapeHtml(b.itemName)}</td>
+              <td class="nowrap">${escapeHtml(b.accountName)}</td>
+              <td class="mono nowrap">${escapeHtml(modeLabel)}</td>
+              <td class="tabular nowrap num">${escapeHtml(rawVal)}</td>
+              <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.monthlyAllocCents))}</td>
+              <td class="tabular nowrap num">${escapeHtml(incPct)}</td>
+              <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.prevCents))}</td>
+              <td class="tabular nowrap num ${b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : ''}">${escapeHtml(centsToFixed(b.liveCents))}</td>
+              <td class="tabular nowrap">${escapeHtml(b.goalDate || '—')}</td>
+              <td class="tabular nowrap num">${escapeHtml(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : '—')}</td>
+              <td class="col-wider">${escapeHtml(b.description || '—')}</td>
+            </tr>
+          `;
+        }
+      });
+      return;
+    }
 
-    // Table 5: Monthly Plans
-    const sortedMonths = [...state.months].sort((a, b) => b.ym.localeCompare(a.ym));
-    renderRawSection({
-      section: 'months',
-      items: sortedMonths,
-      tbodyId: 'rawMonthsTableBody',
-      countId: 'rawMonthsCount',
-      moreBarId: 'rawMonthsMoreBar',
-      emptyColspan: 3,
-      emptyText: 'No monthly overrides yet',
-      renderRow: (m) => {
-        const incText = Number.isFinite(m.incomeCents) ? centsToFixed(m.incomeCents) : '(default)';
-        const carryCount = m.prevBalancesCents ? Object.keys(m.prevBalancesCents).length : 0;
-        return `
-          <tr>
-            <td class="mono nowrap">${escapeHtml(m.ym)}</td>
-            <td class="tabular nowrap num">${escapeHtml(incText)}</td>
-            <td class="tabular nowrap num">${carryCount}</td>
-          </tr>
-        `;
+    if (section === 'categories') {
+      const catEntries = [];
+      for (const c of state.categories) {
+        catEntries.push({ isCat: true, id: c.id, parent: '—', name: c.name, description: c.description || '—' });
+        for (const s of db.getSubcategoriesForCat(c.id)) {
+          catEntries.push({ isCat: false, id: s.id, parent: c.name, name: s.name, description: s.description || '—' });
+        }
       }
-    });
+      renderRawSection({
+        section: 'categories',
+        items: catEntries,
+        tbodyId: 'rawCategoriesTableBody',
+        countId: 'rawCatCount',
+        moreBarId: 'rawCategoriesMoreBar',
+        emptyColspan: 5,
+        emptyText: 'No categories',
+        renderRow: (e) => e.isCat
+          ? `
+            <tr>
+              <td class="nowrap"><strong>Category</strong></td>
+              <td class="mono nowrap">${escapeHtml(e.id)}</td>
+              <td class="text-muted">—</td>
+              <td class="col-wide"><strong>${escapeHtml(e.name)}</strong></td>
+              <td class="col-wider">${escapeHtml(e.description)}</td>
+            </tr>
+          `
+          : `
+            <tr>
+              <td class="nowrap text-muted">Sub-category</td>
+              <td class="mono nowrap">${escapeHtml(e.id)}</td>
+              <td class="nowrap">${escapeHtml(e.parent)}</td>
+              <td class="col-wide">${escapeHtml(e.name)}</td>
+              <td class="col-wider">${escapeHtml(e.description)}</td>
+            </tr>
+          `
+      });
+      return;
+    }
 
-    // Table 6: Settings
-    const settingRows = [
-      ['appVersion', APP_VERSION],
-      ['schemaVersion', String(CPL.config.SCHEMA_VERSION)],
-      ['storage', state.usingFallback ? 'localStorage' : `IndexedDB (${DB_NAME})`],
-      ...Object.entries(state.settings).map(([k, v]) => [k, String(v)])
-    ];
-    renderRawSection({
-      section: 'settings',
-      items: settingRows,
-      tbodyId: 'rawSettingsTableBody',
-      countId: 'rawSettingsCount',
-      moreBarId: 'rawSettingsMoreBar',
-      emptyColspan: 2,
-      emptyText: 'No settings',
-      renderRow: ([k, v]) => `<tr><td class="mono nowrap">${escapeHtml(k)}</td><td class="mono col-wide">${escapeHtml(v)}</td></tr>`
-    });
+    if (section === 'accounts') {
+      renderRawSection({
+        section: 'accounts',
+        items: state.accounts,
+        tbodyId: 'rawAccountsTableBody',
+        countId: 'rawAccCount',
+        moreBarId: 'rawAccountsMoreBar',
+        emptyColspan: 2,
+        emptyText: 'No accounts',
+        renderRow: (a) => `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${escapeHtml(a.name)}</td></tr>`
+      });
+      return;
+    }
+
+    if (section === 'months') {
+      const sortedMonths = [...state.months].sort((a, b) => b.ym.localeCompare(a.ym));
+      renderRawSection({
+        section: 'months',
+        items: sortedMonths,
+        tbodyId: 'rawMonthsTableBody',
+        countId: 'rawMonthsCount',
+        moreBarId: 'rawMonthsMoreBar',
+        emptyColspan: 3,
+        emptyText: 'No monthly overrides yet',
+        renderRow: (m) => {
+          const incText = Number.isFinite(m.incomeCents) ? centsToFixed(m.incomeCents) : '(default)';
+          const carryCount = m.prevBalancesCents ? Object.keys(m.prevBalancesCents).length : 0;
+          return `
+            <tr>
+              <td class="mono nowrap">${escapeHtml(m.ym)}</td>
+              <td class="tabular nowrap num">${escapeHtml(incText)}</td>
+              <td class="tabular nowrap num">${carryCount}</td>
+            </tr>
+          `;
+        }
+      });
+      return;
+    }
+
+    if (section === 'settings') {
+      const settingRows = [
+        ['appVersion', APP_VERSION],
+        ['schemaVersion', String(CPL.config.SCHEMA_VERSION)],
+        ['storage', state.usingFallback ? 'localStorage' : `IndexedDB (${DB_NAME})`],
+        ...Object.entries(state.settings).map(([k, v]) => [k, String(v)])
+      ];
+      renderRawSection({
+        section: 'settings',
+        items: settingRows,
+        tbodyId: 'rawSettingsTableBody',
+        countId: 'rawSettingsCount',
+        moreBarId: 'rawSettingsMoreBar',
+        emptyColspan: 2,
+        emptyText: 'No settings',
+        renderRow: ([k, v]) => `<tr><td class="mono nowrap">${escapeHtml(k)}</td><td class="mono col-wide">${escapeHtml(v)}</td></tr>`
+      });
+    }
+  }
+
+  function renderRawData() {
+    syncRawWrapUI();
+    $('rawStorageLabel').textContent = CPL.state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
+    for (const sec of ['transactions', 'budgets', 'categories', 'accounts', 'months', 'settings']) {
+      renderRawSectionByKey(sec);
+    }
   }
 
   function renderAll() {
@@ -1072,6 +1125,7 @@
       btn.setAttribute('aria-selected', String(active));
     });
     $('tabAccounts').hidden = tabName !== 'accounts';
+    $('tabDisplay').hidden = tabName !== 'display';
     $('tabData').hidden = tabName !== 'data';
   }
 
@@ -1316,7 +1370,11 @@
     $('viewData').addEventListener('click', (e) => {
       const wrapBtn = e.target.closest('#rawWrapControl .seg-btn[data-raw-wrap]');
       if (wrapBtn) {
-        updateSetting('rawWrap', wrapBtn.dataset.rawWrap === 'true');
+        const nextWrap = wrapBtn.dataset.rawWrap === 'true';
+        CPL.state.settings.rawWrap = nextWrap;
+        CPL.db.saveSetting('rawWrap', nextWrap);
+        syncRawWrapUI();
+        renderRawSectionByKey('settings');
         return;
       }
       const limitBtn = e.target.closest('button[data-raw-section][data-limit]');
@@ -1324,7 +1382,23 @@
         const { rawSection, limit } = limitBtn.dataset;
         if (!CPL.state.rawLimits) CPL.state.rawLimits = {};
         CPL.state.rawLimits[rawSection] = limit === 'all' ? 'all' : (Number(limit) || 10);
-        renderRawData();
+        renderRawSectionByKey(rawSection);
+      }
+    });
+
+    // Desktop keyboard shortcuts: '/' focuses search on Transactions, 'n' opens Add Transaction
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+      if ($('txDialog').open || $('bulkDialog').open || $('budgetDialog').open || $('manageDialog').open) return;
+
+      if (e.key === '/' && CPL.state.activeView === 'transactions') {
+        e.preventDefault();
+        $('searchInput').focus();
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        openTxModal();
       }
     });
   }
@@ -1378,6 +1452,40 @@
     $('searchInput').addEventListener('input', (e) => {
       CPL.state.filters.query = e.target.value;
       debouncedSearch();
+    });
+
+    $('activeFilterChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('button[data-clear-filter]');
+      if (!chip) return;
+      const key = chip.dataset.clearFilter;
+      if (key === 'all') {
+        clearFilters();
+        return;
+      }
+      const f = CPL.state.filters;
+      f[key] = '';
+      if (key === 'categoryId') {
+        f.subcategoryId = '';
+        f.budgetId = '';
+        $('filterCategory').value = '';
+        renderFilterSubcategoryDropdown();
+      } else if (key === 'subcategoryId') {
+        f.budgetId = '';
+        $('filterSubcategory').value = '';
+        renderFilterBudgetItemDropdown();
+      } else {
+        const elMap = {
+          accountId: 'filterAccount',
+          type: 'filterType',
+          highlight: 'filterHighlight',
+          budgetId: 'filterBudgetItem',
+          dateFrom: 'filterDateFrom',
+          dateTo: 'filterDateTo'
+        };
+        if (elMap[key]) $(elMap[key]).value = '';
+      }
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderTransactions();
     });
 
     $('toggleFiltersBtn').addEventListener('click', () => {
@@ -1470,7 +1578,7 @@
       const mode = btn.dataset.budgetView;
       const s = CPL.state.settings;
       s.budgetViewMode = mode;
-      s.budgetCompact = mode === 'compact';
+      s.budgetCompact = mode === 'minimal';
       s.budgetShowDescriptions = mode === 'descriptions' || mode === 'details';
       s.budgetShowDetails = mode === 'details';
       await Promise.all([
@@ -1479,37 +1587,48 @@
         CPL.db.saveSetting('budgetShowDescriptions', s.budgetShowDescriptions),
         CPL.db.saveSetting('budgetShowDetails', s.budgetShowDetails)
       ]);
-      B.renderBudgets();
+      B.renderBudgetList();
     });
-    $('toggleBudgetChartBtn').addEventListener('click', () => {
-      updateSetting('budgetChartCollapsed', !CPL.state.settings.budgetChartCollapsed);
+    $('toggleBudgetChartBtn').addEventListener('click', async () => {
+      const next = !CPL.state.settings.budgetChartCollapsed;
+      CPL.state.settings.budgetChartCollapsed = next;
+      await CPL.db.saveSetting('budgetChartCollapsed', next);
+      B.renderBudgetChart();
     });
-    $('toggleBudgetAccountsBtn').addEventListener('click', () => {
-      updateSetting('budgetAccountsCollapsed', !CPL.state.settings.budgetAccountsCollapsed);
+    $('toggleBudgetAccountsBtn').addEventListener('click', async () => {
+      const next = !CPL.state.settings.budgetAccountsCollapsed;
+      CPL.state.settings.budgetAccountsCollapsed = next;
+      await CPL.db.saveSetting('budgetAccountsCollapsed', next);
+      B.renderBudgetAccounts();
     });
     $('budgetHideZeroToggle').addEventListener('change', (e) => {
       CPL.state.budgetHideZero = e.target.checked;
-      B.renderBudgets();
+      B.renderBudgetList();
     });
     $('budgetOnlyHighlightedToggle').addEventListener('change', (e) => {
       CPL.state.budgetOnlyHighlighted = e.target.checked;
-      B.renderBudgets();
+      B.renderBudgetList();
     });
-    $('budgetSortSelect').addEventListener('change', (e) => updateSetting('budgetSort', e.target.value));
+    $('budgetSortSelect').addEventListener('change', async (e) => {
+      CPL.state.settings.budgetSort = e.target.value;
+      await CPL.db.saveSetting('budgetSort', e.target.value);
+      B.renderBudgetChart();
+      B.renderBudgetList();
+    });
 
     $('budgetCollapseAllBtn').addEventListener('click', () => {
       const ids = CPL.state.categories.map((c) => c.id);
       const allCollapsed = ids.length > 0 && ids.every((id) => CPL.state.budgetCollapsedCatIds.has(id));
       if (allCollapsed) CPL.state.budgetCollapsedCatIds.clear();
       else ids.forEach((id) => CPL.state.budgetCollapsedCatIds.add(id));
-      B.renderBudgets();
+      B.renderBudgetList();
     });
 
     $('budgetChartModeControl').addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn || !btn.dataset.chartMode) return;
       CPL.state.budgetChartMode = btn.dataset.chartMode;
-      B.renderBudgets();
+      B.renderBudgetChart();
     });
 
     const saveIncomeDebounced = debounce((rawVal) => {
@@ -1536,7 +1655,7 @@
       if (action === 'toggle-cat') {
         if (CPL.state.budgetCollapsedCatIds.has(catId)) CPL.state.budgetCollapsedCatIds.delete(catId);
         else CPL.state.budgetCollapsedCatIds.add(catId);
-        B.renderBudgets();
+        B.renderBudgetList();
       } else {
         B.openBudgetItemModal({ mode: action, catId, subId, budgetId });
       }
@@ -1569,10 +1688,6 @@
 
     $('quickShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
     $('settingsShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
-    $('toggleSearchAmountsBtn').addEventListener('click', () => {
-      const next = !CPL.state.settings.searchAmounts;
-      updateSetting('searchAmounts', next, next ? 'Search includes amounts' : 'Search excludes amounts');
-    });
     $('settingsSearchAmountsToggle').addEventListener('change', (e) => {
       updateSetting('searchAmounts', e.target.checked, e.target.checked ? 'Search includes amounts' : 'Search excludes amounts');
     });
@@ -1580,7 +1695,7 @@
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
       const d = btn.dataset.density;
-      updateSetting('density', d, `Line thickness: ${d.charAt(0).toUpperCase() + d.slice(1)}`);
+      updateSetting('density', d, `Spacing: ${d.charAt(0).toUpperCase() + d.slice(1)}`);
     });
 
     document.querySelectorAll('.tab-btn').forEach((btn) => {

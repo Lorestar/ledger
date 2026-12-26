@@ -31,8 +31,8 @@
   --expense-bg: #fff1f2;
   --danger: #dc2626;
   --danger-hover: #b91c1c;
-  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
-  --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.1);
+  --shadow-sm: none;
+  --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.12);
   --shadow-lg: 0 18px 40px rgba(17, 24, 39, 0.16);
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -71,14 +71,12 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 .tabular { font-variant-numeric: tabular-nums; }
 .text-muted { color: var(--text-muted); }
 
-/* Sticky frosted-glass header: stays visible while scrolling through long lists */
+/* Sticky solid header: crisp, zero GPU blur cost when scrolling on mobile */
 .app-header {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
 
@@ -244,7 +242,33 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 }
 .textarea { min-height: 76px; resize: vertical; }
 
-.amount-search-btn { padding: 0 10px; font-size: 0.8125rem; gap: 4px; }
+.active-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #99f6e4;
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.filter-chip:hover { background: #ccfbf1; }
+.filter-chip-x { font-size: 0.9em; opacity: 0.75; }
+.filter-chip-clear {
+  border-color: var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+.filter-chip-clear:hover { background: var(--bg); }
 
 .filter-badge {
   display: inline-flex;
@@ -315,7 +339,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   background: var(--primary-soft);
   border: 1px solid #99f6e4;
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
 }
 .bulk-bar-left {
   display: flex;
@@ -329,17 +352,19 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 
 /*
   Transactions List & Density Modes
-  contain: layout style tells the browser each row's internal layout won't affect
-  outside elements, speeding up painting/scrolling when there are hundreds of rows.
+  content-visibility: auto skips off-screen group painting on long ledgers.
 */
 .tx-list {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
   overflow: hidden;
 }
 
+.tx-date-group {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
 .tx-date-group + .tx-date-group {
   border-top: 1px solid var(--border);
 }
@@ -588,9 +613,7 @@ dialog.modal[open] {
   animation: modalIn 0.16s ease-out;
 }
 dialog.modal::backdrop {
-  background: rgba(17, 24, 39, 0.42);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: rgba(17, 24, 39, 0.45);
 }
 
 @keyframes modalIn {
@@ -643,16 +666,16 @@ dialog.modal::backdrop {
 }
 .type-btn {
   min-height: 36px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
   font-weight: 600;
   font-size: 0.875rem;
   color: var(--text-muted);
-  transition: all 0.14s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
-.type-btn.active-expense { background: var(--surface); color: var(--expense); box-shadow: var(--shadow-sm); }
-.type-btn.active-income { background: var(--surface); color: var(--income); box-shadow: var(--shadow-sm); }
+.type-btn.active-expense { background: var(--surface); border-color: var(--border); color: var(--expense); }
+.type-btn.active-income { background: var(--surface); border-color: var(--border); color: var(--income); }
 
 .amount-group { position: relative; display: flex; align-items: center; }
 .currency-prefix {
@@ -772,15 +795,15 @@ dialog.modal::backdrop {
 }
 .seg-btn {
   min-height: 32px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--text-muted);
-  transition: all 0.14s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
-.seg-btn.active { background: var(--surface); color: var(--primary); box-shadow: var(--shadow-sm); }
+.seg-btn.active { background: var(--surface); border-color: var(--border); color: var(--primary); }
 
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 2px; }
 .setting-row-text { display: flex; flex-direction: column; gap: 2px; }
@@ -835,12 +858,12 @@ dialog.modal::backdrop {
   font-size: 0.83rem;
 }
 
-/* Toast (top-center so it never collides with bottom sheets/modals) */
+/* Toast (bottom-center above safe-area so it never overlaps the header or nav bar) */
 .toast {
   position: fixed;
   left: 50%;
-  top: 64px;
-  transform: translateX(-50%) translateY(-10px);
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(10px);
   background: #111827;
   color: #ffffff;
   padding: 9px 16px;
@@ -853,6 +876,9 @@ dialog.modal::backdrop {
   transition: opacity 0.18s ease, transform 0.18s ease;
   z-index: 100;
   white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
@@ -1182,9 +1208,8 @@ dialog.modal::backdrop {
   flex-direction: column;
   gap: 9px;
 }
-.budget-list.is-compact {
-  gap: 6px;
-}
+body.density-compact .budget-list { gap: 6px; }
+body.density-comfortable .budget-list { gap: 13px; }
 
 /* Subtle column header aligned directly over the right-hand Monthly / Live columns */
 .budget-col-head {
@@ -1200,7 +1225,7 @@ dialog.modal::backdrop {
   color: var(--text-muted);
   margin-bottom: -4px;
 }
-.budget-list.is-compact .budget-col-head {
+body.density-compact .budget-col-head {
   padding: 0 11px 0 15px;
   margin-bottom: -2px;
 }
@@ -1210,9 +1235,10 @@ dialog.modal::backdrop {
   background: var(--surface);
   border: 1px solid #cbd5e1;
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
   overflow: hidden;
   contain: layout style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 }
 .budget-group-header {
   display: flex;
@@ -1223,9 +1249,8 @@ dialog.modal::backdrop {
   background: #134e4a;
   color: #ffffff;
 }
-.budget-list.is-compact .budget-group-header {
-  padding: 5px 10px;
-}
+body.density-compact .budget-group-header { padding: 5px 10px; }
+body.density-comfortable .budget-group-header { padding: 11px 15px; }
 .budget-group-toggle {
   display: flex;
   align-items: center;
@@ -1276,9 +1301,8 @@ dialog.modal::backdrop {
   letter-spacing: -0.015em;
   color: #ffffff;
 }
-.budget-list.is-compact .budget-group-header h3 {
-  font-size: 0.86rem;
-}
+body.density-compact .budget-group-header h3 { font-size: 0.86rem; }
+body.density-comfortable .budget-group-header h3 { font-size: 0.98rem; }
 .budget-group-desc {
   font-size: 0.74rem;
   color: var(--text-muted);
@@ -1298,9 +1322,7 @@ dialog.modal::backdrop {
   color: var(--text-secondary);
   white-space: nowrap;
 }
-.budget-list.is-compact .budget-group-stats {
-  font-size: 0.71rem;
-}
+body.density-compact .budget-group-stats { font-size: 0.71rem; }
 .budget-group-header .budget-group-stats {
   color: rgba(255, 255, 255, 0.86);
 }
@@ -1339,9 +1361,8 @@ dialog.modal::backdrop {
   border-left: 3px solid #115e59;
   border-bottom: 1px solid #e2e8f0;
 }
-.budget-list.is-compact .budget-sub-header {
-  padding: 3px 10px 3px 12px;
-}
+body.density-compact .budget-sub-header { padding: 3px 10px 3px 12px; }
+body.density-comfortable .budget-sub-header { padding: 8px 14px 8px 15px; }
 .budget-sub-title-row {
   display: flex;
   flex-wrap: wrap;
@@ -1355,9 +1376,8 @@ dialog.modal::backdrop {
   font-weight: 700;
   color: #1e293b;
 }
-.budget-list.is-compact .budget-sub-header h4 {
-  font-size: 0.78rem;
-}
+body.density-compact .budget-sub-header h4 { font-size: 0.78rem; }
+body.density-comfortable .budget-sub-header h4 { font-size: 0.87rem; }
 .budget-sub-empty {
   padding: 7px 12px 7px 18px;
   font-size: 0.77rem;
@@ -1380,11 +1400,15 @@ dialog.modal::backdrop {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  transition: background 0.12s ease;
+  transition: background-color 0.12s ease;
 }
-.budget-list.is-compact .budget-row {
+body.density-compact .budget-row {
   padding: 4px 11px 4px 14px;
   gap: 2px;
+}
+body.density-comfortable .budget-row {
+  padding: 11px 15px 11px 18px;
+  gap: 6px;
 }
 .budget-row:last-child { border-bottom: none; }
 .budget-row:hover { background: #f8fafc; }
@@ -1397,8 +1421,8 @@ dialog.modal::backdrop {
   flex-shrink: 0;
   text-align: right;
 }
-.budget-list.is-compact .budget-row-figures {
-  grid-template-columns: 80px 78px;
+body.density-compact .budget-row-figures {
+  grid-template-columns: 82px 78px;
   gap: 8px;
 }
 .budget-row-alloc-col {
@@ -1418,7 +1442,7 @@ dialog.modal::backdrop {
   font-weight: 500;
   color: var(--text-muted);
 }
-.budget-list.is-compact .budget-mo-suffix {
+.budget-list.view-minimal .budget-mo-suffix {
   display: none;
 }
 .budget-row-alloc-pct {
@@ -1426,15 +1450,18 @@ dialog.modal::backdrop {
   color: var(--text-muted);
   white-space: nowrap;
 }
-.budget-list.is-compact .budget-row-name {
-  font-size: 0.83rem;
-}
-.budget-list.is-compact .budget-row-alloc-amt {
-  font-size: 0.81rem;
-}
-.budget-list.is-compact .budget-live {
-  font-size: 0.85rem;
-}
+body.density-compact .budget-row-name { font-size: 0.83rem; }
+body.density-compact .budget-row-alloc-amt { font-size: 0.81rem; }
+body.density-compact .budget-live { font-size: 0.85rem; }
+body.density-comfortable .budget-row-name { font-size: 0.94rem; }
+body.density-comfortable .budget-row-alloc-amt { font-size: 0.88rem; }
+body.density-comfortable .budget-live { font-size: 0.96rem; }
+
+/* Raw Data global density spacing */
+body.density-compact .data-table th,
+body.density-compact .data-table td { padding: 4px 9px; font-size: 0.77rem; }
+body.density-comfortable .data-table th,
+body.density-comfortable .data-table td { padding: 9px 13px; font-size: 0.84rem; }
 
 .budget-account-pill {
   display: inline-flex;
@@ -1802,7 +1829,6 @@ dialog.modal::backdrop {
 @media (max-width: 600px) {
   .header-add-btn { display: none; }
   .fab { display: grid; }
-  .amount-search-label { display: none; }
   .summary-grid { gap: 8px; }
   .summary-card { padding: 10px; }
   .summary-value { font-size: 0.95rem; }
@@ -1815,10 +1841,16 @@ dialog.modal::backdrop {
   .budget-chart-toggle { width: 100%; min-width: 0; }
   .budget-controls-left { width: 100%; }
   .budget-view-toggle { width: 100%; }
-  .budget-view-toggle .seg-btn { padding: 0 6px; font-size: 0.73rem; }
+  .budget-view-toggle .seg-btn { min-height: 36px; padding: 0 6px; font-size: 0.76rem; }
+  .raw-wrap-control .seg-btn,
+  .raw-limit-control .seg-btn { min-height: 34px; padding: 0 10px; font-size: 0.76rem; }
+  .btn-xs { min-height: 34px; padding: 0 10px; }
+  .inline-toggle { min-height: 34px; }
+  .filter-chip { min-height: 32px; padding: 3px 10px; }
   .budget-group-info { flex-direction: column; align-items: flex-start; gap: 1px; }
   .budget-row-figures { grid-template-columns: 78px 74px; gap: 6px; }
-  .budget-list.is-compact .budget-row-figures { grid-template-columns: 70px 68px; gap: 6px; }
+  body.density-compact .budget-row-figures { grid-template-columns: 70px 68px; gap: 6px; }
+  .toast { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
 
   dialog.modal {
     width: 100vw;
@@ -1831,6 +1863,14 @@ dialog.modal::backdrop {
     border-radius: 0;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

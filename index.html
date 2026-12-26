@@ -54,12 +54,12 @@
         <h1>Clear Path Ledger</h1>
       </div>
       <div class="header-actions">
-        <button type="button" id="openManageBtn" class="btn" aria-label="Manage accounts and settings">
+        <button type="button" id="openManageBtn" class="btn" aria-label="Settings, accounts, and backups">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
-          Manage
+          Settings
         </button>
         <button type="button" id="headerAddBtn" class="btn btn-primary header-add-btn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
@@ -141,9 +141,6 @@
             </span>
             <input id="searchInput" type="search" class="input" placeholder="Search description, vendor, amount, notes..." autocomplete="off" />
           </div>
-          <button type="button" id="toggleSearchAmountsBtn" class="btn amount-search-btn btn-toggle-active" aria-pressed="true" title="Include transaction amounts in search">
-            <span id="amountSearchSym">$</span><span class="amount-search-label">Amounts</span>
-          </button>
           <button type="button" id="toggleFiltersBtn" class="btn" aria-expanded="false" aria-controls="filtersPanel">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
@@ -152,6 +149,8 @@
             <span id="filterCountBadge" class="filter-badge" hidden>0</span>
           </button>
         </div>
+
+        <div id="activeFilterChips" class="active-filter-chips" aria-label="Active filters" hidden></div>
 
         <div id="filtersPanel" class="filters-panel" hidden>
           <div class="filter-field">
@@ -210,7 +209,6 @@
             Show notes
           </label>
           <button type="button" id="toggleSelectModeBtn" class="btn btn-xs" hidden>Select</button>
-          <span id="storageBadge" title="Data stored locally on this device">Local database</span>
         </div>
       </div>
 
@@ -320,7 +318,7 @@
       <div class="budget-controls-row">
         <div class="budget-controls-left">
           <div id="budgetViewModeControl" class="segmented-4 budget-view-toggle" role="group" aria-label="Budget detail level">
-            <button type="button" class="seg-btn" data-budget-view="compact" aria-pressed="false" title="Tightest 1-line scan: names, monthly budget &amp; live balance">Compact</button>
+            <button type="button" class="seg-btn" data-budget-view="minimal" aria-pressed="false" title="Minimal scan: names, monthly budget &amp; live balance">Minimal</button>
             <button type="button" class="seg-btn active" data-budget-view="standard" aria-pressed="true" title="Clean overview with account &amp; goal tags">Standard</button>
             <button type="button" class="seg-btn" data-budget-view="descriptions" aria-pressed="false" title="Standard view plus descriptions">Desc</button>
             <button type="button" class="seg-btn" data-budget-view="details" aria-pressed="false" title="Full breakdown: descriptions, goal planner, Last mo / Txns, 3-month spend &amp; progress bars">Details</button>
@@ -744,6 +742,9 @@
               <input id="budgetAllocValue" type="text" autocomplete="off" placeholder="0.00 or 120+45.50" class="tabular" />
             </div>
           </div>
+          <div class="field full">
+            <p class="hint-text">Start of month = End of last month + Monthly budget (editing either updates the other).</p>
+          </div>
           <div class="field">
             <label id="budgetPrevLabel" for="budgetPrevBalance">End of last month</label>
             <div class="budget-input-group">
@@ -813,15 +814,16 @@
     </form>
   </dialog>
 
-  <!-- Manage & Settings Dialog -->
+  <!-- Settings Dialog (Accounts, Display, Backup & Data) -->
   <dialog id="manageDialog" class="modal" aria-labelledby="manageModalTitle">
     <div class="modal-header">
-      <h2 id="manageModalTitle">Manage & Settings</h2>
+      <h2 id="manageModalTitle">Settings</h2>
       <button type="button" id="closeManageModalBtn" class="btn btn-ghost btn-sm" aria-label="Close">✕</button>
     </div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="accounts" role="tab" aria-selected="true">Accounts</button>
-      <button type="button" class="tab-btn" data-tab="data" role="tab" aria-selected="false">Settings & Backup</button>
+      <button type="button" class="tab-btn" data-tab="display" role="tab" aria-selected="false">Display</button>
+      <button type="button" class="tab-btn" data-tab="data" role="tab" aria-selected="false">Backup &amp; Data</button>
     </div>
     <div class="modal-body">
       <div id="tabAccounts" class="tab-panel">
@@ -832,12 +834,12 @@
         <div id="accountsList" class="manage-list"></div>
       </div>
 
-      <div id="tabData" class="tab-panel" hidden>
+      <div id="tabDisplay" class="tab-panel" hidden>
         <div class="settings-section">
-          <h3>Display & Search</h3>
+          <h3>Spacing &amp; Density</h3>
           <div class="field">
-            <label>Transaction line thickness</label>
-            <div id="densityControl" class="segmented-3" role="group" aria-label="Transaction line thickness">
+            <label>Row spacing (Transactions, Budgets &amp; Raw Data)</label>
+            <div id="densityControl" class="segmented-3" role="group" aria-label="App spacing and density">
               <button type="button" class="seg-btn" data-density="compact">Compact</button>
               <button type="button" class="seg-btn" data-density="normal">Normal</button>
               <button type="button" class="seg-btn" data-density="comfortable">Comfortable</button>
@@ -856,7 +858,7 @@
           <div class="setting-row">
             <div class="setting-row-text">
               <span class="setting-row-title">Include amounts in search</span>
-              <p>Match transaction amounts when typing in the search bar</p>
+              <p>Match transaction amounts when typing digits in the search bar</p>
             </div>
             <label class="switch">
               <input id="settingsSearchAmountsToggle" type="checkbox" />
@@ -880,6 +882,26 @@
           </div>
         </div>
 
+        <div class="settings-section">
+          <h3>About</h3>
+          <div class="about-rows">
+            <div class="about-row">
+              <span class="text-muted">App Version</span>
+              <span id="aboutVersion" class="tabular mono">v2.9.0</span>
+            </div>
+            <div class="about-row">
+              <span class="text-muted">Storage</span>
+              <span id="aboutStorage" class="mono">IndexedDB</span>
+            </div>
+            <div class="about-row">
+              <span class="text-muted">Saved Data</span>
+              <span id="aboutRecords" class="tabular">0 transactions</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="tabData" class="tab-panel" hidden>
         <div class="settings-section">
           <h3>Export Data</h3>
           <p>Download your transactions or budgets for spreadsheet editing (CSV), or a complete backup including everything (JSON).</p>
@@ -934,24 +956,6 @@
             <div class="backup-actions">
               <button type="button" id="confirmResetBtn" class="btn btn-danger-solid btn-sm" disabled>Yes, Reset Everything</button>
               <button type="button" id="cancelResetBtn" class="btn btn-ghost btn-sm">Cancel</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="settings-section">
-          <h3>About</h3>
-          <div class="about-rows">
-            <div class="about-row">
-              <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.8.1</span>
-            </div>
-            <div class="about-row">
-              <span class="text-muted">Storage</span>
-              <span id="aboutStorage" class="mono">IndexedDB</span>
-            </div>
-            <div class="about-row">
-              <span class="text-muted">Saved Data</span>
-              <span id="aboutRecords" class="tabular">0 transactions</span>
             </div>
           </div>
         </div>

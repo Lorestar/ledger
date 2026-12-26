@@ -535,11 +535,12 @@
 
   function getBudgetViewMode(settings = CPL.state.settings) {
     const m = settings?.budgetViewMode;
-    if (m === 'compact' || m === 'standard' || m === 'descriptions' || m === 'details') return m;
+    if (m === 'minimal' || m === 'standard' || m === 'descriptions' || m === 'details') return m;
+    if (m === 'compact') return 'minimal';
     // Backwards-compatible fallback for saved data/backups from v2.7.x and earlier
     if (settings?.budgetShowDetails) return 'details';
     if (settings?.budgetShowDescriptions) return 'descriptions';
-    if (settings?.budgetCompact) return 'compact';
+    if (settings?.budgetCompact) return 'minimal';
     return 'standard';
   }
 
@@ -557,7 +558,7 @@
   // -------------------------------------------------------------------------
   // 3. Chart, Account Totals & 3-Level Budgets List Rendering
   // -------------------------------------------------------------------------
-  function renderBudgetChart(snap) {
+  function renderBudgetChart(snap = null) {
     const collapsed = Boolean(CPL.state.settings.budgetChartCollapsed);
     const card = $('budgetChartCard');
     const toggleBtn = $('toggleBudgetChartBtn');
@@ -569,6 +570,7 @@
     if (body) body.hidden = collapsed;
     if (collapsed) return;
 
+    const s = snap || computeBudgetSnapshot(CPL.state.budgetMonth || currentMonthISO());
     const mode = CPL.state.budgetChartMode || 'category';
     const sortMode = getBudgetSortMode();
     document.querySelectorAll('#budgetChartModeControl .seg-btn').forEach((btn) => {
@@ -577,37 +579,37 @@
 
     let rawSlices = [];
     if (mode === 'category') {
-      rawSlices = snap.groups.map((g) => ({ label: g.cat.name, cents: g.allocCents }));
+      rawSlices = s.groups.map((g) => ({ label: g.cat.name, cents: g.allocCents }));
     } else if (mode === 'subcategory') {
-      for (const g of snap.groups) {
+      for (const g of s.groups) {
         for (const sg of g.subgroups) {
           rawSlices.push({ label: `${g.cat.name} › ${sg.subName}`, cents: sg.allocCents });
         }
       }
     } else {
-      rawSlices = snap.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents }));
+      rawSlices = s.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents }));
     }
 
     const slices = sortBudgetByMode(
-      rawSlices.filter((s) => s.cents > 0),
+      rawSlices.filter((sl) => sl.cents > 0),
       sortMode,
-      (s) => s.label,
-      (s) => s.cents
+      (sl) => sl.label,
+      (sl) => sl.cents
     );
     if (!slices.length) {
       body.innerHTML = `<div class="grid-empty-cell hint-text">Allocate a monthly budget to any item below to see your ${escapeHtml(mode)} breakdown graph.</div>`;
       return;
     }
 
-    const totalAlloc = slices.reduce((sum, s) => sum + s.cents, 0);
-    const maxSlice = Math.max(...slices.map((s) => s.cents), 1);
+    const totalAlloc = slices.reduce((sum, sl) => sum + sl.cents, 0);
+    const maxSlice = Math.max(...slices.map((sl) => sl.cents), 1);
     const radius = 56;
     const circumference = 2 * Math.PI * radius;
     let offset = 0;
 
     const svgSegments = slices
-      .map((s, idx) => {
-        const frac = s.cents / totalAlloc;
+      .map((sl, idx) => {
+        const frac = sl.cents / totalAlloc;
         const dash = frac * circumference;
         const color = CHART_COLORS[idx % CHART_COLORS.length];
         const seg = `<circle cx="76" cy="76" r="${radius}" fill="none" stroke="${color}" stroke-width="20" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"></circle>`;
@@ -616,22 +618,22 @@
       })
       .join('');
 
-    const totalIncPct = formatIncomePct(totalAlloc, snap.manualIncomeCents);
+    const totalIncPct = formatIncomePct(totalAlloc, s.manualIncomeCents);
     const legendRows = slices
-      .map((s, idx) => {
+      .map((sl, idx) => {
         const color = CHART_COLORS[idx % CHART_COLORS.length];
-        const barWidth = Math.max(2, (s.cents / maxSlice) * 100);
-        const shareLabel = `${Number(((s.cents / totalAlloc) * 100).toFixed(1))}%`;
-        const incPct = formatIncomePct(s.cents, snap.manualIncomeCents);
+        const barWidth = Math.max(2, (sl.cents / maxSlice) * 100);
+        const shareLabel = `${Number(((sl.cents / totalAlloc) * 100).toFixed(1))}%`;
+        const incPct = formatIncomePct(sl.cents, s.manualIncomeCents);
         return `
           <div class="chart-row">
             <div class="chart-row-top">
-              <div class="chart-row-label" title="${escapeHtml(s.label)}">
+              <div class="chart-row-label" title="${escapeHtml(sl.label)}">
                 <span class="chart-swatch" style="background:${color}"></span>
-                <span>${escapeHtml(s.label)}</span>
+                <span>${escapeHtml(sl.label)}</span>
               </div>
               <div class="chart-row-vals tabular">
-                <strong>${formatMoneyCents(s.cents)}</strong>/mo · ${incPct ? `${incPct} inc` : shareLabel}
+                <strong>${formatMoneyCents(sl.cents)}</strong>/mo · ${incPct ? `${incPct} inc` : shareLabel}
               </div>
             </div>
             <div class="chart-bar-track">
@@ -657,7 +659,7 @@
     `;
   }
 
-  function renderBudgetAccounts(snap) {
+  function renderBudgetAccounts(snap = null) {
     const collapsed = Boolean(CPL.state.settings.budgetAccountsCollapsed);
     const card = $('budgetAccountsCard');
     const toggleBtn = $('toggleBudgetAccountsBtn');
@@ -669,14 +671,15 @@
     if (grid) grid.hidden = collapsed;
     if (collapsed) return;
 
-    if (!snap.accountTotals.length) {
-      grid.innerHTML = '<div class="grid-empty-cell hint-text">Add bank accounts in Manage to allocate budgets by account.</div>';
+    const s = snap || computeBudgetSnapshot(CPL.state.budgetMonth || currentMonthISO());
+    if (!s.accountTotals.length) {
+      grid.innerHTML = '<div class="grid-empty-cell hint-text">Add bank accounts in Settings to allocate budgets by account.</div>';
       return;
     }
-    grid.innerHTML = snap.accountTotals
+    grid.innerHTML = s.accountTotals
       .map((a) => {
         const liveCls = a.liveCents < 0 ? 'expense-txt' : a.liveCents > 0 ? 'income-txt' : 'text-muted';
-        const incPct = formatIncomePct(a.allocCents, snap.manualIncomeCents);
+        const incPct = formatIncomePct(a.allocCents, s.manualIncomeCents);
         return `
           <div class="budget-account-tile">
             <div class="budget-account-tile-top">
@@ -811,17 +814,13 @@
     warnBox.innerHTML = warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join('');
   }
 
-  function renderBudgets() {
+  function renderBudgetList(snapArg = null) {
     const { state } = CPL;
     const ym = state.budgetMonth || currentMonthISO();
-    const snap = computeBudgetSnapshot(ym);
-
-    renderBudgetSummary(snap);
-    renderBudgetChart(snap);
-    renderBudgetAccounts(snap);
+    const snap = snapArg || computeBudgetSnapshot(ym);
 
     const viewMode = getBudgetViewMode();
-    const isCompact = viewMode === 'compact';
+    const isMinimal = viewMode === 'minimal';
     const showDesc = viewMode === 'descriptions' || viewMode === 'details';
     const showDetails = viewMode === 'details';
     const hideZero = Boolean(state.budgetHideZero);
@@ -838,9 +837,8 @@
     $('budgetSortSelect').value = sortMode;
 
     const container = $('budgetListContainer');
-    container.classList.remove('view-compact', 'view-standard', 'view-descriptions', 'view-details');
+    container.classList.remove('view-minimal', 'view-compact', 'view-standard', 'view-descriptions', 'view-details');
     container.classList.add(`view-${viewMode}`);
-    container.classList.toggle('is-compact', isCompact);
 
     if (!snap.groups.length) {
       $('budgetCollapseAllBtn').hidden = true;
@@ -892,8 +890,8 @@
       if (!g) return '';
       const pillCls = g.urgency !== 'neutral' ? ` goal-pill-${g.urgency}` : '';
       let text = '';
-      if (isCompact) {
-        // In Compact mode, keep rows on 1 clean line by showing only urgent/status goal cues
+      if (isMinimal) {
+        // In Minimal detail mode, keep rows clean by showing only urgent/status goal cues
         if (g.urgency === 'neutral') return '';
         text = g.isMet ? 'Funded' : (g.dateLabel || formatMoneyCents(g.goalAmountCents));
         return `<span class="budget-goal-pill is-mini tabular${pillCls}">${escapeHtml(text)}</span>`;
@@ -949,7 +947,7 @@
       const badge = showDetails
         ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
         : '';
-      const incPct = !isCompact ? formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) : '';
+      const incPct = !isMinimal ? formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) : '';
       const spentCents = b.activityCents < 0 ? -b.activityCents : 0;
       const pct = b.availableCents > 0
         ? Math.min(100, Math.round((spentCents / b.availableCents) * 100))
@@ -963,11 +961,11 @@
       const rowGoalCls = b.goal && b.goal.urgency !== 'neutral' ? ` goal-${b.goal.urgency}` : '';
       const rowHighlightCls = b.highlighted ? ' is-highlighted' : '';
       const flagHtml = b.highlighted
-        ? (isCompact
+        ? (isMinimal
           ? '<span class="highlight-pill is-mini" title="Flagged">⚑</span>'
           : '<span class="highlight-pill">⚑ Flagged</span>')
         : '';
-      const accountHtml = !isCompact && b.accountName
+      const accountHtml = !isMinimal && b.accountName
         ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>`
         : '';
 
@@ -1009,7 +1007,7 @@
       if (hasFilter && !filteredItems.length) return '';
       const visibleItems = sortBudgetByMode(filteredItems, sortMode, (b) => b.itemName, (b) => b.monthlyAllocCents);
       const subLiveCls = sg.liveCents < 0 ? 'expense-txt' : sg.liveCents > 0 ? 'income-txt' : 'text-muted';
-      const subIncPct = !isCompact ? formatIncomePct(sg.allocCents, snap.manualIncomeCents) : '';
+      const subIncPct = !isMinimal ? formatIncomePct(sg.allocCents, snap.manualIncomeCents) : '';
       const rowsHtml = visibleItems.length
         ? `<div class="budget-rows">${visibleItems.map(renderBudgetItemRow).join('')}</div>`
         : `<div class="budget-sub-empty">
@@ -1031,7 +1029,7 @@
               </div>
             </div>
             <div class="manage-item-actions">
-              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}" title="Add budget item" aria-label="Add budget item">${isCompact ? '+' : '+ Budget'}</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}" title="Add budget item" aria-label="Add budget item">${isMinimal ? '+' : '+ Budget'}</button>
               <button type="button" class="btn btn-ghost btn-xs" data-budget-action="edit-sub" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">Edit</button>
             </div>
           </div>
@@ -1058,7 +1056,7 @@
           : g.liveCents > 0
             ? 'budget-header-live-pos'
             : 'budget-header-live-zero';
-        const groupIncPct = !isCompact ? formatIncomePct(g.allocCents, snap.manualIncomeCents) : '';
+        const groupIncPct = !isMinimal ? formatIncomePct(g.allocCents, snap.manualIncomeCents) : '';
         const sortedSubgroups = sortBudgetByMode(g.subgroups, sortMode, (sg) => sg.subName, (sg) => sg.allocCents);
         const subsHtml = isCollapsed
           ? ''
@@ -1087,7 +1085,7 @@
                 </div>
               </button>
               <div class="manage-item-actions">
-                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}" title="Add sub-category" aria-label="Add sub-category">${isCompact ? '+' : '+ Sub'}</button>
+                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}" title="Add sub-category" aria-label="Add sub-category">${isMinimal ? '+' : '+ Sub'}</button>
                 <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="edit-cat" data-cat-id="${escapeHtml(g.catId)}">Edit</button>
               </div>
             </div>
@@ -1098,6 +1096,15 @@
       .join('');
 
     container.innerHTML = colHeaderHtml + groupsHtml;
+  }
+
+  function renderBudgets() {
+    const ym = CPL.state.budgetMonth || currentMonthISO();
+    const snap = computeBudgetSnapshot(ym);
+    renderBudgetSummary(snap);
+    renderBudgetChart(snap);
+    renderBudgetAccounts(snap);
+    renderBudgetList(snap);
   }
 
   // -------------------------------------------------------------------------
@@ -1719,6 +1726,9 @@
     rolloverFromPrevMonth,
     setMonthlyIncome,
     renderBudgets,
+    renderBudgetList,
+    renderBudgetChart,
+    renderBudgetAccounts,
     resetBudgetDeleteConfirm,
     updateBudgetAllocPreview,
     openBudgetItemModal,
