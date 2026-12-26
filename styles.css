@@ -817,29 +817,55 @@ dialog.modal::backdrop {
   color: var(--text-muted);
 }
 .vendor-item-colors {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding-left: 42px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 .vendor-color-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
-.vendor-color-field input[type="color"] {
-  width: 26px;
-  height: 22px;
+.vendor-color-label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.vendor-color-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.vendor-color-control input[type="color"] {
+  width: 24px;
+  height: 26px;
   padding: 1px;
   border: 1px solid var(--border-strong);
   border-radius: 5px;
   background: var(--surface);
+  flex-shrink: 0;
   cursor: pointer;
+}
+.vendor-hex-input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.74rem;
+}
+.vendor-hex-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+.vendor-hex-input.is-invalid {
+  border-color: var(--danger);
+  background: var(--expense-bg);
 }
 .vendor-empty-msg {
   padding: 16px 12px;

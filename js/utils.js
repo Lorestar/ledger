@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.11.0';
+  const APP_VERSION = '2.11.1';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -433,9 +433,18 @@
     return Array.from(clean)[0].toUpperCase();
   }
 
+  function normalizeHexInput(val, { allowShort = true } = {}) {
+    const raw = String(val || '').trim().replace(/^#/, '');
+    if (/^[0-9a-f]{6}$/i.test(raw)) return `#${raw.toLowerCase()}`;
+    if (allowShort && /^[0-9a-f]{3}$/i.test(raw)) {
+      const expanded = raw.split('').map((ch) => ch + ch).join('');
+      return `#${expanded.toLowerCase()}`;
+    }
+    return null;
+  }
+
   function sanitizeHexColor(val, fallback) {
-    const s = String(val || '').trim();
-    return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : fallback;
+    return normalizeHexInput(val, { allowShort: true }) || fallback;
   }
 
   // Export onto window.CPL
@@ -468,6 +477,7 @@
     escapeHtml,
     normalizeVendorKey,
     getVendorInitial,
+    normalizeHexInput,
     sanitizeHexColor,
     generateId,
     todayISO,

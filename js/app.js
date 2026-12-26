@@ -25,6 +25,7 @@
     escapeHtml,
     normalizeVendorKey,
     getVendorInitial,
+    normalizeHexInput,
     sanitizeHexColor,
     generateId,
     todayISO,
@@ -1383,18 +1384,27 @@
               <div class="manage-item-actions">${resetBtn}${removeBtn}</div>
             </div>
             <div class="vendor-item-colors">
-              <label class="vendor-color-field">
-                <span>Border</span>
-                <input type="color" data-color-field="border" value="${v.style.border}" aria-label="${escapeHtml(v.name)} border color" />
-              </label>
-              <label class="vendor-color-field">
-                <span>Background</span>
-                <input type="color" data-color-field="bg" value="${v.style.bg}" aria-label="${escapeHtml(v.name)} background color" />
-              </label>
-              <label class="vendor-color-field">
-                <span>Letter</span>
-                <input type="color" data-color-field="text" value="${v.style.text}" aria-label="${escapeHtml(v.name)} letter color" />
-              </label>
+              <div class="vendor-color-field">
+                <span class="vendor-color-label">Border</span>
+                <div class="vendor-color-control">
+                  <input type="color" data-color-field="border" value="${v.style.border}" aria-label="${escapeHtml(v.name)} border color picker" />
+                  <input type="text" class="vendor-hex-input mono" data-hex-field="border" value="${v.style.border}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#000000" aria-label="${escapeHtml(v.name)} border hex color" />
+                </div>
+              </div>
+              <div class="vendor-color-field">
+                <span class="vendor-color-label">Background</span>
+                <div class="vendor-color-control">
+                  <input type="color" data-color-field="bg" value="${v.style.bg}" aria-label="${escapeHtml(v.name)} background color picker" />
+                  <input type="text" class="vendor-hex-input mono" data-hex-field="bg" value="${v.style.bg}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#ffffff" aria-label="${escapeHtml(v.name)} background hex color" />
+                </div>
+              </div>
+              <div class="vendor-color-field">
+                <span class="vendor-color-label">Letter</span>
+                <div class="vendor-color-control">
+                  <input type="color" data-color-field="text" value="${v.style.text}" aria-label="${escapeHtml(v.name)} letter color picker" />
+                  <input type="text" class="vendor-hex-input mono" data-hex-field="text" value="${v.style.text}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#000000" aria-label="${escapeHtml(v.name)} letter hex color" />
+                </div>
+              </div>
             </div>
           </div>
         `;
@@ -1414,11 +1424,7 @@
     persistVendorStyles();
   }, 180);
 
-  function handleVendorColorUpdate(inputEl, { immediate = false } = {}) {
-    const field = inputEl.dataset.colorField;
-    if (!['border', 'bg', 'text'].includes(field)) return;
-    const row = inputEl.closest('.vendor-item');
-    if (!row) return;
+  function applyVendorFieldColor(row, field, hexValue, { immediate = false } = {}) {
     const key = row.dataset.vendorKey;
     const displayName = row.dataset.vendorName || key;
     const txCount = Number(row.dataset.txCount) || 0;
@@ -1435,7 +1441,7 @@
       bg: sanitizeHexColor(existing.bg, DEFAULT_VENDOR_STYLE.bg),
       text: sanitizeHexColor(existing.text, DEFAULT_VENDOR_STYLE.text)
     };
-    nextEntry[field] = sanitizeHexColor(inputEl.value, DEFAULT_VENDOR_STYLE[field]);
+    nextEntry[field] = sanitizeHexColor(hexValue, DEFAULT_VENDOR_STYLE[field]);
 
     // If a transaction-backed vendor is changed back to defaults, keep the map tidy
     if (txCount > 0 && isDefaultVendorStyle(nextEntry)) {
@@ -1445,7 +1451,7 @@
     }
     CPL.state.settings.vendorStyles = currentStyles;
 
-    // Update the live preview circle in place so dragging a color picker never loses focus
+    // Update the live preview circle in place so dragging or typing never loses focus
     const avatar = row.querySelector('.tx-avatar');
     if (avatar) {
       avatar.style.borderColor = nextEntry.border;
@@ -1467,6 +1473,54 @@
       }
     } else {
       persistVendorStylesDebounced();
+    }
+  }
+
+  function handleVendorColorUpdate(inputEl, { immediate = false } = {}) {
+    const field = inputEl.dataset.colorField;
+    if (!['border', 'bg', 'text'].includes(field)) return;
+    const row = inputEl.closest('.vendor-item');
+    if (!row) return;
+    const hex = sanitizeHexColor(inputEl.value, DEFAULT_VENDOR_STYLE[field]);
+    const hexEl = row.querySelector(`input[data-hex-field="${field}"]`);
+    if (hexEl) {
+      hexEl.value = hex;
+      hexEl.classList.remove('is-invalid');
+    }
+    applyVendorFieldColor(row, field, hex, { immediate });
+  }
+
+  function handleVendorHexUpdate(hexEl, { commit = false } = {}) {
+    const field = hexEl.dataset.hexField;
+    if (!['border', 'bg', 'text'].includes(field)) return;
+    const row = hexEl.closest('.vendor-item');
+    if (!row) return;
+
+    const raw = String(hexEl.value || '').trim();
+    if (!commit) {
+      const hasInvalidChars = raw !== '' && !/^#?[0-9a-f]{0,6}$/i.test(raw);
+      hexEl.classList.toggle('is-invalid', hasInvalidChars);
+      const parsed6 = normalizeHexInput(raw, { allowShort: false });
+      if (!parsed6) return;
+      hexEl.classList.remove('is-invalid');
+      const colorEl = row.querySelector(`input[type="color"][data-color-field="${field}"]`);
+      if (colorEl) colorEl.value = parsed6;
+      applyVendorFieldColor(row, field, parsed6, { immediate: false });
+      return;
+    }
+
+    const parsed = normalizeHexInput(raw, { allowShort: true });
+    if (parsed) {
+      hexEl.value = parsed;
+      hexEl.classList.remove('is-invalid');
+      const colorEl = row.querySelector(`input[type="color"][data-color-field="${field}"]`);
+      if (colorEl) colorEl.value = parsed;
+      applyVendorFieldColor(row, field, parsed, { immediate: true });
+    } else {
+      const current = CPL.db.getVendorStyle(row.dataset.vendorName || row.dataset.vendorKey)[field];
+      hexEl.value = current;
+      hexEl.classList.remove('is-invalid');
+      if (raw) showToast('Enter a valid hex color (e.g. #15803d)');
     }
   }
 
@@ -2017,12 +2071,28 @@
     });
     $('vendorSearchInput').addEventListener('input', renderManageVendors);
     $('vendorsList').addEventListener('input', (e) => {
-      const inp = e.target.closest('input[type="color"][data-color-field]');
-      if (inp) handleVendorColorUpdate(inp, { immediate: false });
+      const colorInp = e.target.closest('input[type="color"][data-color-field]');
+      if (colorInp) {
+        handleVendorColorUpdate(colorInp, { immediate: false });
+        return;
+      }
+      const hexInp = e.target.closest('input[data-hex-field]');
+      if (hexInp) handleVendorHexUpdate(hexInp, { commit: false });
     });
     $('vendorsList').addEventListener('change', (e) => {
-      const inp = e.target.closest('input[type="color"][data-color-field]');
-      if (inp) handleVendorColorUpdate(inp, { immediate: true });
+      const colorInp = e.target.closest('input[type="color"][data-color-field]');
+      if (colorInp) {
+        handleVendorColorUpdate(colorInp, { immediate: true });
+        return;
+      }
+      const hexInp = e.target.closest('input[data-hex-field]');
+      if (hexInp) handleVendorHexUpdate(hexInp, { commit: true });
+    });
+    $('vendorsList').addEventListener('focusout', (e) => {
+      const hexInp = e.target.closest('input[data-hex-field]');
+      if (hexInp && hexInp.classList.contains('is-invalid')) {
+        handleVendorHexUpdate(hexInp, { commit: true });
+      }
     });
     $('vendorsList').addEventListener('click', handleVendorsListClick);
 

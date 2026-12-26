@@ -209,7 +209,14 @@ async function run() {
   assert.ok(txHtmlFull.includes('Outdoor &amp; Garden Services'));
   CPL.state.settings.txShowFullCategory = false;
 
-  // Custom vendor colors + hex sanitization + Vendors Settings tab rendering
+  // Custom vendor colors + hex normalization/sanitization + Vendors Settings tab rendering
+  assert.strictEqual(CPL.utils.normalizeHexInput('#15803D'), '#15803d');
+  assert.strictEqual(CPL.utils.normalizeHexInput('15803d'), '#15803d');
+  assert.strictEqual(CPL.utils.normalizeHexInput('#09f'), '#0099ff');
+  assert.strictEqual(CPL.utils.normalizeHexInput('f0a'), '#ff00aa');
+  assert.strictEqual(CPL.utils.normalizeHexInput('#09f', { allowShort: false }), null);
+  assert.strictEqual(CPL.utils.normalizeHexInput('not-a-color'), null);
+
   CPL.state.settings.vendorStyles = CPL.db.sanitizeVendorStyles({
     'garden pro': { name: 'Garden Pro', border: '#15803d', bg: '#f0fdf4', text: 'javascript:alert(1)' }
   });
@@ -222,6 +229,9 @@ async function run() {
   CPL.app.renderManageVendors();
   assert.ok(elements.vendorsList.innerHTML.includes('Garden Pro'));
   assert.ok(elements.vendorsList.innerHTML.includes('data-color-field="border" value="#15803d"'));
+  assert.ok(elements.vendorsList.innerHTML.includes('data-hex-field="border" value="#15803d"'));
+  assert.ok(elements.vendorsList.innerHTML.includes('data-hex-field="bg" value="#f0fdf4"'));
+  assert.ok(elements.vendorsList.innerHTML.includes('data-hex-field="text" value="#000000"'));
   assert.ok(elements.vendorsList.innerHTML.includes('data-vendor-action="reset"'));
 
   assert.strictEqual(elements.activeFilterChips.hidden, false);
