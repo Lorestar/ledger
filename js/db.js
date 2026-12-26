@@ -340,6 +340,18 @@
     });
   }
 
+  async function saveSettings(entries) {
+    const pairs = Array.isArray(entries) ? entries : Object.entries(entries || {});
+    if (!pairs.length) return true;
+    return persist(async () => {
+      if (state.usingFallback) return persistFallback();
+      await withTx('settings', 'readwrite', (tx) => {
+        const store = tx.objectStore('settings');
+        for (const [key, value] of pairs) store.put({ key, value });
+      });
+    });
+  }
+
   async function runAtomic(storeNames, fn) {
     return persist(async () => {
       if (state.usingFallback) return persistFallback();
@@ -537,6 +549,7 @@
     deleteRecord: (storeName, key) => deleteMany(storeName, [key]),
     deleteMany,
     saveSetting,
+    saveSettings,
     runAtomic,
     replaceAll,
     rebuildIndexes,

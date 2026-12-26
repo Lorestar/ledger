@@ -440,6 +440,7 @@
       uncategorizedActivityCents,
       uncategorizedTxCount,
       buckets,
+      bucketsById: new Map(buckets.map((b) => [b.id, b])),
       groups,
       accountTotals: Array.from(accountMap.values())
     };
@@ -504,9 +505,9 @@
       monthRec.prevBalancesCents[b.id] = b.liveCents;
     }
     CPL.db.rebuildIndexes();
-    await CPL.db.putRecord('months', monthRec);
+    const saved = await CPL.db.putRecord('months', monthRec);
     renderBudgets();
-    showToast(`Rolled over ending balances from ${formatMonthLabel(prevYm, true)}`);
+    if (saved) showToast(`Rolled over ending balances from ${formatMonthLabel(prevYm, true)}`);
   }
 
   async function setMonthlyIncome(ym, rawInput) {
@@ -717,7 +718,7 @@
     }
     let basePass1 = snap.fixedAndPctIncomeCents;
     if (excludeBudgetId) {
-      const curBucket = snap.buckets.find((b) => b.id === excludeBudgetId);
+      const curBucket = snap.bucketsById?.get(excludeBudgetId);
       if (curBucket && curBucket.allocType !== 'pct_remainder') {
         basePass1 -= curBucket.monthlyAllocCents;
       }
@@ -1211,7 +1212,7 @@
     let activityCents = 0;
     let curBucket = null;
     if (ctx.mode === 'edit-item' && ctx.budgetId) {
-      curBucket = snap.buckets.find((b) => b.id === ctx.budgetId) || null;
+      curBucket = snap.bucketsById?.get(ctx.budgetId) || null;
       if (curBucket) activityCents = curBucket.activityCents;
     }
 
@@ -1421,13 +1422,14 @@
       list.some((x) => x.id !== excludeId && x.name.toLowerCase() === name.toLowerCase());
 
     let toastMsg = `${isEdit ? 'Updated' : 'Added'} "${name}"`;
+    let saved = true;
 
     if (ctx.mode === 'add-cat') {
       if (hasDup(state.categories)) return showToast('Category already exists');
       const rec = { id: generateId('cat'), name, description, sortOrder: state.categories.length };
       state.categories.push(rec);
       db.rebuildIndexes();
-      await db.putRecord('categories', rec);
+      saved = await db.putRecord('categories', rec);
     } else if (ctx.mode === 'edit-cat') {
       const cat = idx.categoriesById.get(ctx.catId);
       if (!cat) return;
@@ -1435,14 +1437,14 @@
       cat.name = name;
       cat.description = description;
       db.rebuildIndexes();
-      await db.putRecord('categories', cat);
+      saved = await db.putRecord('categories', cat);
     } else if (ctx.mode === 'add-sub') {
       const siblings = db.getSubcategoriesForCat(ctx.catId);
       if (hasDup(siblings)) return showToast('Sub-category already exists');
       const rec = { id: generateId('sub'), categoryId: ctx.catId, name, description, sortOrder: siblings.length };
       state.subcategories.push(rec);
       db.rebuildIndexes();
-      await db.putRecord('subcategories', rec);
+      saved = await db.putRecord('subcategories', rec);
     } else if (ctx.mode === 'edit-sub') {
       const sub = idx.subcategoriesById.get(ctx.subId);
       if (!sub) return;
@@ -1450,7 +1452,7 @@
       sub.name = name;
       sub.description = description;
       db.rebuildIndexes();
-      await db.putRecord('subcategories', sub);
+      saved = await db.putRecord('subcategories', sub);
     } else if (ctx.mode === 'add-item' || ctx.mode === 'edit-item') {
       const targetSubId = $('budgetItemSubcategory').value || ctx.subId;
       const targetSub = idx.subcategoriesById.get(targetSubId);
@@ -1571,7 +1573,7 @@
 
       db.rebuildIndexes();
       const stores = movedTxs.length ? ['budgets', 'months', 'transactions'] : ['budgets', 'months'];
-      await db.runAtomic(stores, (tx) => {
+      saved = await db.runAtomic(stores, (tx) => {
         tx.objectStore('budgets').put(bud);
         if (monthRec) tx.objectStore('months').put(monthRec);
         for (const t of movedTxs) tx.objectStore('transactions').put(t);
@@ -1581,7 +1583,7 @@
     $('budgetDialog').close();
     CPL.app.renderFilterDropdowns();
     CPL.app.renderAll();
-    showToast(toastMsg);
+    if (saved) showToast(toastMsg);
   }
 
   // Atomic referential delete: cleans up child records and detaches linked transactions cleanly
@@ -1671,7 +1673,7 @@
     }
 
     db.rebuildIndexes();
-    await db.runAtomic(['categories', 'subcategories', 'budgets', 'months', 'transactions'], (tx) => {
+    const saved = await db.runAtomic(['categories', 'subcategories', 'budgets', 'months', 'transactions'], (tx) => {
       if (ctx.mode === 'edit-cat') tx.objectStore('categories').delete(ctx.catId);
       for (const sid of removedSubIds) tx.objectStore('subcategories').delete(sid);
       for (const bid of removedBudgetIds) tx.objectStore('budgets').delete(bid);
@@ -1682,7 +1684,7 @@
     $('budgetDialog').close();
     CPL.app.renderFilterDropdowns();
     CPL.app.renderAll();
-    showToast(`Removed "${removedName}"`);
+    if (saved) showToast(`Removed "${removedName}"`);
   }
 
   function jumpToBucketTransactions() {

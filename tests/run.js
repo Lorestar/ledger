@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+/*
+  Zero-dependency verification suite for Clear Path Ledger.
+  Usage: node tests/run.js
+*/
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const root = path.resolve(__dirname, '..');
+const jsFiles = ['js/utils.js', 'js/db.js', 'js/budget.js', 'js/csv.js', 'js/app.js', 'sw.js'];
+
+function makeClassList() {
+  const set = new Set();
+  return {
+    add(...cls) { cls.forEach((c) => set.add(c)); },
+    remove(...cls) { cls.forEach((c) => set.delete(c)); },
+    toggle(c, force) {
+      if (force === undefined) set.has(c) ? set.delete(c) : set.add(c);
+      else if (force) set.add(c);
+      else set.delete(c);
+    },
+    contains(c) { return set.has(c); }
+  };
+}
+
+function createSandbox() {
+  const elements = {};
+  const docListeners = {};
+
+  function makeEl(id) {
+    if (!elements[id]) {
+      elements[id] = {
+        id,
+        innerHTML: '',
+        textContent: '',
+        value: '',
+        checked: false,
+        hidden: false,
+        disabled: false,
+        open: false,
+        type: 'month',
+        options: [],
+        dataset: {},
+        className: '',
+        attrs: {},
+        listeners: {},
+        classList: makeClassList(),
+        setAttribute(k, v) { this.attrs[k] = String(v); },
+        getAttribute(k) { return this.attrs[k]; },
+        addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
+        contains() { return false; },
+        focus() { this._focused = true; },
+        click() { this._clicked = true; },
+        showModal() { this.open = true; },
+        close() { this.open = false; },
+        querySelector() { return null; },
+        querySelectorAll() { return []; }
+      };
+    }
+    return elements[id];
+  }
+
+  const bodyEl = makeEl('__body');
+  const mainWrap = makeEl('__mainWrap');
+
+  const sandbox = {
+    window: {},
+    document: {
+      body: bodyEl,
+      getElementById: (id) => makeEl(id),
+      querySelector: (sel) => (sel === '.main-wrap' ? mainWrap : null),
+      querySelectorAll: () => [],
+      activeElement: null,
+      addEventListener(ev, fn) { (docListeners[ev] = docListeners[ev] || []).push(fn); }
+    },
+    navigator: {},
+    localStorage: {
+      _map: {},
+      getItem(k) { return this._map[k] ?? null; },
+      setItem(k, v) { this._map[k] = String(v); }
+    },
+    location: { protocol: 'file:' },
+    Intl, Date, Math, Number, String, Array, Object, Map, Set, JSON, RegExp, Promise, Error, TypeError,
+    setTimeout, clearTimeout, console,
+    Blob: function () {},
+    URL: { createObjectURL: () => '', revokeObjectURL: () => '' }
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+
+  for (const f of ['js/utils.js', 'js/db.js', 'js/budget.js', 'js/csv.js', 'js/app.js']) {
+    vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
+  }
+
+  return { sandbox, elements, makeEl, bodyEl, mainWrap, docListeners };
+}
+
+async function run() {
+  // 1. JS syntax checks
+  for (const f of [...jsFiles, 'scripts/bundle.js']) {
+    new vm.Script(fs.readFileSync(path.join(root, f), 'utf8'), { filename: f });
+  }
+  console.log('✓ Syntax checks passed');
+
+  // 2. HTML DOM-ID consistency & CSP check
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+  const appJsAll = jsFiles
+    .filter((f) => f.startsWith('js/'))
+    .map((f) => fs.readFileSync(path.join(root, f), 'utf8'))
+    .join('\n');
+
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const missingIds = [];
+  for (const m of appJsAll.matchAll(/\$\(\s*["']([^"']+)["']\s*\)/g)) {
+    if (!htmlIds.has(m[1])) missingIds.push(m[1]);
+  }
+  assert.deepStrictEqual(missingIds, [], `Missing DOM IDs: ${missingIds.join(', ')}`);
+  assert.ok(html.includes('Content-Security-Policy'), 'Expected CSP meta tag in index.html');
+  console.log('✓ DOM-ID integrity & CSP checks passed');
+
+  // 3. CSS performance & structure audit
+  assert.ok(!/backdrop-filter\s*:/i.test(css), 'Unexpected backdrop-filter in styles.css');
+  assert.ok(!/transition\s*:\s*all\b/i.test(css), 'Unexpected transition: all in styles.css');
+  assert.ok(css.includes('prefers-reduced-motion'), 'Missing prefers-reduced-motion rule');
+  assert.ok(css.includes('content-visibility: auto'), 'Missing content-visibility: auto rule');
+  const mediaIdx = css.indexOf('@media (max-width: 600px)');
+  const fallbackIdx = css.indexOf('.budget-month-fallback');
+  assert.ok(mediaIdx > fallbackIdx, '@media (max-width: 600px) should appear at the bottom of styles.css');
+  console.log('✓ CSS performance & cascade audit passed');
+
+  // 4. Functional unit tests
+  const { sandbox, elements, makeEl, bodyEl, mainWrap, docListeners } = createSandbox();
+  await new Promise((r) => setTimeout(r, 20));
+  const CPL = sandbox.CPL;
+
+  // 4a. Utils: math, formulas, weekly 365.25-day rate, weekday date formatting, strict dates
+  assert.strictEqual(CPL.config.DEFAULT_SETTINGS.density, 'normal');
+  assert.ok(bodyEl.classList.contains('density-normal'), 'Default body density should be normal');
+  assert.strictEqual(CPL.utils.toCents(19.99), 1999);
+  assert.strictEqual(CPL.utils.formulaToCents('=120 + 45.50'), 16550);
+  assert.strictEqual(CPL.utils.formulaToCents('(1200 + 300) / 12'), 12500);
+  assert.strictEqual(CPL.utils.fixedToMonthlyCents(10000, 'week'), Math.round((10000 * 365.25) / 84));
+  assert.strictEqual(CPL.utils.fixedToMonthlyCents(120000, 'year'), 10000);
+  assert.ok(/Thursday/i.test(CPL.utils.formatDateWithWeekday('2026-12-24')));
+  assert.strictEqual(CPL.csv.parseFlexibleDate('2026-02-30'), null);
+  assert.strictEqual(CPL.csv.parseFlexibleDate('2024-02-29'), '2024-02-29');
+  console.log('✓ Core math, formulas & strict date validation passed');
+
+  // 4b. Budgets: snapshot O(1) bucketsById, 3-month spend excluding transferOnly, goal math & view modes
+  const acc = CPL.state.accounts[0];
+  const cat = CPL.state.categories[0];
+  const sub = CPL.state.subcategories.find((s) => s.categoryId === cat.id);
+  const bud = CPL.state.budgets.find((b) => b.subcategoryId === sub.id);
+  cat.name = 'Home & Property Maintenance';
+  sub.name = 'Outdoor & Garden Services';
+  bud.name = 'Lawn Mowing & Landscaping Equipment';
+  bud.allocCents = 10000;
+  bud.goalDate = '2027-03-15';
+  bud.goalAmountCents = 40000;
+
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.transactions = [
+    { id: 'tx_1', date: '2026-12-24', type: 'expense', amountCents: 12000, description: 'Mower service', vendor: 'Garden Pro', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: true, transferOnly: false, createdAt: 3 },
+    { id: 'tx_2', date: '2026-12-24', type: 'expense', amountCents: 5000, description: 'Internal transfer', vendor: '', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: false, transferOnly: true, createdAt: 2 },
+    { id: 'tx_3', date: '2026-11-10', type: 'expense', amountCents: 4000, description: 'Blades', vendor: '', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: false, transferOnly: false, createdAt: 1 }
+  ];
+  CPL.db.rebuildIndexes();
+
+  const snap = CPL.budget.computeBudgetSnapshot('2026-12');
+  assert.ok(snap.bucketsById instanceof sandbox.Map, 'Expected bucketsById Map on snapshot');
+  const bSnap = snap.bucketsById.get(bud.id);
+  assert.ok(bSnap, 'Expected O(1) lookup of budget bucket');
+  // This month spend excludes tx_2 (transferOnly), so 12000 (120% > 100% => overBudget)
+  assert.strictEqual(bSnap.spendHistory[0].spentCents, 12000);
+  assert.strictEqual(bSnap.spendHistory[0].overBudget, true);
+  assert.strictEqual(bSnap.spendHistory[1].spentCents, 4000);
+  assert.strictEqual(bSnap.spendHistory[1].overBudget, false);
+  // Goal months from 2026-12-01 to 2027-03-01 is 3 months
+  assert.strictEqual(bSnap.goal.goalMonthStart, '2027-03-01');
+  assert.strictEqual(bSnap.goal.monthDiff, 3);
+  assert.strictEqual(CPL.budget.getBudgetViewMode({ budgetViewMode: 'compact' }), 'minimal');
+  console.log('✓ Budget engine, O(1) bucketsById, spend history & goals passed');
+
+  // 4c. Transactions UI: weekday headers, full categories, filter chips & keyboard shortcuts
+  CPL.state.filters.accountId = acc.id;
+  CPL.app.switchView('transactions');
+  const txHtml = elements.txListContainer.innerHTML;
+  assert.strictEqual((txHtml.match(/class="tx-date-header"/g) || []).length, 2);
+  assert.ok(/Thursday/i.test(txHtml));
+  assert.ok(txHtml.includes('Lawn Mowing &amp; Landscaping Equipment'));
+  assert.strictEqual(elements.activeFilterChips.hidden, false);
+  assert.ok(elements.activeFilterChips.innerHTML.includes(`Account: ${acc.name}`));
+  CPL.state.filters.accountId = '';
+
+  // Unified global keydown listener (Escape closes overflow menu, '/' focuses search, 'n' opens modal)
+  assert.strictEqual(docListeners.keydown.length, 1, 'Expected a single unified global keydown listener');
+  const kd = docListeners.keydown[0];
+  const menu = makeEl('budgetMoreMenu');
+  menu.open = true;
+  kd({ key: 'Escape', target: { tagName: 'BODY' }, preventDefault() {} });
+  assert.strictEqual(menu.open, false);
+  elements.searchInput._focused = false;
+  kd({ key: '/', target: { tagName: 'BODY' }, preventDefault() {} });
+  assert.strictEqual(elements.searchInput._focused, true);
+  console.log('✓ Transactions UI, filter chips & unified keyboard handler passed');
+
+  // 4d. Budgets UI: minimal header icon buttons & atomic saveSettings
+  CPL.budget.renderBudgetList();
+  const budHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(budHtml.includes('btn-icon') && budHtml.includes('>✎</button>') && budHtml.includes('>+</button>'));
+  const okSettings = await CPL.db.saveSettings({ budgetViewMode: 'details', budgetShowDetails: true });
+  assert.strictEqual(okSettings, true);
+  console.log('✓ Budgets UI & atomic saveSettings passed');
+
+  // 4e. Raw Data UI: wide view, default 10-row limit, wrap mode
+  CPL.app.switchView('data');
+  assert.ok(mainWrap.classList.contains('is-wide-view'));
+  assert.ok(elements.viewData.classList.contains('raw-nowrap'));
+  assert.strictEqual((elements.rawSettingsTableBody.innerHTML.match(/<tr>/g) || []).length, 10);
+  CPL.app.switchView('transactions');
+  assert.ok(!mainWrap.classList.contains('is-wide-view'));
+  console.log('✓ Raw Data wide view, limits & wrap mode passed');
+
+  // 4f. Partial Budgets CSV merge preserves omitted fields
+  const partialCsv = 'Category,Sub-category,Budget Item,Allocation Value\nHome & Property Maintenance,Outdoor & Garden Services,Lawn Mowing & Landscaping Equipment,200';
+  const parsedBud = CPL.csv.parseBudgetsCSV(partialCsv);
+  assert.strictEqual(parsedBud.presentCols.goalDate, false);
+  assert.strictEqual(parsedBud.presentCols.allocValue, true);
+  CPL.csv.applyBudgetCsvImport(parsedBud, 'merge');
+  const updatedBud = CPL.idx.budgetsById.get(bud.id);
+  assert.strictEqual(updatedBud.allocCents, 20000);
+  assert.strictEqual(updatedBud.goalDate, '2027-03-15', 'Omitted goalDate column must be preserved on merge');
+  console.log('✓ Partial Budgets CSV merge preservation passed');
+
+  console.log('\nAll Clear Path Ledger tests passed!');
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

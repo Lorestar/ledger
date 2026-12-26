@@ -863,11 +863,11 @@
     }
 
     db.rebuildIndexes();
-    await db.replaceAll();
+    const saved = await db.replaceAll();
     state.pendingImport = null;
     $('importModeBox').hidden = true;
     CPL.app.afterBulkDataChange();
-    showToast(toastMsg);
+    if (saved) showToast(toastMsg);
   }
 
   CPL.csv = {

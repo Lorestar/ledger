@@ -157,11 +157,24 @@
     });
   }
 
+  let sortedTxCache = { version: -1, value: null };
+  function getSortedTransactions() {
+    const v = CPL.state.dataVersion;
+    if (sortedTxCache.version === v && sortedTxCache.value) return sortedTxCache.value;
+    const sorted = [...CPL.state.transactions].sort(compareTransactionsDesc);
+    sortedTxCache = { version: v, value: sorted };
+    return sorted;
+  }
+
+  let vendorDatalistVersion = -1;
   function renderVendorDatalist() {
+    const v = CPL.state.dataVersion;
+    if (vendorDatalistVersion === v) return;
+    vendorDatalistVersion = v;
     const vendors = Array.from(
       new Set(CPL.state.transactions.map((t) => (t.vendor || '').trim()).filter(Boolean))
     ).sort((a, b) => a.localeCompare(b));
-    $('vendorSuggestions').innerHTML = vendors.map((v) => `<option value="${escapeHtml(v)}"></option>`).join('');
+    $('vendorSuggestions').innerHTML = vendors.map((val) => `<option value="${escapeHtml(val)}"></option>`).join('');
   }
 
   // -------------------------------------------------------------------------
@@ -524,7 +537,7 @@
     const { state, db } = CPL;
 
     if (section === 'transactions') {
-      const sortedTxs = [...state.transactions].sort(compareTransactionsDesc);
+      const sortedTxs = getSortedTransactions();
       renderRawSection({
         section: 'transactions',
         items: sortedTxs,
@@ -916,11 +929,11 @@
     }
 
     db.rebuildIndexes();
-    await db.putMany('transactions', modified);
+    const saved = await db.putMany('transactions', modified);
     $('bulkDialog').close();
     enterSelectionMode(false, { render: false });
     renderAll();
-    showToast(`Updated ${modified.length} transaction${modified.length === 1 ? '' : 's'}`);
+    if (saved) showToast(`Updated ${modified.length} transaction${modified.length === 1 ? '' : 's'}`);
   }
 
   async function handleBulkDelete() {
@@ -938,10 +951,10 @@
     const idSet = new Set(ids);
     state.transactions = state.transactions.filter((t) => !idSet.has(t.id));
     db.rebuildIndexes();
-    await db.deleteMany('transactions', ids);
+    const saved = await db.deleteMany('transactions', ids);
     enterSelectionMode(false, { render: false });
     renderAll();
-    showToast(`Deleted ${ids.length} transaction${ids.length === 1 ? '' : 's'}`);
+    if (saved) showToast(`Deleted ${ids.length} transaction${ids.length === 1 ? '' : 's'}`);
   }
 
   // -------------------------------------------------------------------------
@@ -1077,11 +1090,11 @@
       state.transactions.push(rec);
     }
     db.rebuildIndexes();
-    await db.putRecord('transactions', rec);
+    const saved = await db.putRecord('transactions', rec);
 
     renderAll();
     $('txDialog').close();
-    showToast(existing ? 'Transaction updated' : 'Transaction added');
+    if (saved) showToast(existing ? 'Transaction updated' : 'Transaction added');
   }
 
   async function handleDeleteTx() {
@@ -1097,10 +1110,10 @@
     const id = state.editingTxId;
     state.transactions = state.transactions.filter((t) => t.id !== id);
     db.rebuildIndexes();
-    await db.deleteRecord('transactions', id);
+    const saved = await db.deleteRecord('transactions', id);
     renderAll();
     $('txDialog').close();
-    showToast('Transaction deleted');
+    if (saved) showToast('Transaction deleted');
   }
 
   // -------------------------------------------------------------------------
@@ -1214,7 +1227,7 @@
       }
 
       db.rebuildIndexes();
-      await db.runAtomic(['accounts', 'budgets', 'transactions'], (tx) => {
+      const saved = await db.runAtomic(['accounts', 'budgets', 'transactions'], (tx) => {
         tx.objectStore('accounts').delete(accId);
         for (const b of modifiedBudgets) tx.objectStore('budgets').put(b);
         for (const t of modifiedTxs) tx.objectStore('transactions').put(t);
@@ -1223,7 +1236,7 @@
       renderManageAccounts();
       renderFilterDropdowns();
       renderAll();
-      showToast(`Removed "${acc.name}"`);
+      if (saved) showToast(`Removed "${acc.name}"`);
       return;
     }
 
@@ -1241,11 +1254,11 @@
           // Relational magic: ONE single record update — every linked transaction & budget updates automatically!
           acc.name = newName;
           db.rebuildIndexes();
-          await db.putRecord('accounts', acc);
+          const saved = await db.putRecord('accounts', acc);
           renderManageAccounts();
           renderFilterDropdowns();
           renderAll();
-          showToast(`Renamed to "${newName}"`);
+          if (saved) showToast(`Renamed to "${newName}"`);
         }
       });
     }
@@ -1261,10 +1274,10 @@
 
   async function updateSetting(key, value, toastMsg = null) {
     CPL.state.settings[key] = value;
-    await CPL.db.saveSetting(key, value);
+    const saved = await CPL.db.saveSetting(key, value);
     if (key === 'currency') renderCurrencyUI();
     renderAll();
-    if (toastMsg) showToast(toastMsg);
+    if (saved && toastMsg) showToast(toastMsg);
   }
 
   function openResetBox() {
@@ -1297,7 +1310,7 @@
     CPL.budget.resetRolloverConfirm();
     enterSelectionMode(false, { render: false });
 
-    await db.replaceAll();
+    const saved = await db.replaceAll();
     clearFilters();
     renderManageAccounts();
     renderCurrencyUI();
@@ -1305,7 +1318,7 @@
     renderAbout();
     $('manageDialog').close();
     switchView('welcome');
-    showToast('All data reset to defaults');
+    if (saved) showToast('All data reset to defaults');
   }
 
   function clearFilters() {
@@ -1363,18 +1376,18 @@
     $('welcomeGoBudgetsBtn').addEventListener('click', () => switchView('budgets'));
     $('welcomeGoDataBtn').addEventListener('click', () => switchView('data'));
     $('dataExportCsvBtn').addEventListener('click', () =>
-      CPL.csv.exportTransactionsCSV([...CPL.state.transactions].sort(compareTransactionsDesc))
+      CPL.csv.exportTransactionsCSV(getSortedTransactions())
     );
     $('dataExportJsonBtn').addEventListener('click', CPL.csv.exportJSON);
 
-    $('viewData').addEventListener('click', (e) => {
+    $('viewData').addEventListener('click', async (e) => {
       const wrapBtn = e.target.closest('#rawWrapControl .seg-btn[data-raw-wrap]');
       if (wrapBtn) {
         const nextWrap = wrapBtn.dataset.rawWrap === 'true';
         CPL.state.settings.rawWrap = nextWrap;
-        CPL.db.saveSetting('rawWrap', nextWrap);
         syncRawWrapUI();
         renderRawSectionByKey('settings');
+        await CPL.db.saveSetting('rawWrap', nextWrap);
         return;
       }
       const limitBtn = e.target.closest('button[data-raw-section][data-limit]');
@@ -1386,8 +1399,13 @@
       }
     });
 
-    // Desktop keyboard shortcuts: '/' focuses search on Transactions, 'n' opens Add Transaction
+    // Global keyboard handler: Escape closes overflow menus; '/' focuses search; 'n' adds a transaction
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const menu = $('budgetMoreMenu');
+        if (menu?.open) menu.open = false;
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
@@ -1582,12 +1600,6 @@
       const menu = $('budgetMoreMenu');
       if (menu?.open && !menu.contains?.(e.target)) menu.open = false;
     });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        const menu = $('budgetMoreMenu');
-        if (menu?.open) menu.open = false;
-      }
-    });
     $('budgetViewModeControl').addEventListener('click', async (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn || !btn.dataset.budgetView) return;
@@ -1597,12 +1609,12 @@
       s.budgetCompact = mode === 'minimal';
       s.budgetShowDescriptions = mode === 'descriptions' || mode === 'details';
       s.budgetShowDetails = mode === 'details';
-      await Promise.all([
-        CPL.db.saveSetting('budgetViewMode', s.budgetViewMode),
-        CPL.db.saveSetting('budgetCompact', s.budgetCompact),
-        CPL.db.saveSetting('budgetShowDescriptions', s.budgetShowDescriptions),
-        CPL.db.saveSetting('budgetShowDetails', s.budgetShowDetails)
-      ]);
+      await CPL.db.saveSettings({
+        budgetViewMode: s.budgetViewMode,
+        budgetCompact: s.budgetCompact,
+        budgetShowDescriptions: s.budgetShowDescriptions,
+        budgetShowDetails: s.budgetShowDetails
+      });
       B.renderBudgetList();
     });
     $('toggleBudgetChartBtn').addEventListener('click', async () => {
@@ -1729,12 +1741,12 @@
       const rec = { id: generateId('acc'), name: val, sortOrder: CPL.state.accounts.length };
       CPL.state.accounts.push(rec);
       CPL.db.rebuildIndexes();
-      await CPL.db.putRecord('accounts', rec);
+      const saved = await CPL.db.putRecord('accounts', rec);
       $('newAccountInput').value = '';
       renderManageAccounts();
       renderFilterDropdowns();
       renderAll();
-      showToast(`Added "${val}"`);
+      if (saved) showToast(`Added "${val}"`);
     });
     $('accountsList').addEventListener('click', handleAccountsListClick);
 

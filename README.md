@@ -1,20 +1,29 @@
-# Clear Path Ledger (`v2.0.0`)
+# Clear Path Ledger (`v2.9.2`)
 
 A lightweight, offline-first, light-mode personal finance and 3-level budget web app built with **100% vanilla HTML, CSS, and JavaScript** — zero dependencies, zero build tools, works on Android, desktop browsers, GitHub Pages, a local NAS, or double-clicked directly from disk (`file://`).
+
+## Key Features
+
+- **Transactions**: Weekday-grouped date headers with multi-item day subtotals, full un-truncated category breadcrumbs (`Category › Sub-category › Budget Item`), dismissible active filter chips, yellow `⚑ Highlight` flags, `⇄ Transfer only` tagging, bulk edit/delete, and `/` (search) + `n` (new transaction) desktop shortcuts.
+- **3-Level Budgets**: `Category → Sub-category → Budget Item` two-pass engine supporting Fixed (weekly `×365.25÷84`, monthly, yearly `÷12`), `% of income`, and `% of remainder` allocations, formula inputs (`120+45.50`), month-to-month rollover, moving items between sub-categories, Goal & Bill Planner (anchored to start of month → start of goal month), 3-month spend history excluding transfer-only items, Manual / A–Z / Amount sorting, collapsible Breakdown Chart & Account Totals, and a 4-level Detail toggle (`Minimal · Standard · Desc · Details`).
+- **Raw Data**: Read-only inspector for all 7 relational tables with `Single line | Wrap` toggle, wider text columns, and per-section `10 | 100 | All` row limits (default `10`).
+- **Portable & Private**: Full JSON backup/restore (with schema sanitizers), Transactions CSV & Budgets CSV import/export (Merge or Replace), and global Spacing & Density (`Compact · Normal · Comfortable`, default `Normal`).
 
 ## File Architecture
 
 | File | Responsibility |
 |---|---|
-| `index.html` | Semantic page layout, 4 tabs (`Welcome`, `Transactions`, `Budgets`, `Raw Data`), and 4 native `<dialog>` modals |
-| `styles.css` | Light-mode design tokens (`:root`), responsive mobile/desktop layout, and compact/details styles |
-| `js/utils.js` | Shared `window.CPL` namespace, constants, exact integer-cents math, date helpers, and XSS-safe DOM helpers |
-| `js/db.js` | Clean-slate relational **IndexedDB v2** (`clear_path_ledger_v2`) with 7 flat tables, `localStorage` fallback, and `O(1)` in-memory `Map` indexes |
-| `js/budget.js` | Memoized 3-level two-pass budget engine (`Category → Sub-category → Budget Item`), weekly (`×365.25÷7÷12`) / monthly / yearly periods, rollover, and zero-dependency SVG Donut + Bar chart |
-| `js/csv.js` | RFC 4180 CSV parser & formula-safe exporter (bank statements & app exports) plus Schema v2 JSON backup import/export |
-| `js/app.js` | Fast search/filtering, active-view rendering with progressive pagination, multi-select bulk edit, and event delegation |
-| `sw.js` | Service Worker (`ledger-v14`) for full offline PWA support |
+| `index.html` | Semantic page layout, CSP meta tag, 4 tabs (`Welcome`, `Transactions`, `Budgets`, `Raw Data`), and 4 native `<dialog>` modals |
+| `styles.css` | Light-mode design tokens (`:root`), flat crisp chrome, global `body.density-*` spacing, `content-visibility: auto`, and responsive mobile layout |
+| `js/utils.js` | Shared `window.CPL` namespace, constants, exact integer-cents math, formula parser, date helpers, and XSS-safe DOM helpers |
+| `js/db.js` | Relational **IndexedDB v2** (`clear_path_ledger_v2`) with 7 flat tables, `localStorage` fallback, `O(1)` `Map` indexes, sanitizers, and atomic writes |
+| `js/budget.js` | Memoized 3-level two-pass budget engine (`bucketsById` `Map`), goal planner, 3-month spend history, rollover, SVG Donut + Bar chart, and targeted list/chart rendering |
+| `js/csv.js` | RFC 4180 CSV parser & formula-safe exporter (Transactions & Budgets CSV) plus Schema v2 JSON backup import/export |
+| `js/app.js` | Memoized search/filtering, active filter chips, weekday-grouped pagination, multi-select bulk edit, Raw Data section rendering, and unified event delegation |
+| `sw.js` | Service Worker (`ledger-v29`) for full offline PWA support |
 | `manifest.json` & `icon.svg` | PWA metadata and Clear Path Ledger icon |
+| `tests/run.js` | Zero-dependency Node verification suite (syntax, DOM-ID integrity, CSS audit, and unit tests) |
+| `scripts/bundle.js` | Zero-dependency bundler that generates a single-file standalone HTML preview |
 
 ## Relational Database Schema (`clear_path_ledger_v2`)
 
@@ -23,7 +32,19 @@ All money values are stored as exact **integer cents** and records link via stab
 1. `accounts` — `{ id, name, sortOrder }`
 2. `categories` — `{ id, name, description, sortOrder }`
 3. `subcategories` — `{ id, categoryId, name, description, sortOrder }`
-4. `budgets` — `{ id, subcategoryId, accountId, name, description, allocType, allocPeriod, allocCents, allocPct, defaultPrevCents, sortOrder }`
+4. `budgets` — `{ id, subcategoryId, accountId, name, description, allocType, allocPeriod, allocCents, allocPct, defaultPrevCents, goalDate, goalAmountCents, goalMonthlySpendCents, highlighted, sortOrder }`
 5. `months` — `{ ym, incomeCents, prevBalancesCents }`
-6. `transactions` *(indexed by `date`, `accountId`, `budgetId`)* — `{ id, date, type, amountCents, description, vendor, accountId, categoryId, subcategoryId, budgetId, notes, createdAt, updatedAt }`
+6. `transactions` *(indexed by `date`, `accountId`, `budgetId`)* — `{ id, date, type, amountCents, description, vendor, accountId, categoryId, subcategoryId, budgetId, notes, highlighted, transferOnly, createdAt, updatedAt }`
 7. `settings` — `{ key, value }`
+
+## Development & Verification
+
+No build step or `npm install` is needed. With Node.js (v18+):
+
+```bash
+# Run syntax, DOM-ID, CSS, and unit tests
+node tests/run.js
+
+# Build a single-file standalone HTML bundle (optional)
+node scripts/bundle.js ./dist/ledger-app.html
+```
