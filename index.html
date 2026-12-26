@@ -224,7 +224,7 @@
         </div>
       </section>
 
-      <section id="txListContainer" class="tx-list density-compact" aria-label="Transactions list"></section>
+      <section id="txListContainer" class="tx-list density-normal" aria-label="Transactions list"></section>
     </div>
 
     <!-- Budgets View -->
@@ -339,8 +339,13 @@
             <option value="amount">Sort: Amount ↓</option>
           </select>
           <button type="button" id="budgetCollapseAllBtn" class="btn btn-xs">Collapse all</button>
-          <button type="button" id="budgetImportCsvBtn" class="btn btn-xs">Import CSV</button>
-          <button type="button" id="budgetExportCsvBtn" class="btn btn-xs">Export CSV</button>
+          <details id="budgetMoreMenu" class="more-menu">
+            <summary class="btn btn-xs more-menu-trigger" aria-label="More budget actions" title="Import or export Budgets CSV">⋯</summary>
+            <div class="more-menu-panel" role="menu">
+              <button type="button" id="budgetImportCsvBtn" class="more-menu-item" role="menuitem">Import Budgets CSV</button>
+              <button type="button" id="budgetExportCsvBtn" class="more-menu-item" role="menuitem">Export Budgets CSV</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -887,7 +892,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.9.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.9.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

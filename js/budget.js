@@ -1029,8 +1029,8 @@
               </div>
             </div>
             <div class="manage-item-actions">
-              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}" title="Add budget item" aria-label="Add budget item">${isMinimal ? '+' : '+ Budget'}</button>
-              <button type="button" class="btn btn-ghost btn-xs" data-budget-action="edit-sub" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}">Edit</button>
+              <button type="button" class="btn btn-ghost btn-xs btn-icon" data-budget-action="add-item" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}" title="Add budget item" aria-label="Add budget item">+</button>
+              <button type="button" class="btn btn-ghost btn-xs btn-icon" data-budget-action="edit-sub" data-cat-id="${escapeHtml(sg.catId)}" data-sub-id="${escapeHtml(sg.subId)}" title="Edit sub-category" aria-label="Edit sub-category">✎</button>
             </div>
           </div>
           ${rowsHtml}
@@ -1085,8 +1085,8 @@
                 </div>
               </button>
               <div class="manage-item-actions">
-                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}" title="Add sub-category" aria-label="Add sub-category">${isMinimal ? '+' : '+ Sub'}</button>
-                <button type="button" class="btn btn-on-dark btn-xs" data-budget-action="edit-cat" data-cat-id="${escapeHtml(g.catId)}">Edit</button>
+                <button type="button" class="btn btn-on-dark btn-xs btn-icon" data-budget-action="add-sub" data-cat-id="${escapeHtml(g.catId)}" title="Add sub-category" aria-label="Add sub-category">+</button>
+                <button type="button" class="btn btn-on-dark btn-xs btn-icon" data-budget-action="edit-cat" data-cat-id="${escapeHtml(g.catId)}" title="Edit category" aria-label="Edit category">✎</button>
               </div>
             </div>
             ${subsHtml}

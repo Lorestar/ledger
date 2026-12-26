@@ -169,7 +169,7 @@
   // -------------------------------------------------------------------------
   function applyDisplaySettingsUI() {
     const s = CPL.state.settings;
-    const density = ['compact', 'normal', 'comfortable'].includes(s.density) ? s.density : 'compact';
+    const density = ['compact', 'normal', 'comfortable'].includes(s.density) ? s.density : 'normal';
     const showNotes = Boolean(s.showNotes);
     const searchAmounts = Boolean(s.searchAmounts);
 
@@ -1570,8 +1570,24 @@
 
     $('budgetRolloverBtn').addEventListener('click', B.rolloverFromPrevMonth);
     $('budgetAddCatBtn').addEventListener('click', () => B.openBudgetItemModal({ mode: 'add-cat' }));
-    $('budgetExportCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
-    $('budgetImportCsvBtn').addEventListener('click', () => $('importBudgetCsvInput').click());
+    $('budgetExportCsvBtn').addEventListener('click', () => {
+      $('budgetMoreMenu').open = false;
+      CPL.csv.exportBudgetsCSV();
+    });
+    $('budgetImportCsvBtn').addEventListener('click', () => {
+      $('budgetMoreMenu').open = false;
+      $('importBudgetCsvInput').click();
+    });
+    document.addEventListener('click', (e) => {
+      const menu = $('budgetMoreMenu');
+      if (menu?.open && !menu.contains?.(e.target)) menu.open = false;
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const menu = $('budgetMoreMenu');
+        if (menu?.open) menu.open = false;
+      }
+    });
     $('budgetViewModeControl').addEventListener('click', async (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn || !btn.dataset.budgetView) return;
