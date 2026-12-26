@@ -707,8 +707,90 @@
   }
 
   // -------------------------------------------------------------------------
-  // 3. File Handlers & Apply Import (JSON Schema v2 + Transactions/Budgets CSV)
+  // 3. File Handlers, Duplicate Detection & Apply Import (JSON + CSV)
   // -------------------------------------------------------------------------
+  function normalizeDupText(str) {
+    return String(str || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  // Fingerprint used to spot re-imported bank rows (date + type + exact cents + normalized description/vendor)
+  function txDuplicateKey(t) {
+    const label = normalizeDupText(t.description) || normalizeDupText(t.vendor);
+    return `${t.date || ''}|${t.type || 'expense'}|${Math.round(Number(t.amountCents) || 0)}|${label}`;
+  }
+
+  /*
+    Multiset (count-based) duplicate detection against existing transactions:
+    - If you already have 1 coffee for $5.50 today and re-import a statement with 1 coffee,
+      it is flagged as a likely duplicate (existing count 1 -> 0).
+    - If you bought a SECOND $5.50 coffee today and re-import a statement with 2 coffees,
+      the first is flagged as a duplicate (1 -> 0) and the second is kept as new!
+    - Also catches exact ID matches when re-importing a Clear Path Ledger CSV export.
+  */
+  function detectCsvDuplicates(incomingTxs, existingTxs) {
+    const existingById = new Map();
+    const existingKeyCounts = new Map();
+    for (const t of existingTxs || []) {
+      const k = txDuplicateKey(t);
+      if (t.id) existingById.set(t.id, k);
+      existingKeyCounts.set(k, (existingKeyCounts.get(k) || 0) + 1);
+    }
+
+    const unique = [];
+    const duplicates = [];
+    for (const t of incomingTxs || []) {
+      if (t.id && existingById.has(t.id)) {
+        const matchedKey = existingById.get(t.id);
+        const avail = existingKeyCounts.get(matchedKey) || 0;
+        if (avail > 0) existingKeyCounts.set(matchedKey, avail - 1);
+        existingById.delete(t.id);
+        duplicates.push(t);
+        continue;
+      }
+      const k = txDuplicateKey(t);
+      const avail = existingKeyCounts.get(k) || 0;
+      if (avail > 0) {
+        existingKeyCounts.set(k, avail - 1);
+        duplicates.push(t);
+      } else {
+        unique.push(t);
+      }
+    }
+    return { unique, duplicates };
+  }
+
+  function resetImportDupUI() {
+    const dupBox = $('importDupBox');
+    if (dupBox) dupBox.hidden = true;
+    const dupList = $('importDupList');
+    if (dupList) dupList.innerHTML = '';
+    const skipToggle = $('importSkipDuplicatesToggle');
+    if (skipToggle) skipToggle.checked = true;
+    const mergeBtn = $('importMergeBtn');
+    if (mergeBtn) mergeBtn.disabled = false;
+  }
+
+  function syncCsvImportActionUI() {
+    const pending = CPL.state.pendingImport;
+    if (!pending || pending.kind !== 'csv') return;
+    const { transactions, unique, duplicates } = pending.data;
+    const skipDups = Boolean($('importSkipDuplicatesToggle')?.checked) && duplicates.length > 0;
+    const addCount = skipDups ? unique.length : transactions.length;
+    const mergeBtn = $('importMergeBtn');
+    if (!mergeBtn) return;
+    if (duplicates.length > 0) {
+      mergeBtn.disabled = addCount === 0;
+      mergeBtn.textContent = addCount === 0
+        ? 'No new transactions'
+        : skipDups
+          ? `Add ${addCount} new`
+          : `Add all ${addCount}`;
+    } else {
+      mergeBtn.disabled = false;
+      mergeBtn.textContent = 'Add to existing';
+    }
+  }
+
   function handleJsonImportSelected(e) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -719,6 +801,7 @@
         if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || !Array.isArray(parsed.transactions)) {
           throw new Error(`Expected Clear Path Ledger v2 JSON backup (schemaVersion: ${SCHEMA_VERSION})`);
         }
+        resetImportDupUI();
         CPL.state.pendingImport = { kind: 'json', data: parsed };
         const accCount = Array.isArray(parsed.accounts) ? parsed.accounts.length : 0;
         const budCount = Array.isArray(parsed.budgets) ? parsed.budgets.length : 0;
@@ -742,13 +825,39 @@
     reader.onload = () => {
       try {
         const parsed = parseTransactionsCSV(String(reader.result));
+        const { unique, duplicates } = detectCsvDuplicates(parsed.transactions, CPL.state.transactions);
+        parsed.unique = unique;
+        parsed.duplicates = duplicates;
         CPL.state.pendingImport = { kind: 'csv', data: parsed };
+
         const range = parsed.minDate && parsed.maxDate ? ` (${parsed.minDate} to ${parsed.maxDate})` : '';
         const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
         $('importPreviewText').textContent =
           `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
-        $('importMergeBtn').textContent = 'Add to existing';
         $('importReplaceBtn').textContent = 'Replace transactions';
+
+        const dupBox = $('importDupBox');
+        const skipToggle = $('importSkipDuplicatesToggle');
+        if (duplicates.length > 0 && dupBox) {
+          dupBox.hidden = false;
+          if (skipToggle) skipToggle.checked = true;
+          $('importDupSummary').textContent =
+            `Skip ${duplicates.length} likely duplicate${duplicates.length === 1 ? '' : 's'} (matching date, amount & description)`;
+          const sample = duplicates.slice(0, 10);
+          const extra = duplicates.length - sample.length;
+          const itemsHtml = sample
+            .map((t) => {
+              const title = t.description || t.vendor || 'Untitled';
+              const amt = CPL.utils.formatMoneyCents(t.amountCents, { type: t.type });
+              return `<li><span class="tabular">${escapeHtml(t.date)}</span> · <span>${escapeHtml(title)}</span> · <strong class="tabular">${escapeHtml(amt)}</strong></li>`;
+            })
+            .join('');
+          const moreLi = extra > 0 ? `<li class="text-muted">…and ${extra} more</li>` : '';
+          $('importDupList').innerHTML = itemsHtml + moreLi;
+        } else {
+          resetImportDupUI();
+        }
+        syncCsvImportActionUI();
         $('importModeBox').hidden = false;
       } catch (err) {
         showToast(err?.message || 'Could not read CSV file');
@@ -768,6 +877,7 @@
         if (!$('manageDialog').open) {
           CPL.app.openManageModal('data');
         }
+        resetImportDupUI();
         CPL.state.pendingImport = { kind: 'budget-csv', data: parsed };
         const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
         $('importPreviewText').textContent =
@@ -823,13 +933,28 @@
       toastMsg = applyBudgetCsvImport(pending.data, mode);
     } else if (pending.kind === 'csv') {
       const { transactions: importedTxs, newAccounts } = pending.data;
-      if (newAccounts.length) state.accounts.push(...newAccounts);
       if (mode === 'replace') {
+        if (newAccounts.length) state.accounts.push(...newAccounts);
         state.transactions = importedTxs;
         toastMsg = `Replaced with ${importedTxs.length} CSV transaction${importedTxs.length === 1 ? '' : 's'}`;
       } else {
-        state.transactions = [...state.transactions, ...importedTxs];
-        toastMsg = `Added ${importedTxs.length} CSV transaction${importedTxs.length === 1 ? '' : 's'}`;
+        const skipDups = Boolean($('importSkipDuplicatesToggle')?.checked);
+        const { unique, duplicates } = detectCsvDuplicates(importedTxs, state.transactions);
+        const toAdd = skipDups ? unique : importedTxs;
+        const skippedDups = skipDups ? duplicates.length : 0;
+        if (newAccounts.length && toAdd.length) {
+          const usedAccIds = new Set(toAdd.map((t) => t.accountId));
+          const neededAccounts = newAccounts.filter((a) => usedAccIds.has(a.id));
+          if (neededAccounts.length) state.accounts.push(...neededAccounts);
+        }
+        state.transactions = [...state.transactions, ...toAdd];
+        if (!toAdd.length && skippedDups > 0) {
+          toastMsg = `No new transactions (${skippedDups} duplicate${skippedDups === 1 ? '' : 's'} skipped)`;
+        } else if (skippedDups > 0) {
+          toastMsg = `Added ${toAdd.length} new transaction${toAdd.length === 1 ? '' : 's'} (${skippedDups} duplicate${skippedDups === 1 ? '' : 's'} skipped)`;
+        } else {
+          toastMsg = `Added ${toAdd.length} CSV transaction${toAdd.length === 1 ? '' : 's'}`;
+        }
       }
     } else {
       const d = pending.data;
@@ -865,6 +990,7 @@
     db.rebuildIndexes();
     const saved = await db.replaceAll();
     state.pendingImport = null;
+    resetImportDupUI();
     $('importModeBox').hidden = true;
     CPL.app.afterBulkDataChange();
     if (saved) showToast(toastMsg);
@@ -879,6 +1005,10 @@
     parseMoneyCell,
     parseTransactionsCSV,
     parseBudgetsCSV,
+    txDuplicateKey,
+    detectCsvDuplicates,
+    syncCsvImportActionUI,
+    resetImportDupUI,
     applyBudgetCsvImport,
     handleJsonImportSelected,
     handleCsvImportSelected,

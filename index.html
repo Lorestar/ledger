@@ -893,7 +893,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.9.2</span>
+              <span id="aboutVersion" class="tabular mono">v2.10.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -932,6 +932,16 @@
           </div>
           <div id="importModeBox" class="import-mode-box" hidden>
             <div id="importPreviewText"></div>
+            <div id="importDupBox" class="import-dup-box" hidden>
+              <label class="import-dup-toggle">
+                <input id="importSkipDuplicatesToggle" type="checkbox" checked />
+                <span id="importDupSummary">Skip likely duplicates</span>
+              </label>
+              <details class="import-dup-details">
+                <summary>Preview likely duplicates</summary>
+                <ul id="importDupList" class="import-dup-list"></ul>
+              </details>
+            </div>
             <div class="backup-actions">
               <button type="button" id="importMergeBtn" class="btn btn-primary btn-sm">Merge with existing</button>
               <button type="button" id="importReplaceBtn" class="btn btn-danger btn-sm">Replace all data</button>

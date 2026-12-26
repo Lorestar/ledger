@@ -851,6 +851,52 @@ dialog.modal::backdrop {
   border: 1px solid var(--border-strong);
   font-size: 0.83rem;
 }
+.import-dup-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: var(--text);
+}
+.import-dup-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.82rem;
+  color: #92400e;
+  cursor: pointer;
+}
+.import-dup-toggle input[type="checkbox"] {
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+  flex: none;
+}
+.import-dup-details summary {
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  user-select: none;
+}
+.import-dup-list {
+  margin: 6px 0 0;
+  padding: 6px 8px 6px 22px;
+  max-height: 150px;
+  overflow-y: auto;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
 
 /* Toast (bottom-center above safe-area so it never overlaps the header or nav bar) */
 .toast {

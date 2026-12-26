@@ -237,6 +237,89 @@ async function run() {
   assert.strictEqual(updatedBud.goalDate, '2027-03-15', 'Omitted goalDate column must be preserved on merge');
   console.log('✓ Partial Budgets CSV merge preservation passed');
 
+  // 4g. Transactions CSV multiset duplicate detection & merge/replace behavior
+  const existingForDup = [
+    { id: 'tx_1', date: '2026-12-24', type: 'expense', amountCents: 12000, description: 'Mower service', vendor: 'Garden Pro' },
+    { id: 'tx_c1', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee', vendor: 'Corner Coffee' }
+  ];
+  // Case/whitespace normalization + multiset two-coffees test + ID-match slot consumption
+  const dupRes1 = CPL.csv.detectCsvDuplicates([
+    { id: 'tx_new1', date: '2026-12-24', type: 'expense', amountCents: 12000, description: '  MOWER   service ', vendor: '' },
+    { id: 'tx_new2', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee', vendor: '' },
+    { id: 'tx_new3', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee', vendor: '' },
+    { id: 'tx_new4', date: '2026-12-26', type: 'income', amountCents: 100000, description: 'Paycheck', vendor: '' }
+  ], existingForDup);
+  assert.strictEqual(dupRes1.duplicates.length, 2, 'Should flag mower service + 1st coffee as duplicates');
+  assert.strictEqual(dupRes1.unique.length, 2, 'Should keep 2nd coffee + paycheck as unique');
+
+  // Fresh day with 0 existing coffees: 2 identical coffees in CSV must both be unique
+  const dupResFresh = CPL.csv.detectCsvDuplicates([
+    { id: 'tx_f1', date: '2026-12-27', type: 'expense', amountCents: 550, description: 'Corner Coffee' },
+    { id: 'tx_f2', date: '2026-12-27', type: 'expense', amountCents: 550, description: 'Corner Coffee' }
+  ], existingForDup);
+  assert.strictEqual(dupResFresh.duplicates.length, 0);
+  assert.strictEqual(dupResFresh.unique.length, 2);
+
+  // Exact ID match consumes the existing row's multiset slot so a 2nd identical coffee is NOT falsely flagged
+  const dupResId = CPL.csv.detectCsvDuplicates([
+    { id: 'tx_c1', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee' },
+    { id: 'tx_c2', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee' }
+  ], existingForDup);
+  assert.strictEqual(dupResId.duplicates.length, 1);
+  assert.strictEqual(dupResId.unique.length, 1);
+
+  // End-to-end applyImport('merge') with skip-duplicates checked vs unchecked, plus unused newAccount pruning
+  const txCsv = [
+    'Date,Description,Amount,Account',
+    '2026-12-24,Mower service,-120.00,OnlyDupAccount',
+    '2026-12-26,Fresh Groceries,-45.25,FreshAccount'
+  ].join('\n');
+  const parsedTxCsv = CPL.csv.parseTransactionsCSV(txCsv);
+  const { unique: u1, duplicates: d1 } = CPL.csv.detectCsvDuplicates(parsedTxCsv.transactions, CPL.state.transactions);
+  parsedTxCsv.unique = u1;
+  parsedTxCsv.duplicates = d1;
+  assert.strictEqual(d1.length, 1);
+  assert.strictEqual(u1.length, 1);
+
+  const countBefore = CPL.state.transactions.length;
+  CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv };
+  elements.importSkipDuplicatesToggle.checked = true;
+  CPL.csv.syncCsvImportActionUI();
+  assert.strictEqual(elements.importMergeBtn.textContent, 'Add 1 new');
+  assert.strictEqual(elements.importMergeBtn.disabled, false);
+
+  // When all rows are duplicates and skip is checked, merge button disables
+  CPL.state.pendingImport = { kind: 'csv', data: { transactions: d1, unique: [], duplicates: d1, newAccounts: [] } };
+  CPL.csv.syncCsvImportActionUI();
+  assert.strictEqual(elements.importMergeBtn.disabled, true);
+  assert.strictEqual(elements.importMergeBtn.textContent, 'No new transactions');
+  elements.importSkipDuplicatesToggle.checked = false;
+  CPL.csv.syncCsvImportActionUI();
+  assert.strictEqual(elements.importMergeBtn.disabled, false);
+  assert.strictEqual(elements.importMergeBtn.textContent, 'Add all 1');
+
+  // Restore full pending import, enable skip duplicates, and merge
+  CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv };
+  elements.importSkipDuplicatesToggle.checked = true;
+  await CPL.csv.applyImport('merge');
+  assert.strictEqual(CPL.state.transactions.length, countBefore + 1, 'Merge with skip duplicates should add only 1 new tx');
+  assert.ok(CPL.state.accounts.some((a) => a.name === 'FreshAccount'), 'Account used by new tx should be created');
+  assert.ok(!CPL.state.accounts.some((a) => a.name === 'OnlyDupAccount'), 'Account referenced only by skipped duplicate should not be created');
+
+  // Merging same CSV again with skip unchecked adds both rows
+  const parsedTxCsv2 = CPL.csv.parseTransactionsCSV(txCsv);
+  CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv2 };
+  elements.importSkipDuplicatesToggle.checked = false;
+  await CPL.csv.applyImport('merge');
+  assert.strictEqual(CPL.state.transactions.length, countBefore + 3, 'Merge with skip unchecked should add all CSV rows');
+
+  // Replace swaps all transactions regardless of duplicates
+  const parsedTxCsv3 = CPL.csv.parseTransactionsCSV(txCsv);
+  CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv3 };
+  await CPL.csv.applyImport('replace');
+  assert.strictEqual(CPL.state.transactions.length, 2, 'Replace mode should swap transactions with CSV rows');
+  console.log('✓ Transactions CSV multiset duplicate detection & import modes passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

@@ -1121,6 +1121,7 @@
   // -------------------------------------------------------------------------
   function openManageModal(tab = 'accounts') {
     CPL.state.pendingImport = null;
+    CPL.csv.resetImportDupUI();
     $('importModeBox').hidden = true;
     closeResetBox();
     switchManageTab(tab);
@@ -1305,6 +1306,7 @@
     state.budgetOnlyHighlighted = false;
     state.budgetCollapsedCatIds.clear();
     state.pendingImport = null;
+    CPL.csv.resetImportDupUI();
     $('importModeBox').hidden = true;
     closeResetBox();
     CPL.budget.resetRolloverConfirm();
@@ -1768,10 +1770,12 @@
     $('importCsvInput').addEventListener('change', CPL.csv.handleCsvImportSelected);
     $('chooseBudgetCsvImportBtn').addEventListener('click', () => $('importBudgetCsvInput').click());
     $('importBudgetCsvInput').addEventListener('change', CPL.csv.handleBudgetCsvImportSelected);
+    $('importSkipDuplicatesToggle').addEventListener('change', CPL.csv.syncCsvImportActionUI);
     $('importMergeBtn').addEventListener('click', () => CPL.csv.applyImport('merge'));
     $('importReplaceBtn').addEventListener('click', () => CPL.csv.applyImport('replace'));
     $('importCancelBtn').addEventListener('click', () => {
       CPL.state.pendingImport = null;
+      CPL.csv.resetImportDupUI();
       $('importModeBox').hidden = true;
     });
 
