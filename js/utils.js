@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.10.0';
+  const APP_VERSION = '2.11.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -63,10 +63,18 @@
     }
   ];
 
+  // Default circle icon styling for transactions (black border & letter on white background)
+  const DEFAULT_VENDOR_STYLE = {
+    border: '#000000',
+    bg: '#ffffff',
+    text: '#000000'
+  };
+
   const DEFAULT_SETTINGS = {
     currency: '$',
     density: 'normal',
     showNotes: false,
+    txShowFullCategory: false,
     searchAmounts: true,
     rawWrap: false,
     budgetViewMode: 'standard', // 'minimal' | 'standard' | 'descriptions' | 'details'
@@ -76,7 +84,8 @@
     budgetChartCollapsed: false,
     budgetAccountsCollapsed: false,
     budgetSort: 'manual', // 'manual' | 'alpha' | 'amount'
-    defaultIncomeCents: 0
+    defaultIncomeCents: 0,
+    vendorStyles: {} // { [lowercaseVendorName]: { name, border, bg, text } }
   };
 
   // Harmonious light-mode palette for the Budget Breakdown donut & bar chart
@@ -414,6 +423,21 @@
     });
   }
 
+  function normalizeVendorKey(name) {
+    return String(name || '').trim().toLowerCase();
+  }
+
+  function getVendorInitial(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    return Array.from(clean)[0].toUpperCase();
+  }
+
+  function sanitizeHexColor(val, fallback) {
+    const s = String(val || '').trim();
+    return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : fallback;
+  }
+
   // Export onto window.CPL
   CPL.config = {
     APP_VERSION,
@@ -424,6 +448,7 @@
     PAGE_SIZE,
     DEFAULT_ACCOUNTS,
     DEFAULT_TREE,
+    DEFAULT_VENDOR_STYLE,
     DEFAULT_SETTINGS,
     CHART_COLORS,
     CHECK_ICON_SVG,
@@ -441,6 +466,9 @@
     formatIncomePct,
     debounce,
     escapeHtml,
+    normalizeVendorKey,
+    getVendorInitial,
+    sanitizeHexColor,
     generateId,
     todayISO,
     currentMonthISO,

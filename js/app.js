@@ -14,7 +14,7 @@
   'use strict';
 
   const CPL = window.CPL;
-  const { APP_VERSION, DB_NAME, PAGE_SIZE, DEFAULT_SETTINGS, CHECK_ICON_SVG, NOTE_ICON_SVG } = CPL.config;
+  const { APP_VERSION, DB_NAME, PAGE_SIZE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS, CHECK_ICON_SVG, NOTE_ICON_SVG } = CPL.config;
   const {
     $,
     toCents,
@@ -23,6 +23,9 @@
     formatIncomePct,
     debounce,
     escapeHtml,
+    normalizeVendorKey,
+    getVendorInitial,
+    sanitizeHexColor,
     generateId,
     todayISO,
     currentMonthISO,
@@ -166,14 +169,24 @@
     return sorted;
   }
 
-  let vendorDatalistVersion = -1;
+  let vendorDatalistKey = '';
   function renderVendorDatalist() {
-    const v = CPL.state.dataVersion;
-    if (vendorDatalistVersion === v) return;
-    vendorDatalistVersion = v;
-    const vendors = Array.from(
-      new Set(CPL.state.transactions.map((t) => (t.vendor || '').trim()).filter(Boolean))
-    ).sort((a, b) => a.localeCompare(b));
+    const styleCount = CPL.state.settings.vendorStyles ? Object.keys(CPL.state.settings.vendorStyles).length : 0;
+    const cacheKey = `${CPL.state.dataVersion}|${styleCount}`;
+    if (vendorDatalistKey === cacheKey) return;
+    vendorDatalistKey = cacheKey;
+    const byLower = new Map();
+    for (const entry of Object.values(CPL.state.settings.vendorStyles || {})) {
+      const name = String(entry?.name || '').trim();
+      const k = normalizeVendorKey(name);
+      if (k && !byLower.has(k)) byLower.set(k, name);
+    }
+    for (const t of CPL.state.transactions) {
+      const name = (t.vendor || '').trim();
+      const k = normalizeVendorKey(name);
+      if (k && !byLower.has(k)) byLower.set(k, name);
+    }
+    const vendors = Array.from(byLower.values()).sort((a, b) => a.localeCompare(b));
     $('vendorSuggestions').innerHTML = vendors.map((val) => `<option value="${escapeHtml(val)}"></option>`).join('');
   }
 
@@ -184,6 +197,7 @@
     const s = CPL.state.settings;
     const density = ['compact', 'normal', 'comfortable'].includes(s.density) ? s.density : 'normal';
     const showNotes = Boolean(s.showNotes);
+    const showFullCat = Boolean(s.txShowFullCategory);
     const searchAmounts = Boolean(s.searchAmounts);
 
     const densityClasses = ['density-compact', 'density-normal', 'density-comfortable'];
@@ -197,6 +211,8 @@
 
     $('quickShowNotesToggle').checked = showNotes;
     $('settingsShowNotesToggle').checked = showNotes;
+    $('quickFullCatToggle').checked = showFullCat;
+    $('settingsFullCatToggle').checked = showFullCat;
     $('settingsSearchAmountsToggle').checked = searchAmounts;
 
     $('searchInput').placeholder = searchAmounts
@@ -282,6 +298,7 @@
     const { state, db } = CPL;
     const filtered = getFilteredTransactions();
     const showNotes = Boolean(state.settings.showNotes);
+    const showFullCategory = Boolean(state.settings.txShowFullCategory);
 
     // Exact integer-cents KPI sums across ALL matching transactions
     let incomeCents = 0;
@@ -392,6 +409,10 @@
         ? `<span class="tx-vendor">· ${escapeHtml(t.vendor)}</span>`
         : '';
 
+      const vInitial = getVendorInitial(t.vendor);
+      const vStyle = db.getVendorStyle(t.vendor);
+      const avatarHtml = `<span class="tx-avatar" aria-hidden="true" style="border-color:${vStyle.border};background-color:${vStyle.bg};color:${vStyle.text}">${escapeHtml(vInitial)}</span>`;
+
       const accName = db.getAccountName(t.accountId);
       const accHtml = accName ? `<span class="tx-acc-tag">${escapeHtml(accName)}</span>` : '';
 
@@ -404,9 +425,15 @@
       if (catParts.length === 1) {
         catHtml = `<span class="tx-cat-path"><span class="tx-cat-leaf">${escapeHtml(catParts[0])}</span></span>`;
       } else if (catParts.length > 1) {
-        const parents = catParts.slice(0, -1).map((p) => escapeHtml(p)).join('<span class="tx-cat-sep" aria-hidden="true">›</span>');
-        const leaf = escapeHtml(catParts[catParts.length - 1]);
-        catHtml = `<span class="tx-cat-path"><span class="tx-cat-parent">${parents}<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">${leaf}</span></span>`;
+        if (showFullCategory) {
+          const parents = catParts.slice(0, -1).map((p) => escapeHtml(p)).join('<span class="tx-cat-sep" aria-hidden="true">›</span>');
+          const leaf = escapeHtml(catParts[catParts.length - 1]);
+          catHtml = `<span class="tx-cat-path"><span class="tx-cat-parent">${parents}<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">${leaf}</span></span>`;
+        } else {
+          const leaf = escapeHtml(catParts[catParts.length - 1]);
+          const fullTitle = escapeHtml(catParts.join(' › '));
+          catHtml = `<span class="tx-cat-path" title="${fullTitle}"><span class="tx-cat-leaf">${leaf}</span></span>`;
+        }
       }
 
       const subLine = (accHtml || catHtml)
@@ -429,6 +456,7 @@
       htmlParts.push(`
         <button type="button" class="tx-row${isSelected ? ' selected' : ''}${t.highlighted ? ' is-highlighted' : ''}" data-id="${escapeHtml(t.id)}"${ariaPressedAttr}>
           ${checkboxHtml}
+          ${avatarHtml}
           <div class="tx-main">
             <div class="tx-title-line">
               <span class="tx-desc">${escapeHtml(primaryTitle)}</span>
@@ -692,7 +720,7 @@
         ['appVersion', APP_VERSION],
         ['schemaVersion', String(CPL.config.SCHEMA_VERSION)],
         ['storage', state.usingFallback ? 'localStorage' : `IndexedDB (${DB_NAME})`],
-        ...Object.entries(state.settings).map(([k, v]) => [k, String(v)])
+        ...Object.entries(state.settings).map(([k, v]) => [k, typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)])
       ];
       renderRawSection({
         section: 'settings',
@@ -1117,15 +1145,17 @@
   }
 
   // -------------------------------------------------------------------------
-  // 6. Manage & Settings Dialog (Accounts, Display, Currency, Reset)
+  // 6. Manage & Settings Dialog (Accounts, Vendors, Display, Currency, Reset)
   // -------------------------------------------------------------------------
   function openManageModal(tab = 'accounts') {
     CPL.state.pendingImport = null;
     CPL.csv.resetImportDupUI();
     $('importModeBox').hidden = true;
+    $('vendorSearchInput').value = '';
     closeResetBox();
     switchManageTab(tab);
     renderManageAccounts();
+    renderManageVendors();
     renderCurrencyUI();
     applyDisplaySettingsUI();
     renderAbout();
@@ -1139,8 +1169,10 @@
       btn.setAttribute('aria-selected', String(active));
     });
     $('tabAccounts').hidden = tabName !== 'accounts';
+    $('tabVendors').hidden = tabName !== 'vendors';
     $('tabDisplay').hidden = tabName !== 'display';
     $('tabData').hidden = tabName !== 'data';
+    if (tabName === 'vendors') renderManageVendors();
   }
 
   let confirmingRemoveAccountId = null;
@@ -1265,6 +1297,210 @@
     }
   }
 
+  function isDefaultVendorStyle(style) {
+    return (
+      style.border === DEFAULT_VENDOR_STYLE.border &&
+      style.bg === DEFAULT_VENDOR_STYLE.bg &&
+      style.text === DEFAULT_VENDOR_STYLE.text
+    );
+  }
+
+  function getAllVendorsSummary() {
+    const { state, db } = CPL;
+    const byKey = new Map();
+    const stylesMap = state.settings.vendorStyles || {};
+
+    for (const t of state.transactions) {
+      const name = String(t.vendor || '').trim();
+      const key = normalizeVendorKey(name);
+      if (!key) continue;
+      let rec = byKey.get(key);
+      if (!rec) {
+        rec = { key, name, txCount: 0 };
+        byKey.set(key, rec);
+      }
+      rec.txCount += 1;
+    }
+
+    for (const [key, entry] of Object.entries(stylesMap)) {
+      if (!key || !entry) continue;
+      const existing = byKey.get(key);
+      if (existing) {
+        if (entry.name) existing.name = entry.name;
+      } else {
+        byKey.set(key, { key, name: entry.name || key, txCount: 0 });
+      }
+    }
+
+    return Array.from(byKey.values())
+      .map((item) => {
+        const style = db.getVendorStyle(item.name);
+        return {
+          ...item,
+          style,
+          isCustom: !isDefaultVendorStyle(style)
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function renderManageVendors() {
+    const listEl = $('vendorsList');
+    if (!listEl) return;
+    const all = getAllVendorsSummary();
+    const q = ($('vendorSearchInput')?.value || '').trim().toLowerCase();
+    const items = q ? all.filter((v) => v.name.toLowerCase().includes(q)) : all;
+
+    if (!items.length) {
+      listEl.innerHTML = `<div class="vendor-empty-msg">${
+        all.length
+          ? 'No matching vendors.'
+          : 'No vendors yet. Add a vendor above or save a transaction with a vendor name.'
+      }</div>`;
+      return;
+    }
+
+    listEl.innerHTML = items
+      .map((v) => {
+        const initial = getVendorInitial(v.name);
+        const countLabel = v.txCount > 0
+          ? `${v.txCount} transaction${v.txCount === 1 ? '' : 's'}`
+          : 'No transactions yet';
+        const resetBtn = v.isCustom
+          ? '<button type="button" class="btn btn-ghost btn-xs" data-vendor-action="reset">Reset</button>'
+          : '';
+        const removeBtn = v.txCount === 0
+          ? '<button type="button" class="btn btn-ghost btn-xs" data-vendor-action="remove">Remove</button>'
+          : '';
+        return `
+          <div class="vendor-item" data-vendor-key="${escapeHtml(v.key)}" data-vendor-name="${escapeHtml(v.name)}" data-tx-count="${v.txCount}">
+            <div class="vendor-item-top">
+              <span class="tx-avatar" aria-hidden="true" style="border-color:${v.style.border};background-color:${v.style.bg};color:${v.style.text}">${escapeHtml(initial)}</span>
+              <div class="vendor-item-meta">
+                <span class="vendor-item-name">${escapeHtml(v.name)}</span>
+                <span class="vendor-item-count tabular">${countLabel}</span>
+              </div>
+              <div class="manage-item-actions">${resetBtn}${removeBtn}</div>
+            </div>
+            <div class="vendor-item-colors">
+              <label class="vendor-color-field">
+                <span>Border</span>
+                <input type="color" data-color-field="border" value="${v.style.border}" aria-label="${escapeHtml(v.name)} border color" />
+              </label>
+              <label class="vendor-color-field">
+                <span>Background</span>
+                <input type="color" data-color-field="bg" value="${v.style.bg}" aria-label="${escapeHtml(v.name)} background color" />
+              </label>
+              <label class="vendor-color-field">
+                <span>Letter</span>
+                <input type="color" data-color-field="text" value="${v.style.text}" aria-label="${escapeHtml(v.name)} letter color" />
+              </label>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  async function persistVendorStyles() {
+    const saved = await CPL.db.saveSetting('vendorStyles', CPL.state.settings.vendorStyles);
+    renderVendorDatalist();
+    if (CPL.state.activeView === 'transactions') renderTransactions();
+    else if (CPL.state.activeView === 'data') renderRawSectionByKey('settings');
+    return saved;
+  }
+
+  const persistVendorStylesDebounced = debounce(() => {
+    persistVendorStyles();
+  }, 180);
+
+  function handleVendorColorUpdate(inputEl, { immediate = false } = {}) {
+    const field = inputEl.dataset.colorField;
+    if (!['border', 'bg', 'text'].includes(field)) return;
+    const row = inputEl.closest('.vendor-item');
+    if (!row) return;
+    const key = row.dataset.vendorKey;
+    const displayName = row.dataset.vendorName || key;
+    const txCount = Number(row.dataset.txCount) || 0;
+    if (!key) return;
+
+    const currentStyles = { ...(CPL.state.settings.vendorStyles || {}) };
+    const existing = currentStyles[key] || {
+      name: displayName,
+      ...DEFAULT_VENDOR_STYLE
+    };
+    const nextEntry = {
+      name: existing.name || displayName,
+      border: sanitizeHexColor(existing.border, DEFAULT_VENDOR_STYLE.border),
+      bg: sanitizeHexColor(existing.bg, DEFAULT_VENDOR_STYLE.bg),
+      text: sanitizeHexColor(existing.text, DEFAULT_VENDOR_STYLE.text)
+    };
+    nextEntry[field] = sanitizeHexColor(inputEl.value, DEFAULT_VENDOR_STYLE[field]);
+
+    // If a transaction-backed vendor is changed back to defaults, keep the map tidy
+    if (txCount > 0 && isDefaultVendorStyle(nextEntry)) {
+      delete currentStyles[key];
+    } else {
+      currentStyles[key] = nextEntry;
+    }
+    CPL.state.settings.vendorStyles = currentStyles;
+
+    // Update the live preview circle in place so dragging a color picker never loses focus
+    const avatar = row.querySelector('.tx-avatar');
+    if (avatar) {
+      avatar.style.borderColor = nextEntry.border;
+      avatar.style.backgroundColor = nextEntry.bg;
+      avatar.style.color = nextEntry.text;
+    }
+
+    if (immediate) {
+      persistVendorStyles();
+      const actions = row.querySelector('.manage-item-actions');
+      if (actions) {
+        const resetBtn = !isDefaultVendorStyle(nextEntry)
+          ? '<button type="button" class="btn btn-ghost btn-xs" data-vendor-action="reset">Reset</button>'
+          : '';
+        const removeBtn = txCount === 0
+          ? '<button type="button" class="btn btn-ghost btn-xs" data-vendor-action="remove">Remove</button>'
+          : '';
+        actions.innerHTML = resetBtn + removeBtn;
+      }
+    } else {
+      persistVendorStylesDebounced();
+    }
+  }
+
+  async function handleVendorsListClick(e) {
+    const btn = e.target.closest('button[data-vendor-action]');
+    if (!btn) return;
+    const row = btn.closest('.vendor-item');
+    if (!row) return;
+    const key = row.dataset.vendorKey;
+    const displayName = row.dataset.vendorName || key;
+    const txCount = Number(row.dataset.txCount) || 0;
+    const action = btn.dataset.vendorAction;
+    if (!key) return;
+
+    const nextStyles = { ...(CPL.state.settings.vendorStyles || {}) };
+    if (action === 'reset') {
+      if (txCount > 0) {
+        delete nextStyles[key];
+      } else {
+        nextStyles[key] = { name: displayName, ...DEFAULT_VENDOR_STYLE };
+      }
+      CPL.state.settings.vendorStyles = nextStyles;
+      renderManageVendors();
+      const saved = await persistVendorStyles();
+      if (saved) showToast(`Reset colors for "${displayName}"`);
+    } else if (action === 'remove') {
+      delete nextStyles[key];
+      CPL.state.settings.vendorStyles = nextStyles;
+      renderManageVendors();
+      const saved = await persistVendorStyles();
+      if (saved) showToast(`Removed "${displayName}"`);
+    }
+  }
+
   function renderCurrencyUI() {
     const cur = CPL.state.settings.currency || '$';
     $('customCurrencyInput').value = cur;
@@ -1315,6 +1551,7 @@
     const saved = await db.replaceAll();
     clearFilters();
     renderManageAccounts();
+    renderManageVendors();
     renderCurrencyUI();
     renderFilterDropdowns();
     renderAbout();
@@ -1354,6 +1591,7 @@
     };
     enterSelectionMode(false, { render: false });
     renderManageAccounts();
+    renderManageVendors();
     renderCurrencyUI();
     renderFilterDropdowns();
     renderAll();
@@ -1718,6 +1956,8 @@
 
     $('quickShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
     $('settingsShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
+    $('quickFullCatToggle').addEventListener('change', (e) => updateSetting('txShowFullCategory', e.target.checked));
+    $('settingsFullCatToggle').addEventListener('change', (e) => updateSetting('txShowFullCategory', e.target.checked));
     $('settingsSearchAmountsToggle').addEventListener('change', (e) => {
       updateSetting('searchAmounts', e.target.checked, e.target.checked ? 'Search includes amounts' : 'Search excludes amounts');
     });
@@ -1751,6 +1991,40 @@
       if (saved) showToast(`Added "${val}"`);
     });
     $('accountsList').addEventListener('click', handleAccountsListClick);
+
+    $('addVendorForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const val = $('newVendorInput').value.trim();
+      const key = normalizeVendorKey(val);
+      if (!key) return;
+      const existing = getAllVendorsSummary().find((v) => v.key === key);
+      if (existing) {
+        $('newVendorInput').value = '';
+        $('vendorSearchInput').value = val;
+        renderManageVendors();
+        showToast(`"${existing.name}" is already in the list`);
+        return;
+      }
+      CPL.state.settings.vendorStyles = {
+        ...(CPL.state.settings.vendorStyles || {}),
+        [key]: { name: val, ...DEFAULT_VENDOR_STYLE }
+      };
+      $('newVendorInput').value = '';
+      $('vendorSearchInput').value = '';
+      renderManageVendors();
+      const saved = await persistVendorStyles();
+      if (saved) showToast(`Added vendor "${val}"`);
+    });
+    $('vendorSearchInput').addEventListener('input', renderManageVendors);
+    $('vendorsList').addEventListener('input', (e) => {
+      const inp = e.target.closest('input[type="color"][data-color-field]');
+      if (inp) handleVendorColorUpdate(inp, { immediate: false });
+    });
+    $('vendorsList').addEventListener('change', (e) => {
+      const inp = e.target.closest('input[type="color"][data-color-field]');
+      if (inp) handleVendorColorUpdate(inp, { immediate: true });
+    });
+    $('vendorsList').addEventListener('click', handleVendorsListClick);
 
     $('currencyPresets').addEventListener('click', (e) => {
       const btn = e.target.closest('.chip-btn');
@@ -1807,7 +2081,11 @@
       state.months = Array.isArray(loaded.months) ? loaded.months : [];
       state.transactions = Array.isArray(loaded.transactions) ? loaded.transactions : [];
       const { initialized: _ignored, ...savedSettings } = loaded.settings || {};
-      state.settings = { ...DEFAULT_SETTINGS, ...savedSettings };
+      state.settings = {
+        ...DEFAULT_SETTINGS,
+        ...savedSettings,
+        vendorStyles: db.sanitizeVendorStyles(savedSettings.vendorStyles)
+      };
       if (!state.accounts.length) {
         db.seedDefaults();
         await db.replaceAll();
@@ -1831,6 +2109,7 @@
   CPL.app = {
     getFilteredTransactions,
     renderFilterDropdowns,
+    renderManageVendors,
     renderAll,
     switchView,
     openManageModal,

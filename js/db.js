@@ -30,8 +30,8 @@
   'use strict';
 
   const CPL = window.CPL;
-  const { DB_NAME, DB_VERSION, LS_FALLBACK_KEY, DEFAULT_ACCOUNTS, DEFAULT_TREE, DEFAULT_SETTINGS } = CPL.config;
-  const { generateId, showToast, todayISO } = CPL.utils;
+  const { DB_NAME, DB_VERSION, LS_FALLBACK_KEY, DEFAULT_ACCOUNTS, DEFAULT_TREE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS } = CPL.config;
+  const { generateId, showToast, todayISO, normalizeVendorKey, sanitizeHexColor } = CPL.utils;
 
   const STORES = ['accounts', 'categories', 'subcategories', 'budgets', 'months', 'transactions', 'settings'];
 
@@ -50,7 +50,7 @@
     budgets: [],
     months: [],
     transactions: [],
-    settings: { ...DEFAULT_SETTINGS },
+    settings: { ...DEFAULT_SETTINGS, vendorStyles: {} },
 
     // Budgets tab UI state
     budgetMonth: '',
@@ -431,7 +431,7 @@
     state.budgets = budgets;
     state.months = [];
     state.transactions = [];
-    state.settings = { ...DEFAULT_SETTINGS };
+    state.settings = { ...DEFAULT_SETTINGS, vendorStyles: {} };
     rebuildIndexes();
   }
 
@@ -538,6 +538,35 @@
     };
   }
 
+  function sanitizeVendorStyles(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (const [rawKey, entry] of Object.entries(raw)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const displayName = String(entry.name || rawKey || '').trim();
+      const key = normalizeVendorKey(displayName || rawKey);
+      if (!key) continue;
+      out[key] = {
+        name: displayName || key,
+        border: sanitizeHexColor(entry.border, DEFAULT_VENDOR_STYLE.border),
+        bg: sanitizeHexColor(entry.bg, DEFAULT_VENDOR_STYLE.bg),
+        text: sanitizeHexColor(entry.text, DEFAULT_VENDOR_STYLE.text)
+      };
+    }
+    return out;
+  }
+
+  function getVendorStyle(vendorName) {
+    const key = normalizeVendorKey(vendorName);
+    const saved = key && state.settings.vendorStyles ? state.settings.vendorStyles[key] : null;
+    if (!saved) return DEFAULT_VENDOR_STYLE;
+    return {
+      border: sanitizeHexColor(saved.border, DEFAULT_VENDOR_STYLE.border),
+      bg: sanitizeHexColor(saved.bg, DEFAULT_VENDOR_STYLE.bg),
+      text: sanitizeHexColor(saved.text, DEFAULT_VENDOR_STYLE.text)
+    };
+  }
+
   // Export onto window.CPL
   CPL.state = state;
   CPL.idx = idx;
@@ -560,6 +589,8 @@
     sanitizeBudget,
     sanitizeMonth,
     sanitizeTransaction,
+    sanitizeVendorStyles,
+    getVendorStyle,
     getAccountName,
     getCategoryName,
     getSubcategoryName,

@@ -973,7 +973,11 @@
         state.months = importedMonths;
         state.transactions = importedTxs;
         if (d.settings && typeof d.settings === 'object') {
-          state.settings = { ...DEFAULT_SETTINGS, ...d.settings };
+          state.settings = {
+            ...DEFAULT_SETTINGS,
+            ...d.settings,
+            vendorStyles: db.sanitizeVendorStyles(d.settings.vendorStyles)
+          };
         }
         toastMsg = 'Backup restored';
       } else {
@@ -983,6 +987,12 @@
         state.budgets = mergeById(state.budgets, importedBuds);
         state.months = mergeMonths(state.months, importedMonths);
         state.transactions = mergeById(state.transactions, importedTxs);
+        if (d.settings && typeof d.settings.vendorStyles === 'object') {
+          state.settings.vendorStyles = {
+            ...db.sanitizeVendorStyles(d.settings.vendorStyles),
+            ...db.sanitizeVendorStyles(state.settings.vendorStyles)
+          };
+        }
         toastMsg = `Merged ${importedTxs.length} transactions`;
       }
     }

@@ -205,6 +205,10 @@
         <span id="txCountLabel">0 transactions</span>
         <div class="list-meta-right">
           <button type="button" id="quickHighlightFilterBtn" class="btn btn-xs" aria-pressed="false" title="Show only highlighted transactions">⚑ Highlighted</button>
+          <label class="inline-toggle" title="Show full Category › Sub-category › Budget Item path instead of Budget Item only">
+            <input id="quickFullCatToggle" type="checkbox" />
+            Full path
+          </label>
           <label class="inline-toggle" title="Show transaction notes inline">
             <input id="quickShowNotesToggle" type="checkbox" />
             Show notes
@@ -820,7 +824,7 @@
     </form>
   </dialog>
 
-  <!-- Settings Dialog (Accounts, Display, Backup & Data) -->
+  <!-- Settings Dialog (Accounts, Vendors, Display, Backup & Data) -->
   <dialog id="manageDialog" class="modal" aria-labelledby="manageModalTitle">
     <div class="modal-header">
       <h2 id="manageModalTitle">Settings</h2>
@@ -828,6 +832,7 @@
     </div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="accounts" role="tab" aria-selected="true">Accounts</button>
+      <button type="button" class="tab-btn" data-tab="vendors" role="tab" aria-selected="false">Vendors</button>
       <button type="button" class="tab-btn" data-tab="display" role="tab" aria-selected="false">Display</button>
       <button type="button" class="tab-btn" data-tab="data" role="tab" aria-selected="false">Backup &amp; Data</button>
     </div>
@@ -840,6 +845,16 @@
         <div id="accountsList" class="manage-list"></div>
       </div>
 
+      <div id="tabVendors" class="tab-panel" hidden>
+        <p class="hint-text">Customize each vendor's circle icon colors (border, background &amp; letter) on Transactions. Default: black border &amp; letter on white.</p>
+        <form id="addVendorForm" class="manage-add-row">
+          <input id="newVendorInput" type="text" class="input" placeholder="Add vendor (e.g. Woolworths)" required autocomplete="off" />
+          <button type="submit" class="btn btn-primary">Add</button>
+        </form>
+        <input id="vendorSearchInput" type="search" class="input" placeholder="Filter vendors..." autocomplete="off" />
+        <div id="vendorsList" class="manage-list"></div>
+      </div>
+
       <div id="tabDisplay" class="tab-panel" hidden>
         <div class="settings-section">
           <h3>Spacing &amp; Density</h3>
@@ -850,6 +865,16 @@
               <button type="button" class="seg-btn" data-density="normal">Normal</button>
               <button type="button" class="seg-btn" data-density="comfortable">Comfortable</button>
             </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-row-text">
+              <span class="setting-row-title">Show full category path</span>
+              <p>Display Category › Sub-category › Budget Item instead of Budget Item only</p>
+            </div>
+            <label class="switch">
+              <input id="settingsFullCatToggle" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
           </div>
           <div class="setting-row">
             <div class="setting-row-text">
@@ -893,7 +918,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.10.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.11.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

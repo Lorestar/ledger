@@ -186,13 +186,44 @@ async function run() {
   assert.strictEqual(CPL.budget.getBudgetViewMode({ budgetViewMode: 'compact' }), 'minimal');
   console.log('✓ Budget engine, O(1) bucketsById, spend history & goals passed');
 
-  // 4c. Transactions UI: weekday headers, full categories, filter chips & keyboard shortcuts
+  // 4c. Transactions UI: weekday headers, budget-only vs full-path toggle, vendor circle icons, filter chips & keyboard shortcuts
   CPL.state.filters.accountId = acc.id;
   CPL.app.switchView('transactions');
   const txHtml = elements.txListContainer.innerHTML;
   assert.strictEqual((txHtml.match(/class="tx-date-header"/g) || []).length, 2);
   assert.ok(/Thursday/i.test(txHtml));
+  // Default is budget-item-only (txShowFullCategory: false)
+  assert.strictEqual(CPL.state.settings.txShowFullCategory, false);
   assert.ok(txHtml.includes('Lawn Mowing &amp; Landscaping Equipment'));
+  assert.ok(!txHtml.includes('class="tx-cat-parent"'), 'Budget-item-only mode should omit parent category breadcrumb');
+  // Vendor circle icon: capital first letter with black border & letter on white bg; blank when no vendor
+  assert.ok(txHtml.includes('class="tx-avatar" aria-hidden="true" style="border-color:#000000;background-color:#ffffff;color:#000000">G</span>'));
+  assert.ok(txHtml.includes('class="tx-avatar" aria-hidden="true" style="border-color:#000000;background-color:#ffffff;color:#000000"></span>'));
+
+  // Toggle full category path ON -> displays full Category › Sub-category › Budget Item breadcrumb
+  CPL.state.settings.txShowFullCategory = true;
+  CPL.app.renderAll();
+  const txHtmlFull = elements.txListContainer.innerHTML;
+  assert.ok(txHtmlFull.includes('class="tx-cat-parent"'), 'Full path mode should display parent categories');
+  assert.ok(txHtmlFull.includes('Home &amp; Property Maintenance'));
+  assert.ok(txHtmlFull.includes('Outdoor &amp; Garden Services'));
+  CPL.state.settings.txShowFullCategory = false;
+
+  // Custom vendor colors + hex sanitization + Vendors Settings tab rendering
+  CPL.state.settings.vendorStyles = CPL.db.sanitizeVendorStyles({
+    'garden pro': { name: 'Garden Pro', border: '#15803d', bg: '#f0fdf4', text: 'javascript:alert(1)' }
+  });
+  const gpStyle = CPL.db.getVendorStyle('  GARDEN PRO  ');
+  assert.strictEqual(gpStyle.border, '#15803d');
+  assert.strictEqual(gpStyle.bg, '#f0fdf4');
+  assert.strictEqual(gpStyle.text, '#000000', 'Invalid color must fall back safely to default black');
+  CPL.app.renderAll();
+  assert.ok(elements.txListContainer.innerHTML.includes('style="border-color:#15803d;background-color:#f0fdf4;color:#000000">G</span>'));
+  CPL.app.renderManageVendors();
+  assert.ok(elements.vendorsList.innerHTML.includes('Garden Pro'));
+  assert.ok(elements.vendorsList.innerHTML.includes('data-color-field="border" value="#15803d"'));
+  assert.ok(elements.vendorsList.innerHTML.includes('data-vendor-action="reset"'));
+
   assert.strictEqual(elements.activeFilterChips.hidden, false);
   assert.ok(elements.activeFilterChips.innerHTML.includes(`Account: ${acc.name}`));
   CPL.state.filters.accountId = '';
@@ -207,7 +238,7 @@ async function run() {
   elements.searchInput._focused = false;
   kd({ key: '/', target: { tagName: 'BODY' }, preventDefault() {} });
   assert.strictEqual(elements.searchInput._focused, true);
-  console.log('✓ Transactions UI, filter chips & unified keyboard handler passed');
+  console.log('✓ Transactions UI, category toggle, vendor icons, filter chips & keyboard handler passed');
 
   // 4d. Budgets UI: minimal header icon buttons & atomic saveSettings
   CPL.budget.renderBudgetList();
@@ -217,11 +248,15 @@ async function run() {
   assert.strictEqual(okSettings, true);
   console.log('✓ Budgets UI & atomic saveSettings passed');
 
-  // 4e. Raw Data UI: wide view, default 10-row limit, wrap mode
+  // 4e. Raw Data UI: wide view, default 10-row limit, wrap mode & JSON serialization of vendorStyles
   CPL.app.switchView('data');
   assert.ok(mainWrap.classList.contains('is-wide-view'));
   assert.ok(elements.viewData.classList.contains('raw-nowrap'));
   assert.strictEqual((elements.rawSettingsTableBody.innerHTML.match(/<tr>/g) || []).length, 10);
+  CPL.state.rawLimits.settings = Infinity;
+  CPL.app.renderAll();
+  assert.ok(!elements.rawSettingsTableBody.innerHTML.includes('[object Object]'), 'Object settings should serialize as JSON');
+  assert.ok(elements.rawSettingsTableBody.innerHTML.includes('Garden Pro'));
   CPL.app.switchView('transactions');
   assert.ok(!mainWrap.classList.contains('is-wide-view'));
   console.log('✓ Raw Data wide view, limits & wrap mode passed');
