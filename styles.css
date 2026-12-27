@@ -665,6 +665,18 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
     steady when switching tabs; 100dvh ("dynamic viewport height") handles mobile
     browser address bars expanding/collapsing cleanly.
 */
+html.modal-open,
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+body.modal-open {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+
 dialog.modal {
   width: min(92vw, 760px);
   max-width: 760px;
@@ -680,6 +692,7 @@ dialog.modal {
   color: var(--text);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+  overscroll-behavior: contain;
 }
 dialog.modal[open] {
   display: flex;
@@ -711,6 +724,7 @@ dialog.modal::backdrop {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;

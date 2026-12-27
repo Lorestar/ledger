@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.15.0';
+  const APP_VERSION = '2.15.1';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -399,14 +399,99 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
   }
 
+  const openModalDialogs = new Set();
+  let modalLockedScrollY = 0;
+  let modalUnlockRafId = null;
+
+  function getPageScrollY() {
+    if (openModalDialogs.size > 0) return modalLockedScrollY;
+    if (typeof window.scrollY === 'number') return window.scrollY;
+    return document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+  }
+
+  function lockBackgroundScroll() {
+    modalLockedScrollY = typeof window.scrollY === 'number'
+      ? window.scrollY
+      : (document.documentElement?.scrollTop || document.body?.scrollTop || 0);
+    const docEl = document.documentElement;
+    const body = document.body;
+    if (docEl?.classList) docEl.classList.add('modal-open');
+    if (body?.classList) {
+      const scrollbarW =
+        typeof window.innerWidth === 'number' && typeof docEl?.clientWidth === 'number'
+          ? Math.max(0, window.innerWidth - docEl.clientWidth)
+          : 0;
+      body.classList.add('modal-open');
+      if (body.style) {
+        body.style.top = `-${modalLockedScrollY}px`;
+        if (scrollbarW > 0) body.style.paddingRight = `${scrollbarW}px`;
+      }
+    }
+  }
+
+  function unlockBackgroundScroll({ restoreScroll = true } = {}) {
+    const docEl = document.documentElement;
+    const body = document.body;
+    const savedY = modalLockedScrollY;
+    if (docEl?.classList) docEl.classList.remove('modal-open');
+    if (body?.classList) body.classList.remove('modal-open');
+    if (body?.style) {
+      body.style.top = '';
+      body.style.paddingRight = '';
+    }
+    if (restoreScroll && typeof window.scrollTo === 'function') {
+      const mainWrap = typeof document.querySelector === 'function' ? document.querySelector('.main-wrap') : null;
+      if (modalUnlockRafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(modalUnlockRafId);
+        modalUnlockRafId = null;
+      }
+      if (mainWrap && savedY > 0) mainWrap.classList.add('is-restoring-scroll');
+      window.scrollTo(0, savedY);
+      if (mainWrap && savedY > 0) {
+        if (typeof requestAnimationFrame === 'function') {
+          modalUnlockRafId = requestAnimationFrame(() => {
+            modalUnlockRafId = null;
+            mainWrap.classList.remove('is-restoring-scroll');
+          });
+        } else {
+          mainWrap.classList.remove('is-restoring-scroll');
+        }
+      }
+    }
+  }
+
+  function openDialog(dialogEl) {
+    if (!dialogEl) return;
+    if (openModalDialogs.size === 0) lockBackgroundScroll();
+    openModalDialogs.add(dialogEl);
+    const bodyEl = typeof dialogEl.querySelector === 'function' ? dialogEl.querySelector('.modal-body') : null;
+    if (bodyEl && typeof bodyEl.scrollTop === 'number') bodyEl.scrollTop = 0;
+    if (!dialogEl.open && typeof dialogEl.showModal === 'function') dialogEl.showModal();
+  }
+
+  function closeDialog(dialogEl, { restoreScroll = true } = {}) {
+    if (!dialogEl) return;
+    const wasTracked = openModalDialogs.delete(dialogEl);
+    if (dialogEl.open && typeof dialogEl.close === 'function') dialogEl.close();
+    if (wasTracked && openModalDialogs.size === 0) {
+      unlockBackgroundScroll({ restoreScroll });
+    }
+  }
+
   function bindDialog(dialogEl, closeBtnIds, onClose) {
     for (const id of closeBtnIds) {
-      $(id).addEventListener('click', () => dialogEl.close());
+      $(id).addEventListener('click', () => closeDialog(dialogEl));
     }
     dialogEl.addEventListener('click', (e) => {
-      if (e.target === dialogEl) dialogEl.close();
+      if (e.target === dialogEl) closeDialog(dialogEl);
     });
-    if (onClose) dialogEl.addEventListener('close', onClose);
+    dialogEl.addEventListener('close', () => {
+      const wasTracked = openModalDialogs.delete(dialogEl);
+      if (wasTracked && openModalDialogs.size === 0) {
+        unlockBackgroundScroll({ restoreScroll: true });
+      }
+      if (onClose) onClose();
+    });
   }
 
   function startInlineRename(container, currentName, { onSave, onCancel, btnSize = 'btn-sm' }) {
@@ -535,6 +620,9 @@
     compareTransactionsDesc,
     setSelectOptions,
     showToast,
+    getPageScrollY,
+    openDialog,
+    closeDialog,
     bindDialog,
     startInlineRename
   };

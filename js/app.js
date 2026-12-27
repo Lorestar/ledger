@@ -39,6 +39,9 @@
     compareTransactionsDesc,
     setSelectOptions,
     showToast,
+    getPageScrollY,
+    openDialog,
+    closeDialog,
     bindDialog,
     startInlineRename
   } = CPL.utils;
@@ -843,11 +846,6 @@
 
   let restoreScrollRafId = null;
 
-  function getWindowScrollY() {
-    if (typeof window.scrollY === 'number') return window.scrollY;
-    return document.documentElement?.scrollTop || document.body?.scrollTop || 0;
-  }
-
   function scrollWindowToY(y) {
     if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
   }
@@ -856,7 +854,7 @@
     const prevView = CPL.state.activeView;
     const isChangingView = prevView !== viewName;
     if (isChangingView) {
-      if (prevView) CPL.state.viewScrollY[prevView] = getWindowScrollY();
+      if (prevView) CPL.state.viewScrollY[prevView] = getPageScrollY();
       CPL.budget.resetRolloverConfirm();
     }
     if (resetScroll) CPL.state.viewScrollY[viewName] = 0;
@@ -1038,7 +1036,7 @@
     $('bulkCoveredDate').value = '';
     $('bulkHighlight').value = '__keep__';
     $('bulkTransferOnly').value = '__keep__';
-    $('bulkDialog').showModal();
+    openDialog($('bulkDialog'));
   }
 
   async function handleBulkEditSubmit(e) {
@@ -1063,7 +1061,7 @@
       newCoveredBy === '__keep__' && !newCoveredDate &&
       newHighlight === '__keep__' && newTransferOnly === '__keep__'
     ) {
-      $('bulkDialog').close();
+      closeDialog($('bulkDialog'));
       showToast('No changes selected');
       return;
     }
@@ -1113,9 +1111,9 @@
 
     db.rebuildIndexes();
     const saved = await db.putMany('transactions', modified);
-    $('bulkDialog').close();
     enterSelectionMode(false, { render: false });
     renderAll();
+    closeDialog($('bulkDialog'));
     if (saved) showToast(`Updated ${modified.length} transaction${modified.length === 1 ? '' : 's'}`);
   }
 
@@ -1310,8 +1308,8 @@
       $('deleteTxBtn').hidden = true;
     }
 
-    $('txDialog').showModal();
-    $('txAmount').focus();
+    openDialog($('txDialog'));
+    $('txAmount').focus({ preventScroll: true });
   }
 
   async function handleSaveTx(e) {
@@ -1353,7 +1351,7 @@
     const saved = await db.putRecord('transactions', rec);
 
     renderAll();
-    $('txDialog').close();
+    closeDialog($('txDialog'));
     if (saved) showToast(existing ? 'Transaction updated' : 'Transaction added');
   }
 
@@ -1372,7 +1370,7 @@
     db.rebuildIndexes();
     const saved = await db.deleteRecord('transactions', id);
     renderAll();
-    $('txDialog').close();
+    closeDialog($('txDialog'));
     if (saved) showToast('Transaction deleted');
   }
 
@@ -1391,7 +1389,7 @@
     renderCurrencyUI();
     applyDisplaySettingsUI();
     renderAbout();
-    $('manageDialog').showModal();
+    openDialog($('manageDialog'));
   }
 
   function switchManageTab(tabName) {
@@ -1973,7 +1971,7 @@
     renderCurrencyUI();
     renderFilterDropdowns();
     renderAbout();
-    $('manageDialog').close();
+    closeDialog($('manageDialog'), { restoreScroll: false });
     switchView('welcome', { resetScroll: true });
     if (saved) showToast('All data reset to defaults');
   }

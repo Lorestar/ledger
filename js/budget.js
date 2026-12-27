@@ -39,7 +39,9 @@
     formatMonthLabel,
     monthDateBounds,
     setSelectOptions,
-    showToast
+    showToast,
+    openDialog,
+    closeDialog
   } = CPL.utils;
 
   // Snapshot memoization cache (invalidated automatically when state.dataVersion changes)
@@ -1420,8 +1422,8 @@
     $('deleteBudgetItemBtn').hidden = !isEdit;
     $('budgetViewTxBtn').hidden = !isEdit;
 
-    $('budgetDialog').showModal();
-    $('budgetItemName').focus();
+    openDialog($('budgetDialog'));
+    $('budgetItemName').focus({ preventScroll: true });
   }
 
   async function handleBudgetItemSave(e) {
@@ -1616,9 +1618,9 @@
       });
     }
 
-    $('budgetDialog').close();
     CPL.app.renderFilterDropdowns();
     CPL.app.renderAll();
+    closeDialog($('budgetDialog'));
     if (saved) showToast(toastMsg);
   }
 
@@ -1719,9 +1721,9 @@
       tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
     });
 
-    $('budgetDialog').close();
     CPL.app.renderFilterDropdowns();
     CPL.app.renderAll();
+    closeDialog($('budgetDialog'));
     if (saved) showToast(`Removed "${removedName}"`);
   }
 
@@ -1753,7 +1755,7 @@
     CPL.app.renderFilterDropdowns();
     $('filtersPanel').hidden = false;
     $('toggleFiltersBtn').setAttribute('aria-expanded', 'true');
-    $('budgetDialog').close();
+    closeDialog($('budgetDialog'));
     CPL.app.switchView('transactions', { resetScroll: true });
   }
 

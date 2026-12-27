@@ -57,7 +57,13 @@ function createSandbox() {
         focus() { this._focused = true; },
         click() { this._clicked = true; },
         showModal() { this.open = true; },
-        close() { this.open = false; },
+        close() {
+          const wasOpen = this.open;
+          this.open = false;
+          if (wasOpen && this.listeners.close) {
+            for (const fn of this.listeners.close) fn({});
+          }
+        },
         querySelector() { return null; },
         querySelectorAll() { return []; }
       };
@@ -65,12 +71,14 @@ function createSandbox() {
     return elements[id];
   }
 
+  const docEl = makeEl('__documentElement');
   const bodyEl = makeEl('__body');
   const mainWrap = makeEl('__mainWrap');
 
   const sandbox = {
     window: {},
     document: {
+      documentElement: docEl,
       body: bodyEl,
       getElementById: (id) => makeEl(id),
       querySelector: (sel) => (sel === '.main-wrap' ? mainWrap : null),
@@ -104,7 +112,7 @@ function createSandbox() {
     vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
   }
 
-  return { sandbox, elements, makeEl, bodyEl, mainWrap, docListeners };
+  return { sandbox, elements, makeEl, docEl, bodyEl, mainWrap, docListeners };
 }
 
 async function run() {
@@ -150,7 +158,7 @@ async function run() {
   console.log('✓ CSS performance, accessibility & cleanup audit passed');
 
   // 4. Functional unit tests
-  const { sandbox, elements, makeEl, bodyEl, mainWrap, docListeners } = createSandbox();
+  const { sandbox, elements, makeEl, docEl, bodyEl, mainWrap, docListeners } = createSandbox();
   await new Promise((r) => setTimeout(r, 20));
   const CPL = sandbox.CPL;
 
@@ -519,6 +527,7 @@ async function run() {
   elements.txCategory.value = '';
   CPL.app.updateTxCategoryAccountHint();
   assert.strictEqual(elements.txCategoryAccountHint.hidden, true);
+  CPL.utils.closeDialog(elements.txDialog);
   console.log('✓ Covered-by (DD/MM X > Y) & single/multi-account category badge passed');
 
   // 4i. Tab order (Welcome -> Budgets -> Transactions -> Raw Data) & smart startup default view (budgetsCustomized flag)
@@ -620,6 +629,7 @@ async function run() {
   CPL.app.updateTxCategoryAccountHint();
   assert.strictEqual(elements.txCategoryAccountHint.classList.contains('is-mismatch'), false);
   assert.strictEqual(elements.txCategoryAccountHint.style.backgroundColor, blueTint.bg, 'Matched single-account badge should show account light tint');
+  CPL.utils.closeDialog(elements.txDialog);
 
   // Settings -> Accounts UI & Raw Data tab
   CPL.app.renderManageAccounts();
@@ -715,6 +725,36 @@ async function run() {
     'Multi-account filter with includeCovered=false must exclude covered-by-only matches'
   );
   console.log('✓ Multi-account filter & Include covered by toggle passed');
+
+  // 4m. Modal background scroll lock & exact scroll restoration (Android / mobile fix)
+  assert.ok(/\.modal-body\s*\{[^}]*overscroll-behavior:\s*contain/.test(css), 'Expected overscroll-behavior: contain on .modal-body');
+  assert.ok(/body\.modal-open\s*\{[^}]*position:\s*fixed/.test(css), 'Expected fixed background scroll lock on body.modal-open');
+  CPL.utils.closeDialog(elements.txDialog);
+  assert.ok(!bodyEl.classList.contains('modal-open'), 'Body should be unlocked before opening modal');
+
+  sandbox.scrollY = 520;
+  CPL.app.openTxModal(CPL.state.transactions[0]);
+  assert.ok(docEl.classList.contains('modal-open'), 'documentElement must lock scroll while modal is open');
+  assert.ok(bodyEl.classList.contains('modal-open'), 'body must lock scroll while modal is open');
+  assert.strictEqual(bodyEl.style.top, '-520px', 'Fixed body offset must hold visual position behind modal');
+  assert.strictEqual(CPL.utils.getPageScrollY(), 520);
+  // Simulate mobile viewport reporting scrollY=0 while body is position:fixed
+  sandbox.scrollY = 0;
+  CPL.utils.closeDialog(elements.txDialog);
+  assert.ok(!docEl.classList.contains('modal-open'));
+  assert.ok(!bodyEl.classList.contains('modal-open'));
+  assert.strictEqual(bodyEl.style.top, '');
+  assert.strictEqual(sandbox.scrollY, 520, 'Closing modal must restore exact scroll position');
+
+  // Native Escape / Android Back close (fires close event directly without closeDialog wrapper)
+  sandbox.scrollY = 380;
+  CPL.app.openTxModal(CPL.state.transactions[0]);
+  assert.strictEqual(bodyEl.style.top, '-380px');
+  sandbox.scrollY = 0;
+  elements.txDialog.close();
+  assert.ok(!bodyEl.classList.contains('modal-open'), 'Native Escape/Back close must unlock body scroll');
+  assert.strictEqual(sandbox.scrollY, 380, 'Native Escape/Back close must restore exact scroll position');
+  console.log('✓ Modal background scroll lock & exact scroll restoration passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }
