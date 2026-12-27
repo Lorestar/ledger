@@ -103,7 +103,7 @@
         </div>
         <div class="welcome-item">
           <h3>Transparent &amp; Portable</h3>
-          <p>Inspect your exact saved tables anytime in the <button type="button" id="welcomeGoDataBtn" class="link-btn">Raw Data</button> tab, or export to CSV and JSON backups under <strong>Manage</strong>.</p>
+          <p>Inspect your exact saved tables anytime in the <button type="button" id="welcomeGoDataBtn" class="link-btn">Raw Data</button> tab, or export to CSV and JSON backups under <strong>Settings</strong>.</p>
         </div>
         <div class="welcome-item">
           <h3>Works Offline</h3>
@@ -140,7 +140,7 @@
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
             </span>
-            <input id="searchInput" type="search" class="input" placeholder="Search description, vendor, amount, notes..." autocomplete="off" />
+            <input id="searchInput" type="search" class="input" aria-label="Search transactions" placeholder="Search description, vendor, amount, notes..." autocomplete="off" />
           </div>
           <button type="button" id="toggleFiltersBtn" class="btn" aria-expanded="false" aria-controls="filtersPanel">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -379,11 +379,6 @@
       <section class="data-card">
         <div class="data-card-header">
           <h3>Transactions <span id="rawTxCount" class="count-pill tabular">0</span></h3>
-          <div class="raw-limit-control" data-raw-section="transactions" role="group" aria-label="Transactions rows to show">
-            <button type="button" class="seg-btn active" data-raw-section="transactions" data-limit="10" aria-pressed="true">10</button>
-            <button type="button" class="seg-btn" data-raw-section="transactions" data-limit="100" aria-pressed="false">100</button>
-            <button type="button" class="seg-btn" data-raw-section="transactions" data-limit="all" aria-pressed="false">All</button>
-          </div>
         </div>
         <div class="data-table-wrap">
           <table class="data-table">
@@ -416,11 +411,6 @@
       <section class="data-card">
         <div class="data-card-header">
           <h3>Budgets (Level 3 Items) <span id="rawBudgetCount" class="count-pill tabular">0</span></h3>
-          <div class="raw-limit-control" data-raw-section="budgets" role="group" aria-label="Budgets rows to show">
-            <button type="button" class="seg-btn active" data-raw-section="budgets" data-limit="10" aria-pressed="true">10</button>
-            <button type="button" class="seg-btn" data-raw-section="budgets" data-limit="100" aria-pressed="false">100</button>
-            <button type="button" class="seg-btn" data-raw-section="budgets" data-limit="all" aria-pressed="false">All</button>
-          </div>
         </div>
         <div class="data-table-wrap">
           <table class="data-table">
@@ -452,11 +442,6 @@
         <section class="data-card">
           <div class="data-card-header">
             <h3>Categories &amp; Sub-categories <span id="rawCatCount" class="count-pill tabular">0</span></h3>
-            <div class="raw-limit-control" data-raw-section="categories" role="group" aria-label="Categories rows to show">
-              <button type="button" class="seg-btn active" data-raw-section="categories" data-limit="10" aria-pressed="true">10</button>
-              <button type="button" class="seg-btn" data-raw-section="categories" data-limit="100" aria-pressed="false">100</button>
-              <button type="button" class="seg-btn" data-raw-section="categories" data-limit="all" aria-pressed="false">All</button>
-            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -478,11 +463,6 @@
         <section class="data-card">
           <div class="data-card-header">
             <h3>Bank Accounts <span id="rawAccCount" class="count-pill tabular">0</span></h3>
-            <div class="raw-limit-control" data-raw-section="accounts" role="group" aria-label="Bank Accounts rows to show">
-              <button type="button" class="seg-btn active" data-raw-section="accounts" data-limit="10" aria-pressed="true">10</button>
-              <button type="button" class="seg-btn" data-raw-section="accounts" data-limit="100" aria-pressed="false">100</button>
-              <button type="button" class="seg-btn" data-raw-section="accounts" data-limit="all" aria-pressed="false">All</button>
-            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -503,11 +483,6 @@
         <section class="data-card">
           <div class="data-card-header">
             <h3>Monthly Plans <span id="rawMonthsCount" class="count-pill tabular">0</span></h3>
-            <div class="raw-limit-control" data-raw-section="months" role="group" aria-label="Monthly Plans rows to show">
-              <button type="button" class="seg-btn active" data-raw-section="months" data-limit="10" aria-pressed="true">10</button>
-              <button type="button" class="seg-btn" data-raw-section="months" data-limit="100" aria-pressed="false">100</button>
-              <button type="button" class="seg-btn" data-raw-section="months" data-limit="all" aria-pressed="false">All</button>
-            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -527,11 +502,6 @@
         <section class="data-card">
           <div class="data-card-header">
             <h3>Settings <span id="rawSettingsCount" class="count-pill tabular">0</span></h3>
-            <div class="raw-limit-control" data-raw-section="settings" role="group" aria-label="Settings rows to show">
-              <button type="button" class="seg-btn active" data-raw-section="settings" data-limit="10" aria-pressed="true">10</button>
-              <button type="button" class="seg-btn" data-raw-section="settings" data-limit="100" aria-pressed="false">100</button>
-              <button type="button" class="seg-btn" data-raw-section="settings" data-limit="all" aria-pressed="false">All</button>
-            </div>
           </div>
           <div class="data-table-wrap">
             <table class="data-table">
@@ -860,7 +830,7 @@
     <div class="modal-body">
       <div id="tabAccounts" class="tab-panel">
         <form id="addAccountForm" class="manage-add-row">
-          <input id="newAccountInput" type="text" class="input" placeholder="New bank account (e.g. Visa)" required autocomplete="off" />
+          <input id="newAccountInput" type="text" class="input" aria-label="New bank account name" placeholder="New bank account (e.g. Visa)" required autocomplete="off" />
           <button type="submit" class="btn btn-primary">Add</button>
         </form>
         <div id="accountsList" class="manage-list"></div>
@@ -869,10 +839,10 @@
       <div id="tabVendors" class="tab-panel" hidden>
         <p class="hint-text">Customize each vendor's circle icon colors (border, background &amp; letter) on Transactions. Default: black border &amp; letter on white.</p>
         <form id="addVendorForm" class="manage-add-row">
-          <input id="newVendorInput" type="text" class="input" placeholder="Add vendor (e.g. Woolworths)" required autocomplete="off" />
+          <input id="newVendorInput" type="text" class="input" aria-label="New vendor name" placeholder="Add vendor (e.g. Woolworths)" required autocomplete="off" />
           <button type="submit" class="btn btn-primary">Add</button>
         </form>
-        <input id="vendorSearchInput" type="search" class="input" placeholder="Filter vendors..." autocomplete="off" />
+        <input id="vendorSearchInput" type="search" class="input" aria-label="Filter vendors" placeholder="Filter vendors..." autocomplete="off" />
         <div id="vendorsList" class="manage-list"></div>
       </div>
 
@@ -881,10 +851,9 @@
           <h3>Spacing &amp; Density</h3>
           <div class="field">
             <label>Row spacing (Transactions, Budgets &amp; Raw Data)</label>
-            <div id="densityControl" class="segmented-3" role="group" aria-label="App spacing and density">
+            <div id="densityControl" class="segmented-2" role="group" aria-label="App spacing and density">
               <button type="button" class="seg-btn" data-density="compact">Compact</button>
               <button type="button" class="seg-btn" data-density="normal">Normal</button>
-              <button type="button" class="seg-btn" data-density="comfortable">Comfortable</button>
             </div>
           </div>
           <div class="setting-row">
@@ -929,7 +898,7 @@
             <button type="button" class="chip-btn" data-currency="¥">¥</button>
           </div>
           <div class="manage-add-row">
-            <input id="customCurrencyInput" type="text" maxlength="5" class="input" placeholder="Custom symbol" />
+            <input id="customCurrencyInput" type="text" maxlength="5" class="input" aria-label="Custom currency symbol" placeholder="Custom symbol" />
             <button type="button" id="saveCurrencyBtn" class="btn">Apply</button>
           </div>
         </div>
@@ -939,7 +908,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.12.1</span>
+              <span id="aboutVersion" class="tabular mono">v2.13.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

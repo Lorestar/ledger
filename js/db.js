@@ -76,14 +76,7 @@
       dateTo: ''
     },
     txVisibleLimit: CPL.config.PAGE_SIZE,
-    rawLimits: {
-      transactions: 10,
-      budgets: 10,
-      categories: 10,
-      accounts: 10,
-      months: 10,
-      settings: 10
-    },
+    rawExpanded: new Set(),
 
     // Modals & multi-select state
     editingTxId: null,
@@ -558,6 +551,39 @@
     return out;
   }
 
+  function sanitizeSettings(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const {
+      initialized: _init,
+      budgetCompact: _legacyCompact,
+      budgetShowDescriptions: _legacyDesc,
+      budgetShowDetails: _legacyDetails,
+      ...rest
+    } = src;
+    const merged = { ...DEFAULT_SETTINGS, ...rest };
+    merged.density = merged.density === 'compact' ? 'compact' : 'normal';
+    merged.budgetsCustomized = Boolean(merged.budgetsCustomized);
+    merged.vendorStyles = sanitizeVendorStyles(src.vendorStyles);
+    return merged;
+  }
+
+  function inferBudgetsCustomized() {
+    return (
+      (state.settings.defaultIncomeCents || 0) > 0 ||
+      state.months.length > 0 ||
+      state.budgets.some(
+        (b) =>
+          b.allocCents > 0 ||
+          b.allocPct > 0 ||
+          b.defaultPrevCents !== 0 ||
+          Boolean(b.goalDate) ||
+          b.goalAmountCents > 0 ||
+          Boolean(b.highlighted) ||
+          Boolean(b.description)
+      )
+    );
+  }
+
   function getVendorStyle(vendorName) {
     const key = normalizeVendorKey(vendorName);
     const saved = key && state.settings.vendorStyles ? state.settings.vendorStyles[key] : null;
@@ -592,6 +618,8 @@
     sanitizeMonth,
     sanitizeTransaction,
     sanitizeVendorStyles,
+    sanitizeSettings,
+    inferBudgetsCustomized,
     getVendorStyle,
     getAccountName,
     getCategoryName,

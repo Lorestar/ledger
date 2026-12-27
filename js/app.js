@@ -14,7 +14,7 @@
   'use strict';
 
   const CPL = window.CPL;
-  const { APP_VERSION, DB_NAME, PAGE_SIZE, DEFAULT_TREE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS, CHECK_ICON_SVG, NOTE_ICON_SVG } = CPL.config;
+  const { APP_VERSION, DB_NAME, PAGE_SIZE, DEFAULT_VENDOR_STYLE, CHECK_ICON_SVG, NOTE_ICON_SVG } = CPL.config;
   const {
     $,
     toCents,
@@ -175,8 +175,11 @@
 
   let vendorDatalistKey = '';
   function renderVendorDatalist() {
-    const styleCount = CPL.state.settings.vendorStyles ? Object.keys(CPL.state.settings.vendorStyles).length : 0;
-    const cacheKey = `${CPL.state.dataVersion}|${styleCount}`;
+    const stylesSig = Object.entries(CPL.state.settings.vendorStyles || {})
+      .map(([k, v]) => `${k}:${v?.name || ''}`)
+      .sort()
+      .join('|');
+    const cacheKey = `${CPL.state.dataVersion}|${stylesSig}`;
     if (vendorDatalistKey === cacheKey) return;
     vendorDatalistKey = cacheKey;
     const byLower = new Map();
@@ -199,12 +202,12 @@
   // -------------------------------------------------------------------------
   function applyDisplaySettingsUI() {
     const s = CPL.state.settings;
-    const density = ['compact', 'normal', 'comfortable'].includes(s.density) ? s.density : 'normal';
+    const density = s.density === 'compact' ? 'compact' : 'normal';
     const showNotes = Boolean(s.showNotes);
     const showFullCat = Boolean(s.txShowFullCategory);
     const searchAmounts = Boolean(s.searchAmounts);
 
-    const densityClasses = ['density-compact', 'density-normal', 'density-comfortable'];
+    const densityClasses = ['density-compact', 'density-normal'];
     if (document.body?.classList) {
       document.body.classList.remove(...densityClasses);
       document.body.classList.add(`density-${density}`);
@@ -525,11 +528,12 @@
       `${state.transactions.length} transactions · ${state.accounts.length} accounts · ${state.budgets.length} budgets`;
   }
 
+  const RAW_ROW_CAP = 10;
+
   function renderRawSection({ section, items, renderRow, tbodyId, countId, moreBarId, emptyColspan, emptyText }) {
-    const limits = CPL.state.rawLimits || {};
-    const limitVal = limits[section] === 'all' ? 'all' : (Number(limits[section]) || 10);
+    const expanded = Boolean(CPL.state.rawExpanded?.has(section));
     const total = items.length;
-    const slice = limitVal === 'all' ? items : items.slice(0, limitVal);
+    const slice = expanded ? items : items.slice(0, RAW_ROW_CAP);
     const shown = slice.length;
     const remaining = total - shown;
 
@@ -538,12 +542,6 @@
       countEl.textContent = remaining > 0 ? `${shown} / ${total}` : String(total);
     }
 
-    document.querySelectorAll(`.raw-limit-control[data-raw-section="${section}"] .seg-btn`).forEach((btn) => {
-      const active = btn.dataset.limit === String(limitVal);
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-
     const tbody = $(tbodyId);
     tbody.innerHTML = total
       ? slice.map(renderRow).join('')
@@ -551,16 +549,11 @@
 
     const moreBar = $(moreBarId);
     if (moreBar) {
-      if (remaining > 0) {
-        const show100Btn = limitVal < 100 && total > 100
-          ? `<button type="button" data-raw-section="${section}" data-limit="100" class="btn btn-xs">Show 100</button>`
-          : '';
+      if (total > RAW_ROW_CAP) {
         moreBar.hidden = false;
-        moreBar.innerHTML = `
-          <span class="tabular">Showing first ${shown} of ${total}</span>
-          ${show100Btn}
-          <button type="button" data-raw-section="${section}" data-limit="all" class="btn btn-ghost btn-xs">Show all (${total})</button>
-        `;
+        moreBar.innerHTML = expanded
+          ? `<span class="tabular">Showing all ${total}</span><button type="button" data-raw-toggle="${section}" class="btn btn-ghost btn-xs">Show first ${RAW_ROW_CAP}</button>`
+          : `<span class="tabular">Showing first ${shown} of ${total}</span><button type="button" data-raw-toggle="${section}" class="btn btn-ghost btn-xs">Show all (${total})</button>`;
       } else {
         moreBar.hidden = true;
       }
@@ -1079,18 +1072,17 @@
     }
 
     const txAccId = $('txAccount').value;
+    const isMismatch = Boolean(txAccId && !tagged.some((a) => a.id === txAccId));
     if (tagged.length === 1) {
-      const label = `Account: ${tagged[0].name}`;
-      hintEl.textContent = label;
+      hintEl.textContent = `Account: ${tagged[0].name}`;
       hintEl.title = `Budget tagged to ${tagged[0].name}`;
-      hintEl.classList.toggle('is-mismatch', Boolean(txAccId && tagged[0].id !== txAccId));
     } else {
       const shown = tagged.slice(0, 3).map((a) => a.name).join(', ');
       const extra = tagged.length > 3 ? ` +${tagged.length - 3}` : '';
       hintEl.textContent = `Accounts: ${shown}${extra}`;
       hintEl.title = `Tagged accounts: ${tagged.map((a) => a.name).join(', ')}`;
-      hintEl.classList.remove('is-mismatch');
     }
+    hintEl.classList.toggle('is-mismatch', isMismatch);
     hintEl.hidden = false;
   }
 
@@ -1521,17 +1513,18 @@
       .join('');
   }
 
+  const persistVendorStylesDebounced = debounce(() => {
+    persistVendorStyles();
+  }, 180);
+
   async function persistVendorStyles() {
+    persistVendorStylesDebounced.cancel();
     const saved = await CPL.db.saveSetting('vendorStyles', CPL.state.settings.vendorStyles);
     renderVendorDatalist();
     if (CPL.state.activeView === 'transactions') renderTransactions();
     else if (CPL.state.activeView === 'data') renderRawSectionByKey('settings');
     return saved;
   }
-
-  const persistVendorStylesDebounced = debounce(() => {
-    persistVendorStyles();
-  }, 180);
 
   function applyVendorFieldColor(row, field, hexValue, { immediate = false } = {}) {
     const key = row.dataset.vendorKey;
@@ -1704,6 +1697,7 @@
     state.budgetHideZero = false;
     state.budgetOnlyHighlighted = false;
     state.budgetCollapsedCatIds.clear();
+    state.rawExpanded.clear();
     state.pendingImport = null;
     CPL.csv.resetImportDupUI();
     $('importModeBox').hidden = true;
@@ -1744,14 +1738,7 @@
 
   function afterBulkDataChange() {
     CPL.state.txVisibleLimit = PAGE_SIZE;
-    CPL.state.rawLimits = {
-      transactions: 10,
-      budgets: 10,
-      categories: 10,
-      accounts: 10,
-      months: 10,
-      settings: 10
-    };
+    CPL.state.rawExpanded.clear();
     enterSelectionMode(false, { render: false });
     renderManageAccounts();
     renderManageVendors();
@@ -1793,12 +1780,12 @@
         await CPL.db.saveSetting('rawWrap', nextWrap);
         return;
       }
-      const limitBtn = e.target.closest('button[data-raw-section][data-limit]');
-      if (limitBtn) {
-        const { rawSection, limit } = limitBtn.dataset;
-        if (!CPL.state.rawLimits) CPL.state.rawLimits = {};
-        CPL.state.rawLimits[rawSection] = limit === 'all' ? 'all' : (Number(limit) || 10);
-        renderRawSectionByKey(rawSection);
+      const toggleBtn = e.target.closest('button[data-raw-toggle]');
+      if (toggleBtn) {
+        const sec = toggleBtn.dataset.rawToggle;
+        if (CPL.state.rawExpanded.has(sec)) CPL.state.rawExpanded.delete(sec);
+        else CPL.state.rawExpanded.add(sec);
+        renderRawSectionByKey(sec);
       }
     });
 
@@ -2009,17 +1996,8 @@
       const btn = e.target.closest('.seg-btn');
       if (!btn || !btn.dataset.budgetView) return;
       const mode = btn.dataset.budgetView;
-      const s = CPL.state.settings;
-      s.budgetViewMode = mode;
-      s.budgetCompact = mode === 'minimal';
-      s.budgetShowDescriptions = mode === 'descriptions' || mode === 'details';
-      s.budgetShowDetails = mode === 'details';
-      await CPL.db.saveSettings({
-        budgetViewMode: s.budgetViewMode,
-        budgetCompact: s.budgetCompact,
-        budgetShowDescriptions: s.budgetShowDescriptions,
-        budgetShowDetails: s.budgetShowDetails
-      });
+      CPL.state.settings.budgetViewMode = mode;
+      await CPL.db.saveSetting('budgetViewMode', mode);
       B.renderBudgetList();
     });
     $('toggleBudgetChartBtn').addEventListener('click', async () => {
@@ -2064,20 +2042,24 @@
       B.renderBudgetChart();
     });
 
-    const saveIncomeDebounced = debounce((rawVal) => {
-      B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), rawVal);
+    const saveIncomeDebounced = debounce((ym, rawVal) => {
+      B.setMonthlyIncome(ym, rawVal);
     }, 160);
-    $('budgetMonthlyIncomeInput').addEventListener('input', (e) => saveIncomeDebounced(e.target.value));
+    $('budgetMonthlyIncomeInput').addEventListener('input', (e) => {
+      saveIncomeDebounced(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
+    });
     $('budgetMonthlyIncomeInput').addEventListener('blur', async (e) => {
-      const cents = await B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
+      saveIncomeDebounced.cancel();
+      const { cents } = await B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
       e.target.value = cents ? centsToFixed(cents) : '';
     });
     $('budgetUseActualBtn').addEventListener('click', async () => {
+      saveIncomeDebounced.cancel();
       const ym = CPL.state.budgetMonth || currentMonthISO();
       const snap = B.computeBudgetSnapshot(ym);
-      const cents = await B.setMonthlyIncome(ym, snap.actualIncomeCents / 100);
+      const { cents, saved } = await B.setMonthlyIncome(ym, snap.actualIncomeCents / 100);
       $('budgetMonthlyIncomeInput').value = centsToFixed(cents);
-      showToast(`Monthly income set to ${formatMoneyCents(cents)}`);
+      if (saved) showToast(`Monthly income set to ${formatMoneyCents(cents)}`);
     });
 
     $('budgetListContainer').addEventListener('click', (e) => {
@@ -2216,7 +2198,7 @@
       updateSetting('currency', clean, `Currency set to ${clean}`);
     });
 
-    $('exportCsvBtn').addEventListener('click', () => CPL.csv.exportTransactionsCSV(getFilteredTransactions()));
+    $('exportCsvBtn').addEventListener('click', () => CPL.csv.exportTransactionsCSV(getSortedTransactions()));
     $('exportBudgetCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
     $('exportJsonBtn').addEventListener('click', CPL.csv.exportJSON);
     $('chooseImportBtn').addEventListener('click', () => $('importJsonInput').click());
@@ -2246,76 +2228,9 @@
   // -------------------------------------------------------------------------
   // 8. Startup
   // -------------------------------------------------------------------------
-  function hasCustomBudgets() {
-    const { state, db } = CPL;
-    if ((state.settings.defaultIncomeCents || 0) > 0) return true;
-    if (
-      state.months.some(
-        (m) =>
-          (m.incomeCents || 0) > 0 ||
-          (m.prevBalancesCents && Object.values(m.prevBalancesCents).some((v) => v !== 0))
-      )
-    ) {
-      return true;
-    }
-
-    const defaultAccId = db.getDefaultAccountId();
-    if (state.categories.length !== DEFAULT_TREE.length) return true;
-
-    let expectedSubCount = 0;
-    let expectedBudCount = 0;
-    for (let ci = 0; ci < DEFAULT_TREE.length; ci++) {
-      const defCat = DEFAULT_TREE[ci];
-      const cat = state.categories[ci];
-      if (!cat || cat.name !== defCat.name || (cat.description || '').trim() !== '') return true;
-
-      const subs = db.getSubcategoriesForCat(cat.id);
-      const defSubs = defCat.subcategories || [];
-      expectedSubCount += defSubs.length;
-      if (subs.length !== defSubs.length) return true;
-
-      for (let si = 0; si < defSubs.length; si++) {
-        const defSub = defSubs[si];
-        const sub = subs[si];
-        if (!sub || sub.name !== defSub.name || (sub.description || '').trim() !== '') return true;
-
-        const buds = db.getBudgetsForSub(sub.id);
-        const defItems = defSub.items || [];
-        expectedBudCount += defItems.length;
-        if (buds.length !== defItems.length) return true;
-
-        for (let bi = 0; bi < defItems.length; bi++) {
-          const bud = buds[bi];
-          if (
-            !bud ||
-            bud.name !== defItems[bi] ||
-            (bud.description || '').trim() !== '' ||
-            bud.allocType !== 'fixed' ||
-            bud.allocPeriod !== 'month' ||
-            (bud.allocCents || 0) !== 0 ||
-            (bud.allocPct || 0) !== 0 ||
-            (bud.defaultPrevCents || 0) !== 0 ||
-            Boolean(bud.goalDate) ||
-            (bud.goalAmountCents || 0) !== 0 ||
-            (bud.goalMonthlySpendCents || 0) !== 0 ||
-            Boolean(bud.highlighted) ||
-            (defaultAccId && bud.accountId && bud.accountId !== defaultAccId)
-          ) {
-            return true;
-          }
-        }
-      }
-    }
-
-    if (state.subcategories.length !== expectedSubCount || state.budgets.length !== expectedBudCount) {
-      return true;
-    }
-    return false;
-  }
-
   function getDefaultStartupView() {
     if (CPL.state.transactions.length > 0) return 'transactions';
-    if (hasCustomBudgets()) return 'budgets';
+    if (CPL.state.settings.budgetsCustomized) return 'budgets';
     return 'welcome';
   }
 
@@ -2334,12 +2249,11 @@
       state.budgets = Array.isArray(loaded.budgets) ? loaded.budgets : [];
       state.months = Array.isArray(loaded.months) ? loaded.months : [];
       state.transactions = Array.isArray(loaded.transactions) ? loaded.transactions : [];
-      const { initialized: _ignored, ...savedSettings } = loaded.settings || {};
-      state.settings = {
-        ...DEFAULT_SETTINGS,
-        ...savedSettings,
-        vendorStyles: db.sanitizeVendorStyles(savedSettings.vendorStyles)
-      };
+      const rawSettings = loaded.settings || {};
+      state.settings = db.sanitizeSettings(rawSettings);
+      if (rawSettings.budgetsCustomized === undefined) {
+        state.settings.budgetsCustomized = db.inferBudgetsCustomized();
+      }
       if (!state.accounts.length) {
         db.seedDefaults();
         await db.replaceAll();

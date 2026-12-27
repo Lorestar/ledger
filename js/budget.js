@@ -246,7 +246,7 @@
         const delta = t.type === 'income' ? cents : -cents;
         if (targetBudgetId) {
           activityByBudgetId.set(targetBudgetId, (activityByBudgetId.get(targetBudgetId) || 0) + delta);
-        } else if (!t.categoryId && t.type === 'expense') {
+        } else if (t.type === 'expense') {
           uncategorizedActivityCents += delta;
           uncategorizedTxCount++;
         }
@@ -504,26 +504,33 @@
     for (const b of prevSnap.buckets) {
       monthRec.prevBalancesCents[b.id] = b.liveCents;
     }
+    CPL.state.settings.budgetsCustomized = true;
     CPL.db.rebuildIndexes();
-    const saved = await CPL.db.putRecord('months', monthRec);
+    const saved = await CPL.db.runAtomic(['months', 'settings'], (tx) => {
+      tx.objectStore('months').put(monthRec);
+      tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+    });
     renderBudgets();
     if (saved) showToast(`Rolled over ending balances from ${formatMonthLabel(prevYm, true)}`);
   }
 
   async function setMonthlyIncome(ym, rawInput) {
     const parsed = typeof rawInput === 'number' ? { ok: true, value: rawInput } : evalMathFormula(rawInput);
-    if (!parsed.ok) return getMonthIncomeCents(ym);
+    if (!parsed.ok) return { cents: getMonthIncomeCents(ym), saved: false };
     const cents = Math.max(0, toCents(parsed.value));
     const monthRec = getOrCreateMonthRecord(ym);
     monthRec.incomeCents = cents;
     CPL.state.settings.defaultIncomeCents = cents;
+    CPL.state.settings.budgetsCustomized = true;
     CPL.db.rebuildIndexes();
-    await CPL.db.runAtomic(['months', 'settings'], (tx) => {
+    const saved = await CPL.db.runAtomic(['months', 'settings'], (tx) => {
       tx.objectStore('months').put(monthRec);
-      tx.objectStore('settings').put({ key: 'defaultIncomeCents', value: cents });
+      const settingsStore = tx.objectStore('settings');
+      settingsStore.put({ key: 'defaultIncomeCents', value: cents });
+      settingsStore.put({ key: 'budgetsCustomized', value: true });
     });
     renderBudgets();
-    return cents;
+    return { cents, saved };
   }
 
   const alphaCmp = (a, b) =>
@@ -538,10 +545,6 @@
     const m = settings?.budgetViewMode;
     if (m === 'minimal' || m === 'standard' || m === 'descriptions' || m === 'details') return m;
     if (m === 'compact') return 'minimal';
-    // Backwards-compatible fallback for saved data/backups from v2.7.x and earlier
-    if (settings?.budgetShowDetails) return 'details';
-    if (settings?.budgetShowDescriptions) return 'descriptions';
-    if (settings?.budgetCompact) return 'minimal';
     return 'standard';
   }
 
@@ -806,7 +809,7 @@
     }
     if (snap.uncategorizedTxCount > 0) {
       warnings.push(
-        `${snap.uncategorizedTxCount} uncategorized expense${snap.uncategorizedTxCount === 1 ? '' : 's'} in ${formatMonthLabel(ym, true)} (${formatMoneyCents(snap.uncategorizedActivityCents)}) not included in any category.`
+        `${snap.uncategorizedTxCount} expense${snap.uncategorizedTxCount === 1 ? '' : 's'} in ${formatMonthLabel(ym, true)} (${formatMoneyCents(snap.uncategorizedActivityCents)}) not assigned to any budget item.`
       );
     }
 
@@ -838,7 +841,7 @@
     $('budgetSortSelect').value = sortMode;
 
     const container = $('budgetListContainer');
-    container.classList.remove('view-minimal', 'view-compact', 'view-standard', 'view-descriptions', 'view-details');
+    container.classList.remove('view-minimal', 'view-standard', 'view-descriptions', 'view-details');
     container.classList.add(`view-${viewMode}`);
 
     if (!snap.groups.length) {
@@ -1428,31 +1431,47 @@
       if (hasDup(state.categories)) return showToast('Category already exists');
       const rec = { id: generateId('cat'), name, description, sortOrder: state.categories.length };
       state.categories.push(rec);
+      state.settings.budgetsCustomized = true;
       db.rebuildIndexes();
-      saved = await db.putRecord('categories', rec);
+      saved = await db.runAtomic(['categories', 'settings'], (tx) => {
+        tx.objectStore('categories').put(rec);
+        tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+      });
     } else if (ctx.mode === 'edit-cat') {
       const cat = idx.categoriesById.get(ctx.catId);
       if (!cat) return;
       if (hasDup(state.categories, cat.id)) return showToast('Category already exists');
       cat.name = name;
       cat.description = description;
+      state.settings.budgetsCustomized = true;
       db.rebuildIndexes();
-      saved = await db.putRecord('categories', cat);
+      saved = await db.runAtomic(['categories', 'settings'], (tx) => {
+        tx.objectStore('categories').put(cat);
+        tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+      });
     } else if (ctx.mode === 'add-sub') {
       const siblings = db.getSubcategoriesForCat(ctx.catId);
       if (hasDup(siblings)) return showToast('Sub-category already exists');
       const rec = { id: generateId('sub'), categoryId: ctx.catId, name, description, sortOrder: siblings.length };
       state.subcategories.push(rec);
+      state.settings.budgetsCustomized = true;
       db.rebuildIndexes();
-      saved = await db.putRecord('subcategories', rec);
+      saved = await db.runAtomic(['subcategories', 'settings'], (tx) => {
+        tx.objectStore('subcategories').put(rec);
+        tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+      });
     } else if (ctx.mode === 'edit-sub') {
       const sub = idx.subcategoriesById.get(ctx.subId);
       if (!sub) return;
       if (hasDup(db.getSubcategoriesForCat(sub.categoryId), sub.id)) return showToast('Sub-category already exists');
       sub.name = name;
       sub.description = description;
+      state.settings.budgetsCustomized = true;
       db.rebuildIndexes();
-      saved = await db.putRecord('subcategories', sub);
+      saved = await db.runAtomic(['subcategories', 'settings'], (tx) => {
+        tx.objectStore('subcategories').put(sub);
+        tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+      });
     } else if (ctx.mode === 'add-item' || ctx.mode === 'edit-item') {
       const targetSubId = $('budgetItemSubcategory').value || ctx.subId;
       const targetSub = idx.subcategoriesById.get(targetSubId);
@@ -1571,12 +1590,14 @@
         monthRec.prevBalancesCents[bud.id] = prevCents;
       }
 
+      state.settings.budgetsCustomized = true;
       db.rebuildIndexes();
-      const stores = movedTxs.length ? ['budgets', 'months', 'transactions'] : ['budgets', 'months'];
+      const stores = movedTxs.length ? ['budgets', 'months', 'transactions', 'settings'] : ['budgets', 'months', 'settings'];
       saved = await db.runAtomic(stores, (tx) => {
         tx.objectStore('budgets').put(bud);
         if (monthRec) tx.objectStore('months').put(monthRec);
         for (const t of movedTxs) tx.objectStore('transactions').put(t);
+        tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
       });
     }
 
@@ -1672,13 +1693,15 @@
       if (dirty) modifiedMonths.push(m);
     }
 
+    state.settings.budgetsCustomized = true;
     db.rebuildIndexes();
-    const saved = await db.runAtomic(['categories', 'subcategories', 'budgets', 'months', 'transactions'], (tx) => {
+    const saved = await db.runAtomic(['categories', 'subcategories', 'budgets', 'months', 'transactions', 'settings'], (tx) => {
       if (ctx.mode === 'edit-cat') tx.objectStore('categories').delete(ctx.catId);
       for (const sid of removedSubIds) tx.objectStore('subcategories').delete(sid);
       for (const bid of removedBudgetIds) tx.objectStore('budgets').delete(bid);
       for (const m of modifiedMonths) tx.objectStore('months').put(m);
       for (const t of modifiedTxs) tx.objectStore('transactions').put(t);
+      tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
     });
 
     $('budgetDialog').close();

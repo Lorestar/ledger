@@ -123,7 +123,7 @@ async function run() {
   assert.ok(html.includes('Content-Security-Policy'), 'Expected CSP meta tag in index.html');
   console.log('✓ DOM-ID integrity & CSP checks passed');
 
-  // 3. CSS performance & structure audit
+  // 3. CSS performance, accessibility & cleanup audit
   assert.ok(!/backdrop-filter\s*:/i.test(css), 'Unexpected backdrop-filter in styles.css');
   assert.ok(!/transition\s*:\s*all\b/i.test(css), 'Unexpected transition: all in styles.css');
   assert.ok(css.includes('prefers-reduced-motion'), 'Missing prefers-reduced-motion rule');
@@ -131,14 +131,22 @@ async function run() {
   const mediaIdx = css.indexOf('@media (max-width: 600px)');
   const fallbackIdx = css.indexOf('.budget-month-fallback');
   assert.ok(mediaIdx > fallbackIdx, '@media (max-width: 600px) should appear at the bottom of styles.css');
-  console.log('✓ CSS performance & cascade audit passed');
+  assert.ok(!css.includes('density-comfortable'), 'Removed comfortable density should not exist in styles.css');
+  assert.ok(!css.includes('raw-limit-control'), 'Removed raw-limit-control should not exist in styles.css');
+  assert.ok(!html.includes('data-density="comfortable"'), 'Removed comfortable density button should not exist in index.html');
+  assert.ok(!html.includes('raw-limit-control'), 'Removed raw-limit-control should not exist in index.html');
+  for (const id of ['searchInput', 'newAccountInput', 'newVendorInput', 'vendorSearchInput', 'customCurrencyInput']) {
+    const tagMatch = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`));
+    assert.ok(tagMatch && /aria-label="/.test(tagMatch[0]), `Expected aria-label on #${id}`);
+  }
+  console.log('✓ CSS performance, accessibility & cleanup audit passed');
 
   // 4. Functional unit tests
   const { sandbox, elements, makeEl, bodyEl, mainWrap, docListeners } = createSandbox();
   await new Promise((r) => setTimeout(r, 20));
   const CPL = sandbox.CPL;
 
-  // 4a. Utils: math, formulas, weekly 365.25-day rate, weekday date formatting, strict dates
+  // 4a. Utils: math, formulas, weekly 365.25-day rate, weekday date formatting, strict dates, debounce.cancel
   assert.strictEqual(CPL.config.DEFAULT_SETTINGS.density, 'normal');
   assert.ok(bodyEl.classList.contains('density-normal'), 'Default body density should be normal');
   assert.strictEqual(CPL.utils.toCents(19.99), 1999);
@@ -149,9 +157,16 @@ async function run() {
   assert.ok(/Thursday/i.test(CPL.utils.formatDateWithWeekday('2026-12-24')));
   assert.strictEqual(CPL.csv.parseFlexibleDate('2026-02-30'), null);
   assert.strictEqual(CPL.csv.parseFlexibleDate('2024-02-29'), '2024-02-29');
-  console.log('✓ Core math, formulas & strict date validation passed');
 
-  // 4b. Budgets: snapshot O(1) bucketsById, 3-month spend excluding transferOnly, goal math & view modes
+  let debouncedFired = 0;
+  const debouncedFn = CPL.utils.debounce(() => { debouncedFired += 1; }, 15);
+  debouncedFn();
+  debouncedFn.cancel();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.strictEqual(debouncedFired, 0, 'debounce.cancel() must prevent queued invocation');
+  console.log('✓ Core math, formulas, strict dates & debounce.cancel passed');
+
+  // 4b. Budgets: snapshot O(1) bucketsById, 3-month spend excluding transferOnly, partially categorized warning, goal math & view modes
   const acc = CPL.state.accounts[0];
   const cat = CPL.state.categories[0];
   const sub = CPL.state.subcategories.find((s) => s.categoryId === cat.id);
@@ -167,7 +182,8 @@ async function run() {
   CPL.state.transactions = [
     { id: 'tx_1', date: '2026-12-24', type: 'expense', amountCents: 12000, description: 'Mower service', vendor: 'Garden Pro', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: true, transferOnly: false, createdAt: 3 },
     { id: 'tx_2', date: '2026-12-24', type: 'expense', amountCents: 5000, description: 'Internal transfer', vendor: '', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: false, transferOnly: true, createdAt: 2 },
-    { id: 'tx_3', date: '2026-11-10', type: 'expense', amountCents: 4000, description: 'Blades', vendor: '', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: false, transferOnly: false, createdAt: 1 }
+    { id: 'tx_3', date: '2026-11-10', type: 'expense', amountCents: 4000, description: 'Blades', vendor: '', accountId: acc.id, categoryId: cat.id, subcategoryId: sub.id, budgetId: bud.id, notes: '', highlighted: false, transferOnly: false, createdAt: 1 },
+    { id: 'tx_partial', date: '2026-12-20', type: 'expense', amountCents: 2500, description: 'Misc hardware', vendor: '', accountId: acc.id, categoryId: cat.id, subcategoryId: '', budgetId: '', notes: '', highlighted: false, transferOnly: false, createdAt: 4 }
   ];
   CPL.db.rebuildIndexes();
 
@@ -180,11 +196,17 @@ async function run() {
   assert.strictEqual(bSnap.spendHistory[0].overBudget, true);
   assert.strictEqual(bSnap.spendHistory[1].spentCents, 4000);
   assert.strictEqual(bSnap.spendHistory[1].overBudget, false);
+  // Partially categorized expense (Category set, no Budget Item) must surface in uncategorized warning
+  assert.strictEqual(snap.uncategorizedTxCount, 1);
+  assert.strictEqual(snap.uncategorizedActivityCents, -2500);
   // Goal months from 2026-12-01 to 2027-03-01 is 3 months
   assert.strictEqual(bSnap.goal.goalMonthStart, '2027-03-01');
   assert.strictEqual(bSnap.goal.monthDiff, 3);
   assert.strictEqual(CPL.budget.getBudgetViewMode({ budgetViewMode: 'compact' }), 'minimal');
-  console.log('✓ Budget engine, O(1) bucketsById, spend history & goals passed');
+  // Remove tx_partial before UI date-header count checks
+  CPL.state.transactions = CPL.state.transactions.filter((t) => t.id !== 'tx_partial');
+  CPL.db.rebuildIndexes();
+  console.log('✓ Budget engine, O(1) bucketsById, partial-cat warning, spend history & goals passed');
 
   // 4c. Transactions UI: weekday headers, budget-only vs full-path toggle, vendor circle icons, filter chips & keyboard shortcuts
   CPL.state.filters.accountId = acc.id;
@@ -250,28 +272,48 @@ async function run() {
   assert.strictEqual(elements.searchInput._focused, true);
   console.log('✓ Transactions UI, category toggle, vendor icons, filter chips & keyboard handler passed');
 
-  // 4d. Budgets UI: minimal header icon buttons & atomic saveSettings
+  // 4d. Budgets UI: minimal header icon buttons, atomic saveSettings & sanitizeSettings
   CPL.budget.renderBudgetList();
   const budHtml = elements.budgetListContainer.innerHTML;
   assert.ok(budHtml.includes('btn-icon') && budHtml.includes('>✎</button>') && budHtml.includes('>+</button>'));
-  const okSettings = await CPL.db.saveSettings({ budgetViewMode: 'details', budgetShowDetails: true });
+  const okSettings = await CPL.db.saveSettings({ budgetViewMode: 'details', showNotes: true });
   assert.strictEqual(okSettings, true);
-  console.log('✓ Budgets UI & atomic saveSettings passed');
+  const cleanedSettings = CPL.db.sanitizeSettings({
+    initialized: true,
+    density: 'comfortable',
+    budgetCompact: true,
+    budgetShowDescriptions: true,
+    budgetShowDetails: true,
+    budgetsCustomized: 1
+  });
+  assert.strictEqual(cleanedSettings.density, 'normal', 'Legacy comfortable density must coerce to normal');
+  assert.strictEqual(cleanedSettings.budgetsCustomized, true);
+  assert.strictEqual('initialized' in cleanedSettings, false);
+  assert.strictEqual('budgetCompact' in cleanedSettings, false);
+  assert.strictEqual('budgetShowDescriptions' in cleanedSettings, false);
+  assert.strictEqual('budgetShowDetails' in cleanedSettings, false);
+  assert.strictEqual(CPL.db.sanitizeSettings({ density: 'compact' }).density, 'compact');
+  console.log('✓ Budgets UI, atomic saveSettings & sanitizeSettings passed');
 
-  // 4e. Raw Data UI: wide view, default 10-row limit, wrap mode & JSON serialization of vendorStyles
+  // 4e. Raw Data UI: wide view, 10-row cap / Show all toggle, wrap mode & JSON serialization of vendorStyles
   CPL.app.switchView('data');
   assert.ok(mainWrap.classList.contains('is-wide-view'));
   assert.ok(elements.viewData.classList.contains('raw-nowrap'));
   assert.strictEqual((elements.rawSettingsTableBody.innerHTML.match(/<tr>/g) || []).length, 10);
-  CPL.state.rawLimits.settings = Infinity;
+  assert.strictEqual(elements.rawSettingsMoreBar.hidden, false);
+  assert.ok(elements.rawSettingsMoreBar.innerHTML.includes('data-raw-toggle="settings"'));
+  assert.ok(elements.rawSettingsMoreBar.innerHTML.includes('Show all'));
+  CPL.state.rawExpanded.add('settings');
   CPL.app.renderAll();
+  assert.ok(elements.rawSettingsMoreBar.innerHTML.includes('Show first 10'));
   assert.ok(!elements.rawSettingsTableBody.innerHTML.includes('[object Object]'), 'Object settings should serialize as JSON');
   assert.ok(elements.rawSettingsTableBody.innerHTML.includes('Garden Pro'));
+  CPL.state.rawExpanded.clear();
   CPL.app.switchView('transactions');
   assert.ok(!mainWrap.classList.contains('is-wide-view'));
-  console.log('✓ Raw Data wide view, limits & wrap mode passed');
+  console.log('✓ Raw Data wide view, 10-row cap / Show all toggle & wrap mode passed');
 
-  // 4f. Partial Budgets CSV merge preserves omitted fields
+  // 4f. Partial Budgets CSV merge preserves omitted fields & replace scrubs orphaned prevBalancesCents
   const partialCsv = 'Category,Sub-category,Budget Item,Allocation Value\nHome & Property Maintenance,Outdoor & Garden Services,Lawn Mowing & Landscaping Equipment,200';
   const parsedBud = CPL.csv.parseBudgetsCSV(partialCsv);
   assert.strictEqual(parsedBud.presentCols.goalDate, false);
@@ -280,9 +322,17 @@ async function run() {
   const updatedBud = CPL.idx.budgetsById.get(bud.id);
   assert.strictEqual(updatedBud.allocCents, 20000);
   assert.strictEqual(updatedBud.goalDate, '2027-03-15', 'Omitted goalDate column must be preserved on merge');
-  console.log('✓ Partial Budgets CSV merge preservation passed');
 
-  // 4g. Transactions CSV multiset duplicate detection & merge/replace behavior
+  // Budgets CSV replace must scrub orphaned budgetId keys from state.months[].prevBalancesCents
+  CPL.state.months.push({ ym: '2026-12', incomeCents: 500000, prevBalancesCents: { [bud.id]: 1000, bud_stale_orphan: 9999 } });
+  const parsedBudReplace = CPL.csv.parseBudgetsCSV(partialCsv);
+  CPL.csv.applyBudgetCsvImport(parsedBudReplace, 'replace');
+  const decMonthAfter = CPL.state.months.find((m) => m.ym === '2026-12');
+  assert.strictEqual(decMonthAfter.prevBalancesCents[bud.id], 1000);
+  assert.strictEqual('bud_stale_orphan' in decMonthAfter.prevBalancesCents, false, 'Deleted budget IDs must be scrubbed from prevBalancesCents');
+  console.log('✓ Partial Budgets CSV merge preservation & replace carryover cleanup passed');
+
+  // 4g. Transactions CSV multiset duplicate detection, ID column parsing, FileReader preview & import modes
   const existingForDup = [
     { id: 'tx_1', date: '2026-12-24', type: 'expense', amountCents: 12000, description: 'Mower service', vendor: 'Garden Pro' },
     { id: 'tx_c1', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee', vendor: 'Corner Coffee' }
@@ -305,33 +355,38 @@ async function run() {
   assert.strictEqual(dupResFresh.duplicates.length, 0);
   assert.strictEqual(dupResFresh.unique.length, 2);
 
-  // Exact ID match consumes the existing row's multiset slot so a 2nd identical coffee is NOT falsely flagged
-  const dupResId = CPL.csv.detectCsvDuplicates([
-    { id: 'tx_c1', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee' },
-    { id: 'tx_c2', date: '2026-12-25', type: 'expense', amountCents: 550, description: 'Corner Coffee' }
-  ], existingForDup);
+  // Optional ID column in CSV is parsed and matched by detectCsvDuplicates even if description changed
+  const idCsv = 'ID,Date,Description,Amount\ntx_c1,2026-12-25,Renamed Coffee,-5.50\ntx_fresh_id,2026-12-25,Brand New,-7.00';
+  const parsedWithIds = CPL.csv.parseTransactionsCSV(idCsv);
+  assert.strictEqual(parsedWithIds.transactions[0].id, 'tx_c1');
+  assert.strictEqual(parsedWithIds.transactions[1].id, 'tx_fresh_id');
+  const dupResId = CPL.csv.detectCsvDuplicates(parsedWithIds.transactions, existingForDup);
   assert.strictEqual(dupResId.duplicates.length, 1);
   assert.strictEqual(dupResId.unique.length, 1);
 
-  // End-to-end applyImport('merge') with skip-duplicates checked vs unchecked, plus unused newAccount pruning
-  const txCsv = [
+  // Regression: handleCsvImportSelected renders duplicate preview safely via escapeHtml (no ReferenceError)
+  const txCsvWithDup = [
     'Date,Description,Amount,Account',
     '2026-12-24,Mower service,-120.00,OnlyDupAccount',
     '2026-12-26,Fresh Groceries,-45.25,FreshAccount'
   ].join('\n');
-  const parsedTxCsv = CPL.csv.parseTransactionsCSV(txCsv);
-  const { unique: u1, duplicates: d1 } = CPL.csv.detectCsvDuplicates(parsedTxCsv.transactions, CPL.state.transactions);
-  parsedTxCsv.unique = u1;
-  parsedTxCsv.duplicates = d1;
-  assert.strictEqual(d1.length, 1);
-  assert.strictEqual(u1.length, 1);
-
-  const countBefore = CPL.state.transactions.length;
-  CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv };
-  elements.importSkipDuplicatesToggle.checked = true;
-  CPL.csv.syncCsvImportActionUI();
+  sandbox.FileReader = function MockFileReader() {
+    this.readAsText = (file) => {
+      this.result = file.text;
+      if (this.onload) this.onload();
+    };
+  };
+  makeEl('toast').textContent = '';
+  CPL.csv.handleCsvImportSelected({ target: { files: [{ text: txCsvWithDup }], value: 'test.csv' } });
+  assert.strictEqual(elements.importDupBox.hidden, false, 'Duplicate preview box must be visible');
+  assert.ok(elements.importDupList.innerHTML.includes('Mower service'), 'Duplicate preview list must render without throwing');
+  assert.strictEqual(makeEl('toast').textContent, '', 'handleCsvImportSelected must not error toast');
   assert.strictEqual(elements.importMergeBtn.textContent, 'Add 1 new');
   assert.strictEqual(elements.importMergeBtn.disabled, false);
+
+  const countBefore = CPL.state.transactions.length;
+  const parsedTxCsv = CPL.state.pendingImport.data;
+  const d1 = parsedTxCsv.duplicates;
 
   // When all rows are duplicates and skip is checked, merge button disables
   CPL.state.pendingImport = { kind: 'csv', data: { transactions: d1, unique: [], duplicates: d1, newAccounts: [] } };
@@ -352,25 +407,53 @@ async function run() {
   assert.ok(!CPL.state.accounts.some((a) => a.name === 'OnlyDupAccount'), 'Account referenced only by skipped duplicate should not be created');
 
   // Merging same CSV again with skip unchecked adds both rows
-  const parsedTxCsv2 = CPL.csv.parseTransactionsCSV(txCsv);
+  const parsedTxCsv2 = CPL.csv.parseTransactionsCSV(txCsvWithDup);
   CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv2 };
   elements.importSkipDuplicatesToggle.checked = false;
   await CPL.csv.applyImport('merge');
   assert.strictEqual(CPL.state.transactions.length, countBefore + 3, 'Merge with skip unchecked should add all CSV rows');
 
   // Replace swaps all transactions regardless of duplicates
-  const parsedTxCsv3 = CPL.csv.parseTransactionsCSV(txCsv);
+  const parsedTxCsv3 = CPL.csv.parseTransactionsCSV(txCsvWithDup);
   CPL.state.pendingImport = { kind: 'csv', data: parsedTxCsv3 };
   await CPL.csv.applyImport('replace');
   assert.strictEqual(CPL.state.transactions.length, 2, 'Replace mode should swap transactions with CSV rows');
-  console.log('✓ Transactions CSV multiset duplicate detection & import modes passed');
 
-  // 4h. Covered-by transfer fields (DD/MM X > Y), CSV parsing & category tagged-account badge in Edit Transaction
+  // Regression: JSON backup replace updates state.accounts BEFORE sanitizing budgets & transactions
+  CPL.state.pendingImport = {
+    kind: 'json',
+    data: {
+      schemaVersion: 2,
+      accounts: [{ id: 'acc_restored_1', name: 'Restored Checking', sortOrder: 0 }],
+      categories: [{ id: 'cat_r1', name: 'Restored Cat', sortOrder: 0 }],
+      subcategories: [{ id: 'sub_r1', categoryId: 'cat_r1', name: 'Restored Sub', sortOrder: 0 }],
+      budgets: [{ id: 'bud_r1', subcategoryId: 'sub_r1', name: 'Restored Bud', accountId: '', allocCents: 15000 }],
+      months: [],
+      transactions: [{ id: 'tx_r1', date: '2026-12-27', type: 'expense', amountCents: 1000, description: 'Blank Acc', accountId: '' }],
+      settings: { density: 'comfortable', budgetCompact: true }
+    }
+  };
+  await CPL.csv.applyImport('replace');
+  assert.strictEqual(CPL.state.accounts[0].id, 'acc_restored_1');
+  assert.strictEqual(CPL.state.budgets[0].accountId, 'acc_restored_1', 'Restored budget with blank accountId must resolve to restored account');
+  assert.strictEqual(CPL.state.transactions[0].accountId, 'acc_restored_1', 'Restored tx with blank accountId must resolve to restored account');
+  assert.strictEqual(CPL.state.settings.density, 'normal', 'JSON restore must sanitize density');
+  assert.strictEqual(CPL.state.settings.budgetsCustomized, true, 'Pre-v2.13 JSON restore with allocCents > 0 must infer budgetsCustomized');
+  console.log('✓ Transactions CSV duplicate preview, ID parsing & JSON replace ordering passed');
+
+  // 4h. Covered-by transfer fields (DD/MM X > Y), CSV parsing & category tagged-account badge (single + multi-account mismatch)
+  CPL.db.seedDefaults();
   assert.strictEqual(CPL.utils.formatDayMonth('2026-12-27'), '27/12');
   assert.strictEqual(CPL.utils.formatDayMonth(''), '');
   const expensesAcc = CPL.state.accounts[0]; // Checking
   const savingsAcc = CPL.state.accounts[1];  // Savings
-  bud.accountId = savingsAcc.id;
+  const cardAcc = CPL.state.accounts[2];     // Credit Card
+  const hCat = CPL.state.categories[0];
+  const hSub = CPL.state.subcategories.find((s) => s.categoryId === hCat.id);
+  const hBuds = CPL.state.budgets.filter((b) => b.subcategoryId === hSub.id);
+  const hBud = hBuds[0];
+  hBud.accountId = savingsAcc.id;
+  if (hBuds[1]) hBuds[1].accountId = cardAcc.id;
   CPL.db.rebuildIndexes();
 
   const coveredCsv = [
@@ -385,9 +468,9 @@ async function run() {
   assert.strictEqual(parsedCovered.transactions[1].coveredDate, '');
 
   CPL.state.transactions = parsedCovered.transactions;
-  CPL.state.transactions[0].categoryId = cat.id;
-  CPL.state.transactions[0].subcategoryId = sub.id;
-  CPL.state.transactions[0].budgetId = bud.id;
+  CPL.state.transactions[0].categoryId = hCat.id;
+  CPL.state.transactions[0].subcategoryId = hSub.id;
+  CPL.state.transactions[0].budgetId = hBud.id;
   CPL.db.rebuildIndexes();
   CPL.app.switchView('transactions');
   const coveredListHtml = elements.txListContainer.innerHTML;
@@ -408,6 +491,18 @@ async function run() {
     elements.txCategoryAccountHint.classList.contains('is-mismatch'),
     'Should highlight badge when budget account differs from transaction account'
   );
+  // Multi-account category (sub-category with budgets on Savings + Credit Card) mismatches Checking, matches Savings
+  if (hBuds[1]) {
+    elements.txBudgetItem.value = '';
+    elements.txAccount.value = expensesAcc.id;
+    CPL.app.updateTxCategoryAccountHint();
+    assert.ok(elements.txCategoryAccountHint.textContent.startsWith('Accounts:'));
+    assert.ok(elements.txCategoryAccountHint.classList.contains('is-mismatch'), 'Multi-account category excluding tx account must flag mismatch');
+    elements.txAccount.value = savingsAcc.id;
+    CPL.app.updateTxCategoryAccountHint();
+    assert.ok(!elements.txCategoryAccountHint.classList.contains('is-mismatch'), 'Multi-account category including tx account must clear mismatch');
+    elements.txBudgetItem.value = hBud.id;
+  }
   // Switching transaction account to match budget account clears mismatch state
   elements.txAccount.value = savingsAcc.id;
   CPL.app.updateTxCategoryAccountHint();
@@ -416,22 +511,23 @@ async function run() {
   elements.txCategory.value = '';
   CPL.app.updateTxCategoryAccountHint();
   assert.strictEqual(elements.txCategoryAccountHint.hidden, true);
-  console.log('✓ Covered-by (DD/MM X > Y) & category tagged-account badge passed');
+  console.log('✓ Covered-by (DD/MM X > Y) & single/multi-account category badge passed');
 
-  // 4i. Tab order (Welcome -> Budgets -> Transactions -> Raw Data) & smart startup default view
+  // 4i. Tab order (Welcome -> Budgets -> Transactions -> Raw Data) & smart startup default view (budgetsCustomized flag)
   const navOrder = [...html.matchAll(/class="nav-btn[^"]*"\s+data-view="([^"]+)"/g)].map((m) => m[1]);
   assert.deepStrictEqual(navOrder, ['welcome', 'budgets', 'transactions', 'data']);
   // Transactions exist -> 'transactions'
   assert.strictEqual(CPL.app.getDefaultStartupView(), 'transactions');
-  // Fresh defaults (no txns, untouched budgets) -> 'welcome'
+  // Fresh defaults (no txns, budgetsCustomized: false) -> 'welcome'
   CPL.db.seedDefaults();
+  assert.strictEqual(CPL.state.settings.budgetsCustomized, false);
+  assert.strictEqual(CPL.db.inferBudgetsCustomized(), false);
   assert.strictEqual(CPL.app.getDefaultStartupView(), 'welcome');
-  // Budgets edited (no txns) -> 'budgets'
-  CPL.state.budgets[0].allocCents = 50000;
-  assert.strictEqual(CPL.app.getDefaultStartupView(), 'budgets');
-  // Reset budgets, change only monthly income -> 'budgets'
-  CPL.db.seedDefaults();
-  CPL.state.settings.defaultIncomeCents = 500000;
+  // Setting monthly income via setMonthlyIncome marks budgetsCustomized: true -> 'budgets'
+  const incRes = await CPL.budget.setMonthlyIncome('2026-12', '5000');
+  assert.strictEqual(incRes.cents, 500000);
+  assert.strictEqual(incRes.saved, true);
+  assert.strictEqual(CPL.state.settings.budgetsCustomized, true);
   assert.strictEqual(CPL.app.getDefaultStartupView(), 'budgets');
   // Add a transaction -> 'transactions'
   CPL.state.transactions.push(CPL.db.sanitizeTransaction({ amountCents: 1000, description: 'Coffee' }));

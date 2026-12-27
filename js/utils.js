@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.12.1';
+  const APP_VERSION = '2.13.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -72,19 +72,17 @@
 
   const DEFAULT_SETTINGS = {
     currency: '$',
-    density: 'normal',
+    density: 'normal', // 'compact' | 'normal'
     showNotes: false,
     txShowFullCategory: false,
     searchAmounts: true,
     rawWrap: false,
     budgetViewMode: 'standard', // 'minimal' | 'standard' | 'descriptions' | 'details'
-    budgetCompact: false,
-    budgetShowDescriptions: false,
-    budgetShowDetails: false,
     budgetChartCollapsed: false,
     budgetAccountsCollapsed: false,
     budgetSort: 'manual', // 'manual' | 'alpha' | 'amount'
     defaultIncomeCents: 0,
+    budgetsCustomized: false,
     vendorStyles: {} // { [lowercaseVendorName]: { name, border, bg, text } }
   };
 
@@ -282,10 +280,18 @@
 
   function debounce(fn, ms) {
     let timer = null;
-    return (...args) => {
+    const debounced = (...args) => {
       clearTimeout(timer);
-      timer = setTimeout(() => fn(...args), ms);
+      timer = setTimeout(() => {
+        timer = null;
+        fn(...args);
+      }, ms);
     };
+    debounced.cancel = () => {
+      clearTimeout(timer);
+      timer = null;
+    };
+    return debounced;
   }
 
   // Single-pass XSS escaping for safe innerHTML template strings

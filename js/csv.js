@@ -15,11 +15,12 @@
   'use strict';
 
   const CPL = window.CPL;
-  const { APP_VERSION, SCHEMA_VERSION, DEFAULT_SETTINGS } = CPL.config;
+  const { APP_VERSION, SCHEMA_VERSION } = CPL.config;
   const {
     $,
     toCents,
     centsToFixed,
+    escapeHtml,
     generateId,
     todayISO,
     currentMonthISO,
@@ -254,6 +255,7 @@
     const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
 
     const col = {
+      id: findCol(['id', 'transaction id', 'tx id']),
       date: findCol(['date', 'transaction date', 'trans date', 'posted date', 'value date']),
       type: findCol(['type', 'transaction type', 'dr/cr', 'debit/credit']),
       signedAmount: findCol(['signed amount', 'net amount', 'net']),
@@ -382,8 +384,9 @@
       const rawTransfer = cleanCsvText(get(col.transferOnly)).toLowerCase();
       const transferOnly = ['yes', 'true', '1', 'y', 'transfer'].includes(rawTransfer);
 
+      const rawId = col.id !== -1 ? cleanCsvText(get(col.id)) : '';
       const tx = db.sanitizeTransaction({
-        id: generateId('tx'),
+        id: rawId || generateId('tx'),
         date,
         type,
         amountCents,
@@ -697,8 +700,9 @@
     state.categories = nextCats;
     state.subcategories = nextSubs;
     state.budgets = nextBuds;
+    state.settings.budgetsCustomized = true;
 
-    // On replace, cleanly detach any transactions referencing removed categories/sub-categories/budgets
+    // On replace, cleanly detach any transactions & monthly carryovers referencing removed items
     if (mode === 'replace') {
       for (const t of state.transactions) {
         if (t.categoryId && !keptCatIds.has(t.categoryId)) {
@@ -710,6 +714,12 @@
           t.budgetId = '';
         } else if (t.budgetId && !keptBudIds.has(t.budgetId)) {
           t.budgetId = '';
+        }
+      }
+      for (const m of state.months) {
+        if (!m.prevBalancesCents) continue;
+        for (const bid of Object.keys(m.prevBalancesCents)) {
+          if (!keptBudIds.has(bid)) delete m.prevBalancesCents[bid];
         }
       }
     }
@@ -978,37 +988,45 @@
       const importedAccounts = (Array.isArray(d.accounts) ? d.accounts : []).map((a, i) => db.sanitizeAccount(a, i)).filter(Boolean);
       const importedCats = (Array.isArray(d.categories) ? d.categories : []).map((c, i) => db.sanitizeCategory(c, i)).filter(Boolean);
       const importedSubs = (Array.isArray(d.subcategories) ? d.subcategories : []).map((s, i) => db.sanitizeSubcategory(s, i)).filter(Boolean);
-      const importedBuds = (Array.isArray(d.budgets) ? d.budgets : []).map((b, i) => db.sanitizeBudget(b, i)).filter(Boolean);
       const importedMonths = (Array.isArray(d.months) ? d.months : []).map(db.sanitizeMonth).filter(Boolean);
+
+      // Update accounts first so budgets & transactions with missing accountId resolve against the restored accounts
+      if (mode === 'replace') {
+        state.accounts = importedAccounts.length ? importedAccounts : state.accounts;
+      } else {
+        state.accounts = mergeById(state.accounts, importedAccounts);
+      }
+
+      const importedBuds = (Array.isArray(d.budgets) ? d.budgets : []).map((b, i) => db.sanitizeBudget(b, i)).filter(Boolean);
       const importedTxs = (Array.isArray(d.transactions) ? d.transactions : []).map(db.sanitizeTransaction);
 
       if (mode === 'replace') {
-        state.accounts = importedAccounts.length ? importedAccounts : state.accounts;
         state.categories = importedCats;
         state.subcategories = importedSubs;
         state.budgets = importedBuds;
         state.months = importedMonths;
         state.transactions = importedTxs;
         if (d.settings && typeof d.settings === 'object') {
-          state.settings = {
-            ...DEFAULT_SETTINGS,
-            ...d.settings,
-            vendorStyles: db.sanitizeVendorStyles(d.settings.vendorStyles)
-          };
+          state.settings = db.sanitizeSettings(d.settings);
+          if (d.settings.budgetsCustomized === undefined) {
+            state.settings.budgetsCustomized = db.inferBudgetsCustomized();
+          }
         }
         toastMsg = 'Backup restored';
       } else {
-        state.accounts = mergeById(state.accounts, importedAccounts);
         state.categories = mergeById(state.categories, importedCats);
         state.subcategories = mergeById(state.subcategories, importedSubs);
         state.budgets = mergeById(state.budgets, importedBuds);
         state.months = mergeMonths(state.months, importedMonths);
         state.transactions = mergeById(state.transactions, importedTxs);
-        if (d.settings && typeof d.settings.vendorStyles === 'object') {
+        if (d.settings && d.settings.vendorStyles && typeof d.settings.vendorStyles === 'object') {
           state.settings.vendorStyles = {
             ...db.sanitizeVendorStyles(d.settings.vendorStyles),
             ...db.sanitizeVendorStyles(state.settings.vendorStyles)
           };
+        }
+        if (!state.settings.budgetsCustomized && db.inferBudgetsCustomized()) {
+          state.settings.budgetsCustomized = true;
         }
         toastMsg = `Merged ${importedTxs.length} transactions`;
       }
