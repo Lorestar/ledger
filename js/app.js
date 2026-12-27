@@ -148,7 +148,8 @@
     if (!container) return;
     const allSelected = selectedSet.size === 0;
     const allBtn = `<button type="button" class="account-filter-pill${allSelected ? ' is-selected' : ''}" data-filter-account-id="" aria-pressed="${allSelected}">All</button>`;
-    const accBtns = state.accounts
+    const accBtns = db
+      .getOrderedAccounts()
       .map((a) => {
         const active = selectedSet.has(a.id);
         const tintAttr = accountTintStyleAttr(db.getAccountColor(a.id));
@@ -281,12 +282,14 @@
     const f = state.filters;
     const chips = [];
     const selectedAccIds = Array.isArray(f.accountIds) ? f.accountIds : [];
-    for (const accId of selectedAccIds) {
+    const selectedAccSet = new Set(selectedAccIds);
+    for (const acc of db.getOrderedAccounts()) {
+      if (!selectedAccSet.has(acc.id)) continue;
       chips.push({
         key: 'accountId',
-        accountId: accId,
-        label: `Account: ${db.getAccountName(accId) || accId}`,
-        styleAttr: accountTintStyleAttr(db.getAccountColor(accId))
+        accountId: acc.id,
+        label: `Account: ${acc.name}`,
+        styleAttr: accountTintStyleAttr(db.getAccountColor(acc.id))
       });
     }
     if (selectedAccIds.length > 0 && !f.includeCovered) {
@@ -360,6 +363,7 @@
 
   function renderTransactions() {
     const { state, db } = CPL;
+    renderFilterAccountPills();
     const filtered = getFilteredTransactions();
     const showNotes = Boolean(state.settings.showNotes);
     const showFullCategory = Boolean(state.settings.txShowFullCategory);
@@ -764,7 +768,7 @@
     if (section === 'accounts') {
       renderRawSection({
         section: 'accounts',
-        items: state.accounts,
+        items: db.getOrderedAccounts(),
         tbodyId: 'rawAccountsTableBody',
         countId: 'rawAccCount',
         moreBarId: 'rawAccountsMoreBar',
@@ -1004,9 +1008,10 @@
     $('bulkModalSubtitle').textContent =
       `Editing ${count} selected transaction${count === 1 ? '' : 's'}. Blank or "Keep unchanged" fields won't be altered.`;
     $('bulkType').value = '__keep__';
+    const orderedAccOpts = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
     setSelectOptions(
       $('bulkAccount'),
-      CPL.state.accounts.map((a) => ({ value: a.id, label: a.name })),
+      orderedAccOpts,
       { extraOptions: [{ value: '__keep__', label: 'Keep unchanged' }], value: '__keep__' }
     );
     setSelectOptions(
@@ -1024,7 +1029,7 @@
     $('bulkVendor').value = '';
     setSelectOptions(
       $('bulkCoveredByAccount'),
-      CPL.state.accounts.map((a) => ({ value: a.id, label: a.name })),
+      orderedAccOpts,
       {
         extraOptions: [
           { value: '__keep__', label: 'Keep unchanged' },
@@ -1216,7 +1221,7 @@
   }
 
   function populateFormSelects(accId = '', catId = '', subId = '', budgetId = '', coveredByAccId = '') {
-    const accOpts = CPL.state.accounts.map((a) => ({ value: a.id, label: a.name }));
+    const accOpts = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
     setSelectOptions($('txAccount'), accOpts, { value: accId || CPL.db.getDefaultAccountId() });
     setSelectOptions($('txCoveredByAccount'), accOpts, { emptyLabel: 'None', value: coveredByAccId || '' });
     const chosenCat = setSelectOptions(
@@ -1363,7 +1368,24 @@
     $('tabVendors').hidden = tabName !== 'vendors';
     $('tabDisplay').hidden = tabName !== 'display';
     $('tabData').hidden = tabName !== 'data';
+    if (tabName === 'accounts') renderManageAccounts();
     if (tabName === 'vendors') renderManageVendors();
+  }
+
+  async function setAccountSort(mode) {
+    const clean = mode === 'alpha' || mode === 'amount' ? mode : 'manual';
+    CPL.state.settings.accountSort = clean;
+    const budgetSel = $('budgetAccountSortSelect');
+    const manageSel = $('accountSortSelect');
+    if (budgetSel) budgetSel.value = clean;
+    if (manageSel) manageSel.value = clean;
+    await CPL.db.saveSetting('accountSort', clean);
+    CPL.db.rebuildIndexes();
+    renderManageAccounts();
+    renderFilterDropdowns();
+    renderAll();
+    const label = clean === 'alpha' ? 'A–Z' : clean === 'amount' ? 'Amount ↓' : 'Manual';
+    showToast(`Accounts sorted: ${label}`);
   }
 
   let confirmingRemoveAccountId = null;
@@ -1379,14 +1401,28 @@
   }
 
   function renderManageAccounts() {
-    $('accountsList').innerHTML = CPL.state.accounts
-      .map((acc) => {
+    const sortMode = CPL.db.getAccountSortMode();
+    const sortSel = $('accountSortSelect');
+    if (sortSel) sortSel.value = sortMode;
+    const ordered = CPL.db.getOrderedAccounts();
+    const showManualReorder = sortMode === 'manual' && ordered.length > 1;
+    $('accountsList').innerHTML = ordered
+      .map((acc, index) => {
         const isConfirming = confirmingRemoveAccountId === acc.id;
         const color = CPL.db.getAccountColor(acc.id);
         const tintAttr = accountTintStyleAttr(color);
+        const reorderHtml = showManualReorder
+          ? `<div class="account-reorder-btns">
+              <button type="button" class="btn btn-ghost btn-xs btn-icon" data-action="move-account-up" title="Move up" aria-label="Move ${escapeHtml(acc.name)} up"${index === 0 ? ' disabled' : ''}>↑</button>
+              <button type="button" class="btn btn-ghost btn-xs btn-icon" data-action="move-account-down" title="Move down" aria-label="Move ${escapeHtml(acc.name)} down"${index === ordered.length - 1 ? ' disabled' : ''}>↓</button>
+            </div>`
+          : '';
         return `
           <div class="manage-item account-manage-item" data-id="${escapeHtml(acc.id)}">
-            <span class="manage-account-pill"${tintAttr}>${escapeHtml(acc.name)}</span>
+            <div class="account-manage-left">
+              ${reorderHtml}
+              <span class="manage-account-pill"${tintAttr}>${escapeHtml(acc.name)}</span>
+            </div>
             <div class="account-manage-right">
               <div class="account-color-control">
                 <input type="color" class="${color ? '' : 'is-unset'}" data-acc-color value="${color || '#2563eb'}" title="Pick account color" aria-label="${escapeHtml(acc.name)} color picker" />
@@ -1513,6 +1549,26 @@
     const { state, idx, db } = CPL;
     const acc = idx.accountsById.get(accId);
     if (!acc) return;
+
+    if (btn.dataset.action === 'move-account-up' || btn.dataset.action === 'move-account-down') {
+      if (db.getAccountSortMode() !== 'manual') return;
+      resetAccountRemoveConfirm();
+      const list = state.accounts;
+      const idxPos = list.findIndex((a) => a.id === accId);
+      const targetPos = btn.dataset.action === 'move-account-up' ? idxPos - 1 : idxPos + 1;
+      if (idxPos < 0 || targetPos < 0 || targetPos >= list.length) return;
+      list.forEach((a, i) => {
+        a.sortOrder = i;
+      });
+      list[idxPos].sortOrder = targetPos;
+      list[targetPos].sortOrder = idxPos;
+      db.rebuildIndexes();
+      await db.putMany('accounts', list);
+      renderManageAccounts();
+      renderFilterDropdowns();
+      renderAll();
+      return;
+    }
 
     if (btn.dataset.action === 'clear-account-color') {
       const hexEl = row.querySelector('input[data-acc-hex]');
@@ -2264,6 +2320,7 @@
       await CPL.db.saveSetting('budgetAccountsCollapsed', next);
       B.renderBudgetAccounts();
     });
+    $('budgetAccountSortSelect').addEventListener('change', (e) => setAccountSort(e.target.value));
     $('budgetHideZeroToggle').addEventListener('change', (e) => {
       CPL.state.budgetHideZero = e.target.checked;
       B.renderBudgetList();
@@ -2380,7 +2437,8 @@
         showToast('Account already exists');
         return;
       }
-      const rec = { id: generateId('acc'), name: val, color: '', sortOrder: CPL.state.accounts.length };
+      const nextOrder = CPL.state.accounts.reduce((m, a) => Math.max(m, Number(a.sortOrder) || 0), -1) + 1;
+      const rec = { id: generateId('acc'), name: val, color: '', sortOrder: nextOrder };
       CPL.state.accounts.push(rec);
       CPL.db.rebuildIndexes();
       const saved = await CPL.db.putRecord('accounts', rec);
@@ -2390,6 +2448,7 @@
       renderAll();
       if (saved) showToast(`Added "${val}"`);
     });
+    $('accountSortSelect').addEventListener('change', (e) => setAccountSort(e.target.value));
     $('accountsList').addEventListener('input', (e) => {
       const colorInp = e.target.closest('input[type="color"][data-acc-color]');
       if (colorInp) {
@@ -2554,6 +2613,7 @@
   CPL.app = {
     getFilteredTransactions,
     getDefaultStartupView,
+    setAccountSort,
     renderFilterDropdowns,
     renderManageAccounts,
     renderManageVendors,

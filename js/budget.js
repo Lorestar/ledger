@@ -208,14 +208,15 @@
   // 2. Two-Pass Relational Snapshot Computation (Memoized)
   // -------------------------------------------------------------------------
   function computeBudgetSnapshot(ym) {
-    const cacheKey = `${ym}:${CPL.state.dataVersion}`;
+    const accSort = CPL.db.getAccountSortMode();
+    const cacheKey = `${ym}:${CPL.state.dataVersion}:${accSort}`;
     if (snapshotCache.key === cacheKey && snapshotCache.value) {
       return snapshotCache.value;
     }
 
     const { state, idx, db } = CPL;
     const manualIncomeCents = getMonthIncomeCents(ym);
-    const defaultAccId = db.getDefaultAccountId();
+    const defaultAccId = state.accounts[0]?.id || '';
     const m0 = ym;
     const m1 = shiftMonth(ym, -1);
     const m2 = shiftMonth(ym, -2);
@@ -364,10 +365,11 @@
         liveCents: b.liveCents,
         ym
       });
+      // Oldest month on the left (m2), latest/selected month on the right (m0)
       b.spendHistory = [
-        { ym: m0, label: m0Label, spentCents: spendByBudgetM0.get(b.id) || 0 },
+        { ym: m2, label: m2Label, spentCents: spendByBudgetM2.get(b.id) || 0 },
         { ym: m1, label: m1Label, spentCents: spendByBudgetM1.get(b.id) || 0 },
-        { ym: m2, label: m2Label, spentCents: spendByBudgetM2.get(b.id) || 0 }
+        { ym: m0, label: m0Label, spentCents: spendByBudgetM0.get(b.id) || 0 }
       ].map((entry) => ({
         ...entry,
         pct: b.monthlyAllocCents > 0 ? Math.round((entry.spentCents / b.monthlyAllocCents) * 100) : null,
@@ -437,6 +439,15 @@
       };
     });
 
+    const accountTotals = Array.from(accountMap.values());
+    if (accSort === 'alpha') {
+      accountTotals.sort((a, b) => alphaCmp(a.accountName, b.accountName));
+    } else if (accSort === 'amount') {
+      accountTotals.sort(
+        (a, b) => b.allocCents - a.allocCents || b.liveCents - a.liveCents || alphaCmp(a.accountName, b.accountName)
+      );
+    }
+
     const snap = {
       ym,
       manualIncomeCents,
@@ -455,7 +466,7 @@
       buckets,
       bucketsById: new Map(buckets.map((b) => [b.id, b])),
       groups,
-      accountTotals: Array.from(accountMap.values())
+      accountTotals
     };
 
     snapshotCache = { key: cacheKey, value: snap };
@@ -607,12 +618,10 @@
       rawSlices = s.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents, color: a.accountColor }));
     }
 
-    const slices = sortBudgetByMode(
-      rawSlices.filter((sl) => sl.cents > 0),
-      sortMode,
-      (sl) => sl.label,
-      (sl) => sl.cents
-    );
+    const nonZero = rawSlices.filter((sl) => sl.cents > 0);
+    const slices = mode === 'account'
+      ? nonZero
+      : sortBudgetByMode(nonZero, sortMode, (sl) => sl.label, (sl) => sl.cents);
     if (!slices.length) {
       body.innerHTML = `<div class="grid-empty-cell hint-text">Allocate a monthly budget to any item below to see your ${escapeHtml(mode)} breakdown graph.</div>`;
       return;
@@ -680,10 +689,15 @@
     const collapsed = Boolean(CPL.state.settings.budgetAccountsCollapsed);
     const card = $('budgetAccountsCard');
     const toggleBtn = $('toggleBudgetAccountsBtn');
+    const sortSel = $('budgetAccountSortSelect');
     const hint = $('budgetAccountsHint');
     const grid = $('budgetAccountsGrid');
     if (card) card.classList.toggle('is-collapsed', collapsed);
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+    if (sortSel) {
+      sortSel.value = CPL.db.getAccountSortMode();
+      sortSel.hidden = collapsed;
+    }
     if (hint) hint.hidden = collapsed;
     if (grid) grid.hidden = collapsed;
     if (collapsed) return;
@@ -717,16 +731,33 @@
       .join('');
   }
 
-  function formatSpendHistoryHtml(history, label = 'Spent:') {
+  function formatSpendHistoryHtml(history, label = '') {
     if (!history || !history.length) return '';
     const anyOver = history.some((h) => h.overBudget);
-    const chips = history
-      .map((h) => {
-        const pctTxt = h.pct !== null ? ` (${h.pct}%)` : '';
-        return `<span class="spend-month-chip${h.overBudget ? ' is-over-budget' : ''}"><span class="spend-month-name">${escapeHtml(h.label)}:</span> <strong>${formatMoneyCents(h.spentCents)}${escapeHtml(pctTxt)}</strong></span>`;
+    const labelHtml = label ? `<span class="budget-spend-history-label">${escapeHtml(label)}</span>` : '';
+    const cols = history
+      .map((h, i) => {
+        const isCurrent = i === history.length - 1;
+        const pctTxt = h.pct !== null ? `(${h.pct}%)` : '';
+        const barPct = h.pct !== null
+          ? Math.min(100, Math.max(0, h.pct))
+          : (h.spentCents > 0 ? 100 : 0);
+        const barStatus = (h.overBudget || (h.pct === null && h.spentCents > 0))
+          ? 'over'
+          : (h.pct !== null && h.pct >= 85 && h.spentCents > 0)
+            ? 'warn'
+            : 'ok';
+        const colCls = `spend-month-col${isCurrent ? ' is-current-month' : ''}${h.overBudget ? ' is-over-budget' : ''}`;
+        return `
+          <div class="${colCls}">
+            <div class="spend-month-head">${escapeHtml(h.label)}</div>
+            <div class="spend-month-val"><strong>${formatMoneyCents(h.spentCents)}</strong>${pctTxt ? ` <span class="spend-month-pct">${escapeHtml(pctTxt)}</span>` : ''}</div>
+            <div class="spend-month-bar" aria-hidden="true"><div class="spend-month-bar-fill ${barStatus}" style="width:${barPct}%"></div></div>
+          </div>
+        `;
       })
       .join('');
-    return `<div class="budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}"><span class="budget-spend-history-label">${escapeHtml(label)}</span>${chips}</div>`;
+    return `<div class="budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}">${labelHtml}<div class="spend-month-grid">${cols}</div></div>`;
   }
 
   function computeItemMonthlyCents({ snap, allocType, allocPeriod, allocCents, allocPct, excludeBudgetId = '' }) {
@@ -969,12 +1000,6 @@
         ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
         : '';
       const incPct = !isMinimal ? formatIncomePct(b.monthlyAllocCents, snap.manualIncomeCents) : '';
-      const spentCents = b.activityCents < 0 ? -b.activityCents : 0;
-      const pct = b.availableCents > 0
-        ? Math.min(100, Math.round((spentCents / b.availableCents) * 100))
-        : (spentCents > 0 ? 100 : 0);
-      const barStatus = b.liveCents < 0 ? 'over' : pct >= 85 && spentCents > 0 ? 'warn' : 'ok';
-      const showBar = showDetails && (b.availableCents > 0 || spentCents > 0);
       const liveCls = b.liveCents < 0 ? 'expense-txt' : b.liveCents > 0 ? 'income-txt' : 'text-muted';
       const actLabel = b.activityCents === 0
         ? formatMoneyCents(0)
@@ -1017,8 +1042,7 @@
               <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
             </div>
           ` : ''}
-          ${showDetails ? formatSpendHistoryHtml(b.spendHistory) : ''}
-          ${showBar ? `<div class="budget-progress"><div class="budget-progress-fill ${barStatus}" style="width:${pct}%"></div></div>` : ''}
+          ${showDesc ? formatSpendHistoryHtml(b.spendHistory) : ''}
         </button>
       `;
     };
@@ -1396,7 +1420,7 @@
       }
       subSelect.value = selectedSubId;
 
-      const accountOptions = state.accounts.map((a) => ({ value: a.id, label: a.name }));
+      const accountOptions = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
       setSelectOptions($('budgetItemAccount'), accountOptions, {
         value: bud?.accountId || CPL.db.getDefaultAccountId()
       });

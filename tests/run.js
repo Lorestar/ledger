@@ -49,7 +49,9 @@ function createSandbox() {
         className: '',
         attrs: {},
         listeners: {},
+        children: [],
         classList: makeClassList(),
+        appendChild(child) { this.children.push(child); return child; },
         setAttribute(k, v) { this.attrs[k] = String(v); },
         getAttribute(k) { return this.attrs[k]; },
         addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
@@ -81,6 +83,7 @@ function createSandbox() {
       documentElement: docEl,
       body: bodyEl,
       getElementById: (id) => makeEl(id),
+      createElement: (tag) => ({ tagName: tag.toUpperCase(), children: [], appendChild(c) { this.children.push(c); return c; } }),
       querySelector: (sel) => (sel === '.main-wrap' ? mainWrap : null),
       querySelectorAll: () => [],
       activeElement: null,
@@ -211,11 +214,16 @@ async function run() {
   assert.ok(snap.bucketsById instanceof sandbox.Map, 'Expected bucketsById Map on snapshot');
   const bSnap = snap.bucketsById.get(bud.id);
   assert.ok(bSnap, 'Expected O(1) lookup of budget bucket');
-  // This month spend excludes tx_2 (transferOnly), so 12000 (120% > 100% => overBudget)
-  assert.strictEqual(bSnap.spendHistory[0].spentCents, 12000);
-  assert.strictEqual(bSnap.spendHistory[0].overBudget, true);
+  // Spend history is oldest -> latest (Oct -> Nov -> Dec); Dec excludes tx_2 (transferOnly) so 12000 (120% > 100% => overBudget)
+  assert.strictEqual(bSnap.spendHistory[0].ym, '2026-10');
+  assert.strictEqual(bSnap.spendHistory[0].spentCents, 0);
+  assert.strictEqual(bSnap.spendHistory[0].overBudget, false);
+  assert.strictEqual(bSnap.spendHistory[1].ym, '2026-11');
   assert.strictEqual(bSnap.spendHistory[1].spentCents, 4000);
   assert.strictEqual(bSnap.spendHistory[1].overBudget, false);
+  assert.strictEqual(bSnap.spendHistory[2].ym, '2026-12');
+  assert.strictEqual(bSnap.spendHistory[2].spentCents, 12000);
+  assert.strictEqual(bSnap.spendHistory[2].overBudget, true);
   // Partially categorized expense (Category set, no Budget Item) must surface in uncategorized warning
   assert.strictEqual(snap.uncategorizedTxCount, 1);
   assert.strictEqual(snap.uncategorizedActivityCents, -2500);
@@ -747,6 +755,161 @@ async function run() {
   assert.ok(!bodyEl.classList.contains('modal-open'), 'Native Escape/Back close must unlock body scroll');
   assert.strictEqual(sandbox.scrollY, 380, 'Native Escape/Back close must restore exact scroll position');
   console.log('✓ Modal background scroll lock & exact scroll restoration passed');
+
+  // 4n. Global account ordering (manual / alpha / amount) & 3-column 2-row spend history bars in Desc + Details
+  assert.ok(css.includes('.spend-month-grid'), 'Expected 3-column .spend-month-grid CSS');
+  assert.ok(css.includes('.spend-month-bar-fill'), 'Expected mini spend bar CSS');
+  assert.ok(!css.includes('.budget-progress'), 'Old .budget-progress CSS should be removed');
+
+  // Configure 3 accounts with distinct names & budget allocations so manual, alpha, and amount orders all differ
+  cAcc1.name = 'Zeta Everyday';
+  cAcc1.sortOrder = 0;
+  cAcc2.name = 'Alpha Savings';
+  cAcc2.sortOrder = 1;
+  cAcc3.name = 'Mid Card';
+  cAcc3.sortOrder = 2;
+
+  const sortCat = CPL.state.categories[0];
+  const sortSub = CPL.db.getSubcategoriesForCat(sortCat.id)[0];
+  const sortBuds = [
+    CPL.db.sanitizeBudget({ id: 'bud_sort_z', subcategoryId: sortSub.id, name: 'Groceries', description: 'Weekly food', accountId: cAcc1.id, allocType: 'fixed', allocPeriod: 'month', allocCents: 10000, sortOrder: 0 }),
+    CPL.db.sanitizeBudget({ id: 'bud_sort_a', subcategoryId: sortSub.id, name: 'Emergency Fund', description: 'Reserve', accountId: cAcc2.id, allocType: 'fixed', allocPeriod: 'month', allocCents: 25000, sortOrder: 1 }),
+    CPL.db.sanitizeBudget({ id: 'bud_sort_m', subcategoryId: sortSub.id, name: 'Bills', description: 'Card bills', accountId: cAcc3.id, allocType: 'fixed', allocPeriod: 'month', allocCents: 50000, sortOrder: 2 })
+  ];
+  CPL.state.budgets = sortBuds;
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({ id: 'tx_sh_oct', date: '2026-10-12', type: 'expense', amountCents: 2000, description: 'Oct shop', accountId: cAcc1.id, categoryId: sortCat.id, subcategoryId: sortSub.id, budgetId: 'bud_sort_z' }),
+    CPL.db.sanitizeTransaction({ id: 'tx_sh_nov', date: '2026-11-12', type: 'expense', amountCents: 9000, description: 'Nov shop', accountId: cAcc1.id, categoryId: sortCat.id, subcategoryId: sortSub.id, budgetId: 'bud_sort_z' }),
+    CPL.db.sanitizeTransaction({ id: 'tx_sh_dec', date: '2026-12-12', type: 'expense', amountCents: 12000, description: 'Dec shop', accountId: cAcc1.id, categoryId: sortCat.id, subcategoryId: sortSub.id, budgetId: 'bud_sort_z' })
+  ];
+  CPL.state.settings.budgetChartCollapsed = false;
+  CPL.state.settings.budgetAccountsCollapsed = false;
+  CPL.state.budgetChartMode = 'account';
+  CPL.db.rebuildIndexes();
+
+  const assertOrderInHtml = (htmlStr, names, label) => {
+    let prevPos = -1;
+    for (const nm of names) {
+      const pos = htmlStr.indexOf(nm);
+      assert.ok(pos > prevPos, `${label}: expected "${nm}" after index ${prevPos}, got ${pos}`);
+      prevPos = pos;
+    }
+  };
+
+  // Manual order: Zeta Everyday -> Alpha Savings -> Mid Card
+  await CPL.app.setAccountSort('manual');
+  CPL.app.switchView('budgets');
+  assert.deepStrictEqual(
+    Array.from(CPL.db.getOrderedAccounts().map((a) => a.name)),
+    ['Zeta Everyday', 'Alpha Savings', 'Mid Card']
+  );
+  assertOrderInHtml(elements.budgetAccountsGrid.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual Budget Accounts');
+  assertOrderInHtml(elements.budgetChartBody.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual Account Chart');
+  assertOrderInHtml(elements.filterAccountPills.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual Filter Pills');
+  assertOrderInHtml(elements.accountsList.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual Settings Accounts');
+  assert.ok(elements.accountsList.innerHTML.includes('data-action="move-account-up"'), 'Manual sort should show reorder buttons in Settings');
+  CPL.app.openTxModal();
+  assertOrderInHtml(elements.txAccount.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual txAccount select');
+  CPL.utils.closeDialog(elements.txDialog);
+  CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
+  assertOrderInHtml(elements.budgetItemAccount.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual budgetItemAccount select');
+  CPL.utils.closeDialog(elements.budgetDialog);
+  CPL.app.switchView('data');
+  assertOrderInHtml(elements.rawAccountsTableBody.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual Raw Accounts');
+
+  // Click manual move-up on Alpha Savings (index 1 -> 0) and verify reorder propagates everywhere
+  const moveUpRow = { dataset: { id: cAcc2.id } };
+  const moveUpBtn = { dataset: { action: 'move-account-up' }, closest: (sel) => (sel === '.manage-item' ? moveUpRow : sel === 'button[data-action]' ? moveUpBtn : null) };
+  for (const fn of elements.accountsList.listeners.click || []) {
+    await fn({ target: moveUpBtn });
+  }
+  assert.deepStrictEqual(
+    Array.from(CPL.db.getOrderedAccounts().map((a) => a.name)),
+    ['Alpha Savings', 'Zeta Everyday', 'Mid Card'],
+    'Manual move-up must swap sortOrder and reorder accounts'
+  );
+  assertOrderInHtml(elements.filterAccountPills.innerHTML, ['Alpha Savings', 'Zeta Everyday', 'Mid Card'], 'Manual moved Filter Pills');
+  // Restore original manual order before alpha/amount checks
+  cAcc1.sortOrder = 0; cAcc2.sortOrder = 1; cAcc3.sortOrder = 2;
+  CPL.db.rebuildIndexes();
+
+  // Alphanumeric order: Alpha Savings -> Mid Card -> Zeta Everyday
+  await CPL.app.setAccountSort('alpha');
+  CPL.app.switchView('budgets');
+  assert.strictEqual(elements.budgetAccountSortSelect.value, 'alpha');
+  assert.strictEqual(elements.accountSortSelect.value, 'alpha');
+  assert.deepStrictEqual(
+    Array.from(CPL.db.getOrderedAccounts().map((a) => a.name)),
+    ['Alpha Savings', 'Mid Card', 'Zeta Everyday']
+  );
+  assertOrderInHtml(elements.budgetAccountsGrid.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha Budget Accounts');
+  assertOrderInHtml(elements.budgetChartBody.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha Account Chart');
+  assertOrderInHtml(elements.filterAccountPills.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha Filter Pills');
+  assertOrderInHtml(elements.accountsList.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha Settings Accounts');
+  assert.ok(!elements.accountsList.innerHTML.includes('data-action="move-account-up"'), 'Alpha sort should hide manual reorder buttons');
+  CPL.app.openTxModal();
+  assertOrderInHtml(elements.txAccount.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha txAccount select');
+  CPL.utils.closeDialog(elements.txDialog);
+  CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
+  assertOrderInHtml(elements.budgetItemAccount.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha budgetItemAccount select');
+  CPL.utils.closeDialog(elements.budgetDialog);
+  CPL.app.switchView('data');
+  assertOrderInHtml(elements.rawAccountsTableBody.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha Raw Accounts');
+
+  // Amount descending order: Mid Card ($500) -> Alpha Savings ($250) -> Zeta Everyday ($100)
+  await CPL.app.setAccountSort('amount');
+  CPL.app.switchView('budgets');
+  assert.strictEqual(elements.budgetAccountSortSelect.value, 'amount');
+  assert.strictEqual(elements.accountSortSelect.value, 'amount');
+  assert.deepStrictEqual(
+    Array.from(CPL.db.getOrderedAccounts().map((a) => a.name)),
+    ['Mid Card', 'Alpha Savings', 'Zeta Everyday']
+  );
+  assertOrderInHtml(elements.budgetAccountsGrid.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount Budget Accounts');
+  assertOrderInHtml(elements.budgetChartBody.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount Account Chart');
+  assertOrderInHtml(elements.filterAccountPills.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount Filter Pills');
+  assertOrderInHtml(elements.accountsList.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount Settings Accounts');
+  CPL.app.openTxModal();
+  assertOrderInHtml(elements.txAccount.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount txAccount select');
+  CPL.utils.closeDialog(elements.txDialog);
+  CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
+  assertOrderInHtml(elements.budgetItemAccount.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount budgetItemAccount select');
+  CPL.utils.closeDialog(elements.budgetDialog);
+  CPL.app.switchView('data');
+  assertOrderInHtml(elements.rawAccountsTableBody.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount Raw Accounts');
+  assert.strictEqual(CPL.db.sanitizeSettings({ accountSort: 'amount' }).accountSort, 'amount');
+  assert.strictEqual(CPL.db.sanitizeSettings({ accountSort: 'bogus' }).accountSort, 'manual');
+
+  // 3-month spend history: hidden in Minimal & Standard, shown in Desc & Details, oldest -> latest with mini % bars and no legacy progress bar
+  CPL.app.switchView('budgets');
+  CPL.state.settings.budgetViewMode = 'minimal';
+  CPL.budget.renderBudgetList();
+  assert.ok(!elements.budgetListContainer.innerHTML.includes('budget-spend-history'), 'Minimal mode should hide spend history');
+
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.budget.renderBudgetList();
+  assert.ok(!elements.budgetListContainer.innerHTML.includes('budget-spend-history'), 'Standard mode should hide spend history');
+
+  CPL.state.settings.budgetViewMode = 'descriptions';
+  CPL.budget.renderBudgetList();
+  const descHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(descHtml.includes('budget-spend-history'), 'Desc mode must show 3-month spend history');
+  assert.ok(descHtml.includes('spend-month-grid'), 'Desc mode must use 3-column spend-month-grid');
+  assertOrderInHtml(descHtml, ['Oct 2026', 'Nov 2026', 'Dec 2026'], 'Spend history oldest -> latest in Desc');
+  assert.ok(descHtml.includes('spend-month-bar-fill ok" style="width:20%"'), 'Oct 20% mini bar missing');
+  assert.ok(descHtml.includes('spend-month-bar-fill warn" style="width:90%"'), 'Nov 90% warn mini bar missing');
+  assert.ok(descHtml.includes('spend-month-bar-fill over" style="width:100%"'), 'Dec 120% over mini bar missing');
+  assert.ok(descHtml.includes('spend-month-col is-current-month is-over-budget'), 'Latest month column should highlight over-budget');
+  assert.ok(!descHtml.includes('budget-progress'), 'Legacy current-month progress bar must not render in Desc');
+
+  CPL.state.settings.budgetViewMode = 'details';
+  CPL.budget.renderBudgetList();
+  const detailsHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(detailsHtml.includes('spend-month-grid'), 'Details mode must show 3-column spend history');
+  assertOrderInHtml(detailsHtml, ['Oct 2026', 'Nov 2026', 'Dec 2026'], 'Spend history oldest -> latest in Details');
+  assert.ok(!detailsHtml.includes('budget-progress'), 'Legacy current-month progress bar must not render in Details');
+  console.log('✓ Global account ordering & 3-column spend history bars (Desc + Details) passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }

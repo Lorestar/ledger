@@ -321,8 +321,13 @@
             <span class="section-chevron" aria-hidden="true">▾</span>
             <h3>Account Totals</h3>
           </button>
-          <span id="budgetAccountsHint" class="hint-text">Target live balance = sum of all budgets in each account</span>
+          <select id="budgetAccountSortSelect" class="select budget-sort-select" aria-label="Sort accounts" title="Sort accounts everywhere (Budgets, dropdowns &amp; Settings)">
+            <option value="manual">Sort: Manual</option>
+            <option value="alpha">Sort: A–Z</option>
+            <option value="amount">Sort: Amount ↓</option>
+          </select>
         </div>
+        <span id="budgetAccountsHint" class="hint-text">Target live balance = sum of all budgets in each account</span>
         <div id="budgetAccountsGrid" class="budget-accounts-grid"></div>
       </section>
 
@@ -331,8 +336,8 @@
           <div id="budgetViewModeControl" class="segmented-4 budget-view-toggle" role="group" aria-label="Budget detail level">
             <button type="button" class="seg-btn" data-budget-view="minimal" aria-pressed="false" title="Minimal scan: names, monthly budget &amp; live balance">Minimal</button>
             <button type="button" class="seg-btn active" data-budget-view="standard" aria-pressed="true" title="Clean overview with account &amp; goal tags">Standard</button>
-            <button type="button" class="seg-btn" data-budget-view="descriptions" aria-pressed="false" title="Standard view plus descriptions">Desc</button>
-            <button type="button" class="seg-btn" data-budget-view="details" aria-pressed="false" title="Full breakdown: descriptions, goal planner, Last mo / Txns, 3-month spend &amp; progress bars">Details</button>
+            <button type="button" class="seg-btn" data-budget-view="descriptions" aria-pressed="false" title="Standard view plus descriptions &amp; 3-month spend bars">Desc</button>
+            <button type="button" class="seg-btn" data-budget-view="details" aria-pressed="false" title="Full breakdown: descriptions, goal planner, Last mo / Txns &amp; 3-month spend bars">Details</button>
           </div>
           <label class="inline-toggle" title="Only show budget items with an allocation, carryover, or activity">
             <input id="budgetHideZeroToggle" type="checkbox" />
@@ -841,6 +846,14 @@
           <input id="newAccountInput" type="text" class="input" aria-label="New bank account name" placeholder="New bank account (e.g. Visa)" required autocomplete="off" />
           <button type="submit" class="btn btn-primary">Add</button>
         </form>
+        <div class="accounts-sort-row">
+          <label for="accountSortSelect">Account order</label>
+          <select id="accountSortSelect" class="select budget-sort-select" aria-label="Sort accounts everywhere">
+            <option value="manual">Sort: Manual</option>
+            <option value="alpha">Sort: A–Z</option>
+            <option value="amount">Sort: Amount ↓</option>
+          </select>
+        </div>
         <div id="accountsList" class="manage-list"></div>
       </div>
 
@@ -916,7 +929,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.15.3</span>
+              <span id="aboutVersion" class="tabular mono">v2.16.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

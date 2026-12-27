@@ -567,9 +567,42 @@
     } = src;
     const merged = { ...DEFAULT_SETTINGS, ...rest };
     merged.density = merged.density === 'compact' ? 'compact' : 'normal';
+    merged.accountSort = merged.accountSort === 'alpha' || merged.accountSort === 'amount' ? merged.accountSort : 'manual';
     merged.budgetsCustomized = Boolean(merged.budgetsCustomized);
     merged.vendorStyles = sanitizeVendorStyles(src.vendorStyles);
     return merged;
+  }
+
+  const alphaNameCmp = (a, b) =>
+    String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+
+  function getAccountSortMode() {
+    const m = state.settings?.accountSort;
+    return m === 'alpha' || m === 'amount' ? m : 'manual';
+  }
+
+  // Returns accounts in the user's selected order (manual | alpha | amount) for use across Budgets, dropdowns & Settings
+  function getOrderedAccounts() {
+    const mode = getAccountSortMode();
+    if (mode === 'alpha') {
+      return [...state.accounts].sort((a, b) => alphaNameCmp(a.name, b.name));
+    }
+    if (mode === 'amount') {
+      const totalsById = new Map();
+      if (CPL.budget && typeof CPL.budget.computeBudgetSnapshot === 'function') {
+        const ym = state.budgetMonth || todayISO().slice(0, 7);
+        const snap = CPL.budget.computeBudgetSnapshot(ym);
+        for (const t of snap.accountTotals || []) {
+          totalsById.set(t.accountId, { alloc: t.allocCents || 0, live: t.liveCents || 0 });
+        }
+      }
+      return [...state.accounts].sort((a, b) => {
+        const ta = totalsById.get(a.id) || { alloc: 0, live: 0 };
+        const tb = totalsById.get(b.id) || { alloc: 0, live: 0 };
+        return tb.alloc - ta.alloc || tb.live - ta.live || alphaNameCmp(a.name, b.name);
+      });
+    }
+    return [...state.accounts];
   }
 
   function inferBudgetsCustomized() {
@@ -625,6 +658,8 @@
     sanitizeVendorStyles,
     sanitizeSettings,
     inferBudgetsCustomized,
+    getAccountSortMode,
+    getOrderedAccounts,
     getVendorStyle,
     getAccountName,
     getAccountColor,
