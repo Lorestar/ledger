@@ -812,6 +812,64 @@ dialog.modal::backdrop {
 }
 .manage-item-actions { display: flex; gap: 4px; flex-shrink: 0; }
 
+.account-manage-item {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.manage-account-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-manage-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.account-color-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.account-color-control input[type="color"] {
+  width: 26px;
+  height: 26px;
+  padding: 1px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.account-color-control input[type="color"].is-unset {
+  opacity: 0.48;
+}
+.account-hex-input {
+  width: 76px;
+}
+.raw-color-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.2);
+  vertical-align: -1px;
+  margin-right: 5px;
+}
+
 .vendor-item {
   display: flex;
   flex-direction: column;
@@ -1760,28 +1818,42 @@ body.density-compact .data-table td { padding: 4px 9px; font-size: 0.77rem; }
 }
 .budget-section-head h3 { margin: 0; font-size: 0.86rem; font-weight: 700; }
 .budget-accounts-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .budget-account-tile {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 7px 10px;
+  padding: 7px 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.budget-account-tile.has-color {
+  border-left-width: 3px;
+}
+body.density-compact .budget-account-tile {
+  padding: 5px 10px;
+}
+.budget-account-main {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1;
 }
 .budget-account-tile-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 .budget-account-name {
-  font-size: 0.8rem;
+  font-size: 0.84rem;
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
@@ -1789,12 +1861,15 @@ body.density-compact .data-table td { padding: 4px 9px; font-size: 0.77rem; }
   white-space: nowrap;
 }
 .budget-account-live {
-  font-size: 0.93rem;
+  font-size: 0.94rem;
   font-weight: 700;
   letter-spacing: -0.015em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-align: right;
 }
 .budget-account-sub {
-  font-size: 0.71rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 

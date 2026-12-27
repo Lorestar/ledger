@@ -27,6 +27,8 @@
     getVendorInitial,
     normalizeHexInput,
     sanitizeHexColor,
+    getAccountTint,
+    accountTintStyleAttr,
     generateId,
     todayISO,
     currentMonthISO,
@@ -237,7 +239,13 @@
     const { state, db } = CPL;
     const f = state.filters;
     const chips = [];
-    if (f.accountId) chips.push({ key: 'accountId', label: `Account: ${db.getAccountName(f.accountId) || f.accountId}` });
+    if (f.accountId) {
+      chips.push({
+        key: 'accountId',
+        label: `Account: ${db.getAccountName(f.accountId) || f.accountId}`,
+        styleAttr: accountTintStyleAttr(db.getAccountColor(f.accountId))
+      });
+    }
     if (f.type) chips.push({ key: 'type', label: f.type === 'income' ? 'Type: Income' : 'Type: Expenses' });
     if (f.highlight === 'yes') chips.push({ key: 'highlight', label: '⚑ Highlighted' });
     else if (f.highlight === 'no') chips.push({ key: 'highlight', label: 'Not highlighted' });
@@ -259,7 +267,7 @@
       ? '<button type="button" class="filter-chip filter-chip-clear" data-clear-filter="all">Clear all</button>'
       : '';
     el.innerHTML = chips
-      .map((c) => `<button type="button" class="filter-chip" data-clear-filter="${c.key}" title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`)
+      .map((c) => `<button type="button" class="filter-chip"${c.styleAttr || ''} data-clear-filter="${c.key}" title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`)
       .join('') + clearAllHtml;
   }
 
@@ -421,7 +429,9 @@
       const avatarHtml = `<span class="tx-avatar" aria-hidden="true" style="border-color:${vStyle.border};background-color:${vStyle.bg};color:${vStyle.text}">${escapeHtml(vInitial)}</span>`;
 
       const accName = db.getAccountName(t.accountId);
-      const accHtml = accName ? `<span class="tx-acc-tag">${escapeHtml(accName)}</span>` : '';
+      const accHtml = accName
+        ? `<span class="tx-acc-tag"${accountTintStyleAttr(db.getAccountColor(t.accountId))}>${escapeHtml(accName)}</span>`
+        : '';
 
       const coveredFrom = t.coveredByAccountId ? db.getAccountName(t.coveredByAccountId) : '';
       const coveredDm = formatDayMonth(t.coveredDate);
@@ -433,8 +443,9 @@
       } else if (coveredDm) {
         coveredText = `Covered ${coveredDm}`;
       }
+      const coveredTintAttr = t.coveredByAccountId ? accountTintStyleAttr(db.getAccountColor(t.coveredByAccountId)) : '';
       const coveredHtml = coveredText
-        ? `<span class="covered-pill tabular" title="Covered by transfer">${escapeHtml(coveredText)}</span>`
+        ? `<span class="covered-pill tabular"${coveredTintAttr} title="Covered by transfer">${escapeHtml(coveredText)}</span>`
         : '';
 
       const catParts = [
@@ -574,6 +585,12 @@
 
   function renderRawSectionByKey(section) {
     const { state, db } = CPL;
+    const formatRawAccount = (accId, fallbackName = '') => {
+      const name = (accId ? db.getAccountName(accId) : '') || fallbackName;
+      if (!name) return '—';
+      const tintAttr = accId ? accountTintStyleAttr(db.getAccountColor(accId)) : '';
+      return tintAttr ? `<span class="tx-acc-tag"${tintAttr}>${escapeHtml(name)}</span>` : escapeHtml(name);
+    };
 
     if (section === 'transactions') {
       const sortedTxs = getSortedTransactions();
@@ -595,8 +612,8 @@
               <td class="tabular nowrap num ${t.type === 'income' ? 'income-txt' : 'expense-txt'}">${escapeHtml(centsToFixed(signedCents))}</td>
               <td class="col-wide">${escapeHtml(t.description || '—')}</td>
               <td class="col-wide">${escapeHtml(t.vendor || '—')}</td>
-              <td class="nowrap">${escapeHtml(db.getAccountName(t.accountId) || '—')}</td>
-              <td class="nowrap">${escapeHtml(db.getAccountName(t.coveredByAccountId) || '—')}</td>
+              <td class="nowrap">${formatRawAccount(t.accountId)}</td>
+              <td class="nowrap">${formatRawAccount(t.coveredByAccountId)}</td>
               <td class="tabular nowrap">${escapeHtml(t.coveredDate || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
@@ -633,7 +650,7 @@
               <td class="nowrap"><strong>${escapeHtml(b.catName)}</strong></td>
               <td class="nowrap">${escapeHtml(b.subName)}</td>
               <td class="col-wide">${escapeHtml(b.itemName)}</td>
-              <td class="nowrap">${escapeHtml(b.accountName)}</td>
+              <td class="nowrap">${formatRawAccount(b.accountId, b.accountName)}</td>
               <td class="mono nowrap">${escapeHtml(modeLabel)}</td>
               <td class="tabular nowrap num">${escapeHtml(rawVal)}</td>
               <td class="tabular nowrap num">${escapeHtml(centsToFixed(b.monthlyAllocCents))}</td>
@@ -696,9 +713,15 @@
         tbodyId: 'rawAccountsTableBody',
         countId: 'rawAccCount',
         moreBarId: 'rawAccountsMoreBar',
-        emptyColspan: 2,
+        emptyColspan: 3,
         emptyText: 'No accounts',
-        renderRow: (a) => `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${escapeHtml(a.name)}</td></tr>`
+        renderRow: (a) => {
+          const color = db.getAccountColor(a.id);
+          const colorCell = color
+            ? `<span class="raw-color-swatch" style="background-color:${color}" aria-hidden="true"></span>${escapeHtml(color)}`
+            : '—';
+          return `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${formatRawAccount(a.id, a.name)}</td><td class="mono nowrap">${colorCell}</td></tr>`;
+        }
       });
       return;
     }
@@ -1040,6 +1063,11 @@
       hintEl.hidden = true;
       hintEl.textContent = '';
       hintEl.classList.remove('is-mismatch');
+      if (hintEl.style) {
+        hintEl.style.backgroundColor = '';
+        hintEl.style.borderColor = '';
+        hintEl.style.color = '';
+      }
       return;
     }
 
@@ -1068,6 +1096,11 @@
       hintEl.hidden = true;
       hintEl.textContent = '';
       hintEl.classList.remove('is-mismatch');
+      if (hintEl.style) {
+        hintEl.style.backgroundColor = '';
+        hintEl.style.borderColor = '';
+        hintEl.style.color = '';
+      }
       return;
     }
 
@@ -1083,6 +1116,12 @@
       hintEl.title = `Tagged accounts: ${tagged.map((a) => a.name).join(', ')}`;
     }
     hintEl.classList.toggle('is-mismatch', isMismatch);
+    if (hintEl.style) {
+      const tint = !isMismatch && tagged.length === 1 ? getAccountTint(db.getAccountColor(tagged[0].id)) : null;
+      hintEl.style.backgroundColor = tint ? tint.bg : '';
+      hintEl.style.borderColor = tint ? tint.border : '';
+      hintEl.style.color = tint ? tint.text : '';
+    }
     hintEl.hidden = false;
   }
 
@@ -1287,17 +1326,126 @@
     $('accountsList').innerHTML = CPL.state.accounts
       .map((acc) => {
         const isConfirming = confirmingRemoveAccountId === acc.id;
+        const color = CPL.db.getAccountColor(acc.id);
+        const tintAttr = accountTintStyleAttr(color);
         return `
-          <div class="manage-item" data-id="${escapeHtml(acc.id)}">
-            <span class="manage-item-name">${escapeHtml(acc.name)}</span>
-            <div class="manage-item-actions">
-              <button type="button" class="btn btn-ghost btn-sm" data-action="rename-account">Rename</button>
-              <button type="button" class="btn ${isConfirming ? 'btn-danger-solid' : 'btn-ghost'} btn-sm" data-action="remove-account">${isConfirming ? 'Confirm remove?' : 'Remove'}</button>
+          <div class="manage-item account-manage-item" data-id="${escapeHtml(acc.id)}">
+            <span class="manage-account-pill"${tintAttr}>${escapeHtml(acc.name)}</span>
+            <div class="account-manage-right">
+              <div class="account-color-control">
+                <input type="color" class="${color ? '' : 'is-unset'}" data-acc-color value="${color || '#2563eb'}" title="Pick account color" aria-label="${escapeHtml(acc.name)} color picker" />
+                <input type="text" class="vendor-hex-input account-hex-input mono" data-acc-hex value="${escapeHtml(color)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="None" aria-label="${escapeHtml(acc.name)} hex color" />
+              </div>
+              <div class="manage-item-actions">
+                <button type="button" class="btn btn-ghost btn-xs" data-action="clear-account-color" title="Clear account color"${color ? '' : ' hidden'}>Clear</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-action="rename-account">Rename</button>
+                <button type="button" class="btn ${isConfirming ? 'btn-danger-solid' : 'btn-ghost'} btn-sm" data-action="remove-account">${isConfirming ? 'Confirm remove?' : 'Remove'}</button>
+              </div>
             </div>
           </div>
         `;
       })
       .join('');
+  }
+
+  const pendingAccountColorIds = new Set();
+
+  async function flushAccountColorWrites() {
+    persistAccountColorDebounced.cancel();
+    if (!pendingAccountColorIds.size) return true;
+    const dirty = [];
+    for (const id of pendingAccountColorIds) {
+      const acc = CPL.idx.accountsById.get(id);
+      if (acc) dirty.push(acc);
+    }
+    pendingAccountColorIds.clear();
+    if (!dirty.length) return true;
+    CPL.db.rebuildIndexes();
+    const saved = await CPL.db.putMany('accounts', dirty);
+    renderAll();
+    return saved;
+  }
+
+  const persistAccountColorDebounced = debounce(() => {
+    flushAccountColorWrites();
+  }, 180);
+
+  function applyAccountColor(row, hexColor, { immediate = false } = {}) {
+    const accId = row?.dataset?.id;
+    const acc = CPL.idx.accountsById.get(accId);
+    if (!acc) return;
+    const clean = normalizeHexInput(hexColor, { allowShort: true }) || '';
+    acc.color = clean;
+
+    const pill = row.querySelector('.manage-account-pill');
+    if (pill && pill.style) {
+      const tint = getAccountTint(clean);
+      pill.style.backgroundColor = tint ? tint.bg : '';
+      pill.style.borderColor = tint ? tint.border : '';
+      pill.style.color = tint ? tint.text : '';
+    }
+    const picker = row.querySelector('input[type="color"][data-acc-color]');
+    if (picker) {
+      if (clean) picker.value = clean;
+      picker.classList.toggle('is-unset', !clean);
+    }
+    const clearBtn = row.querySelector('button[data-action="clear-account-color"]');
+    if (clearBtn) clearBtn.hidden = !clean;
+
+    pendingAccountColorIds.add(acc.id);
+    if (immediate) flushAccountColorWrites();
+    else persistAccountColorDebounced();
+  }
+
+  function handleAccountColorUpdate(inputEl, { immediate = false } = {}) {
+    const row = inputEl.closest('.account-manage-item');
+    if (!row) return;
+    const hex = normalizeHexInput(inputEl.value, { allowShort: true }) || '';
+    const hexEl = row.querySelector('input[data-acc-hex]');
+    if (hexEl) {
+      hexEl.value = hex;
+      hexEl.classList.remove('is-invalid');
+    }
+    applyAccountColor(row, hex, { immediate });
+  }
+
+  function handleAccountHexUpdate(hexEl, { commit = false } = {}) {
+    const row = hexEl.closest('.account-manage-item');
+    if (!row) return;
+    const raw = String(hexEl.value || '').trim();
+
+    if (!commit) {
+      if (raw === '') {
+        hexEl.classList.remove('is-invalid');
+        applyAccountColor(row, '', { immediate: false });
+        return;
+      }
+      const hasInvalidChars = !/^#?[0-9a-f]{0,6}$/i.test(raw);
+      hexEl.classList.toggle('is-invalid', hasInvalidChars);
+      const parsed6 = normalizeHexInput(raw, { allowShort: false });
+      if (!parsed6) return;
+      hexEl.classList.remove('is-invalid');
+      applyAccountColor(row, parsed6, { immediate: false });
+      return;
+    }
+
+    if (raw === '') {
+      hexEl.value = '';
+      hexEl.classList.remove('is-invalid');
+      applyAccountColor(row, '', { immediate: true });
+      return;
+    }
+    const parsed = normalizeHexInput(raw, { allowShort: true });
+    if (parsed) {
+      hexEl.value = parsed;
+      hexEl.classList.remove('is-invalid');
+      applyAccountColor(row, parsed, { immediate: true });
+    } else {
+      const current = CPL.db.getAccountColor(row.dataset.id);
+      hexEl.value = current;
+      hexEl.classList.remove('is-invalid');
+      showToast('Enter a valid hex color (e.g. #2563eb)');
+    }
   }
 
   async function handleAccountsListClick(e) {
@@ -1308,6 +1456,17 @@
     const { state, idx, db } = CPL;
     const acc = idx.accountsById.get(accId);
     if (!acc) return;
+
+    if (btn.dataset.action === 'clear-account-color') {
+      const hexEl = row.querySelector('input[data-acc-hex]');
+      if (hexEl) {
+        hexEl.value = '';
+        hexEl.classList.remove('is-invalid');
+      }
+      applyAccountColor(row, '', { immediate: true });
+      showToast(`Cleared color for "${acc.name}"`);
+      return;
+    }
 
     if (btn.dataset.action === 'remove-account') {
       if (state.accounts.length <= 1) {
@@ -1335,6 +1494,7 @@
       clearTimeout(removeAccountTimer);
       removeAccountTimer = null;
       confirmingRemoveAccountId = null;
+      pendingAccountColorIds.delete(accId);
 
       state.accounts = state.accounts.filter((a) => a.id !== accId);
       const fallbackAccId = state.accounts[0].id;
@@ -1692,6 +1852,8 @@
   async function handleResetAllData() {
     if ($('resetConfirmInput').value.trim().toUpperCase() !== 'RESET') return;
     const { state, db } = CPL;
+    persistAccountColorDebounced.cancel();
+    pendingAccountColorIds.clear();
     db.seedDefaults();
     state.budgetMonth = currentMonthISO();
     state.budgetHideZero = false;
@@ -2097,6 +2259,7 @@
 
   function bindManageEvents() {
     bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn'], () => {
+      flushAccountColorWrites();
       closeResetBox();
       resetAccountRemoveConfirm();
     });
@@ -2127,7 +2290,7 @@
         showToast('Account already exists');
         return;
       }
-      const rec = { id: generateId('acc'), name: val, sortOrder: CPL.state.accounts.length };
+      const rec = { id: generateId('acc'), name: val, color: '', sortOrder: CPL.state.accounts.length };
       CPL.state.accounts.push(rec);
       CPL.db.rebuildIndexes();
       const saved = await CPL.db.putRecord('accounts', rec);
@@ -2136,6 +2299,30 @@
       renderFilterDropdowns();
       renderAll();
       if (saved) showToast(`Added "${val}"`);
+    });
+    $('accountsList').addEventListener('input', (e) => {
+      const colorInp = e.target.closest('input[type="color"][data-acc-color]');
+      if (colorInp) {
+        handleAccountColorUpdate(colorInp, { immediate: false });
+        return;
+      }
+      const hexInp = e.target.closest('input[data-acc-hex]');
+      if (hexInp) handleAccountHexUpdate(hexInp, { commit: false });
+    });
+    $('accountsList').addEventListener('change', (e) => {
+      const colorInp = e.target.closest('input[type="color"][data-acc-color]');
+      if (colorInp) {
+        handleAccountColorUpdate(colorInp, { immediate: true });
+        return;
+      }
+      const hexInp = e.target.closest('input[data-acc-hex]');
+      if (hexInp) handleAccountHexUpdate(hexInp, { commit: true });
+    });
+    $('accountsList').addEventListener('focusout', (e) => {
+      const hexInp = e.target.closest('input[data-acc-hex]');
+      if (hexInp && hexInp.classList.contains('is-invalid')) {
+        handleAccountHexUpdate(hexInp, { commit: true });
+      }
     });
     $('accountsList').addEventListener('click', handleAccountsListClick);
 
@@ -2278,6 +2465,7 @@
     getFilteredTransactions,
     getDefaultStartupView,
     renderFilterDropdowns,
+    renderManageAccounts,
     renderManageVendors,
     openTxModal,
     updateTxCategoryAccountHint,

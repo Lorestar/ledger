@@ -470,6 +470,7 @@
                 <tr>
                   <th>ID</th>
                   <th class="col-wide">Name</th>
+                  <th>Color</th>
                 </tr>
               </thead>
               <tbody id="rawAccountsTableBody"></tbody>
@@ -829,6 +830,7 @@
     </div>
     <div class="modal-body">
       <div id="tabAccounts" class="tab-panel">
+        <p class="hint-text">Manage your bank accounts and optionally assign each a color. Accounts show a light tint wherever they appear.</p>
         <form id="addAccountForm" class="manage-add-row">
           <input id="newAccountInput" type="text" class="input" aria-label="New bank account name" placeholder="New bank account (e.g. Visa)" required autocomplete="off" />
           <button type="submit" class="btn btn-primary">Add</button>
@@ -908,7 +910,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.13.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.14.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

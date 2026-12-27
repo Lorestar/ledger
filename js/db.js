@@ -31,7 +31,7 @@
 
   const CPL = window.CPL;
   const { DB_NAME, DB_VERSION, LS_FALLBACK_KEY, DEFAULT_ACCOUNTS, DEFAULT_TREE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS } = CPL.config;
-  const { generateId, showToast, todayISO, normalizeVendorKey, sanitizeHexColor } = CPL.utils;
+  const { generateId, showToast, todayISO, normalizeVendorKey, normalizeHexInput, sanitizeHexColor } = CPL.utils;
 
   const STORES = ['accounts', 'categories', 'subcategories', 'budgets', 'months', 'transactions', 'settings'];
 
@@ -141,8 +141,9 @@
     state.dataVersion++;
   }
 
-  // O(1) display-name resolvers used everywhere in UI, Search, Raw Data, and CSV Export
+  // O(1) display-name & color resolvers used everywhere in UI, Search, Raw Data, and CSV Export
   const getAccountName = (id) => idx.accountsById.get(id)?.name || '';
+  const getAccountColor = (id) => normalizeHexInput(idx.accountsById.get(id)?.color, { allowShort: true }) || '';
   const getCategoryName = (id) => idx.categoriesById.get(id)?.name || '';
   const getSubcategoryName = (id) => idx.subcategoriesById.get(id)?.name || '';
   const getBudgetName = (id) => idx.budgetsById.get(id)?.name || '';
@@ -380,6 +381,7 @@
     const accounts = DEFAULT_ACCOUNTS.map((name, i) => ({
       id: generateId('acc'),
       name,
+      color: '',
       sortOrder: i
     }));
     const defaultAccId = accounts[0].id;
@@ -435,6 +437,7 @@
     return {
       id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('acc'),
       name,
+      color: normalizeHexInput(raw.color, { allowShort: true }) || '',
       sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : fallbackOrder
     };
   }
@@ -622,6 +625,7 @@
     inferBudgetsCustomized,
     getVendorStyle,
     getAccountName,
+    getAccountColor,
     getCategoryName,
     getSubcategoryName,
     getBudgetName,

@@ -31,6 +31,7 @@
     formatMoneyCents,
     formatIncomePct,
     escapeHtml,
+    accountTintStyleAttr,
     generateId,
     currentMonthISO,
     shiftMonth,
@@ -278,6 +279,7 @@
             description: bud.description || '',
             accountId,
             accountName: db.getAccountName(accountId) || 'Unassigned',
+            accountColor: db.getAccountColor(accountId),
             allocType: bud.allocType || 'fixed',
             allocPeriod: bud.allocPeriod || 'month',
             allocCentsRaw: Math.round(Number(bud.allocCents) || 0),
@@ -328,7 +330,16 @@
     const accountMap = new Map(
       state.accounts.map((acc) => [
         acc.id,
-        { accountId: acc.id, accountName: acc.name, itemCount: 0, allocCents: 0, prevCents: 0, activityCents: 0, liveCents: 0 }
+        {
+          accountId: acc.id,
+          accountName: acc.name,
+          accountColor: db.getAccountColor(acc.id),
+          itemCount: 0,
+          allocCents: 0,
+          prevCents: 0,
+          activityCents: 0,
+          liveCents: 0
+        }
       ])
     );
 
@@ -370,7 +381,7 @@
       const accKey = b.accountId || '__unassigned__';
       let accAgg = accountMap.get(accKey);
       if (!accAgg) {
-        accAgg = { accountId: b.accountId, accountName: b.accountName, itemCount: 0, allocCents: 0, prevCents: 0, activityCents: 0, liveCents: 0 };
+        accAgg = { accountId: b.accountId, accountName: b.accountName, accountColor: b.accountColor, itemCount: 0, allocCents: 0, prevCents: 0, activityCents: 0, liveCents: 0 };
         accountMap.set(accKey, accAgg);
       }
       accAgg.itemCount++;
@@ -591,7 +602,7 @@
         }
       }
     } else {
-      rawSlices = s.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents }));
+      rawSlices = s.accountTotals.map((a) => ({ label: a.accountName, cents: a.allocCents, color: a.accountColor }));
     }
 
     const slices = sortBudgetByMode(
@@ -615,7 +626,7 @@
       .map((sl, idx) => {
         const frac = sl.cents / totalAlloc;
         const dash = frac * circumference;
-        const color = CHART_COLORS[idx % CHART_COLORS.length];
+        const color = sl.color || CHART_COLORS[idx % CHART_COLORS.length];
         const seg = `<circle cx="76" cy="76" r="${radius}" fill="none" stroke="${color}" stroke-width="20" stroke-dasharray="${dash.toFixed(2)} ${circumference.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"></circle>`;
         offset += dash;
         return seg;
@@ -625,7 +636,7 @@
     const totalIncPct = formatIncomePct(totalAlloc, s.manualIncomeCents);
     const legendRows = slices
       .map((sl, idx) => {
-        const color = CHART_COLORS[idx % CHART_COLORS.length];
+        const color = sl.color || CHART_COLORS[idx % CHART_COLORS.length];
         const barWidth = Math.max(2, (sl.cents / maxSlice) * 100);
         const shareLabel = `${Number(((sl.cents / totalAlloc) * 100).toFixed(1))}%`;
         const incPct = formatIncomePct(sl.cents, s.manualIncomeCents);
@@ -684,16 +695,20 @@
       .map((a) => {
         const liveCls = a.liveCents < 0 ? 'expense-txt' : a.liveCents > 0 ? 'income-txt' : 'text-muted';
         const incPct = formatIncomePct(a.allocCents, s.manualIncomeCents);
+        const tintAttr = accountTintStyleAttr(a.accountColor, { includeText: false, includeLeftAccent: true });
+        const hasColorCls = tintAttr ? ' has-color' : '';
         return `
-          <div class="budget-account-tile">
-            <div class="budget-account-tile-top">
-              <span class="budget-account-name" title="${escapeHtml(a.accountName)}">${escapeHtml(a.accountName)}</span>
-              <span class="count-pill tabular">${a.itemCount}</span>
+          <div class="budget-account-tile${hasColorCls}"${tintAttr}>
+            <div class="budget-account-main">
+              <div class="budget-account-tile-top">
+                <span class="budget-account-name" title="${escapeHtml(a.accountName)}">${escapeHtml(a.accountName)}</span>
+                <span class="count-pill tabular">${a.itemCount}</span>
+              </div>
+              <div class="budget-account-sub tabular">
+                ${formatMoneyCents(a.allocCents)}/mo${incPct ? ` (${incPct})` : ''} · Last mo ${formatMoneyCents(a.prevCents)}
+              </div>
             </div>
             <div class="budget-account-live tabular ${liveCls}">${formatMoneyCents(a.liveCents)}</div>
-            <div class="budget-account-sub tabular">
-              ${formatMoneyCents(a.allocCents)}/mo${incPct ? ` (${incPct})` : ''} · Last mo ${formatMoneyCents(a.prevCents)}
-            </div>
           </div>
         `;
       })
@@ -970,7 +985,7 @@
           : '<span class="highlight-pill">⚑ Flagged</span>')
         : '';
       const accountHtml = !isMinimal && b.accountName
-        ? `<span class="budget-account-pill">${escapeHtml(b.accountName)}</span>`
+        ? `<span class="budget-account-pill"${accountTintStyleAttr(b.accountColor)}>${escapeHtml(b.accountName)}</span>`
         : '';
 
       return `

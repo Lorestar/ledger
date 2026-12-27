@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.13.0';
+  const APP_VERSION = '2.14.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -459,6 +459,36 @@
     return normalizeHexInput(val, { allowShort: true }) || fallback;
   }
 
+  // Computes a subtle, high-legibility light pastel tint + soft border from any hex color
+  function getAccountTint(hex) {
+    const clean = normalizeHexInput(hex, { allowShort: true });
+    if (!clean) return null;
+    const r = parseInt(clean.slice(1, 3), 16);
+    const g = parseInt(clean.slice(3, 5), 16);
+    const b = parseInt(clean.slice(5, 7), 16);
+    const toHex = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+    const mix = (tr, tg, tb, weight) =>
+      `#${toHex(r * weight + tr * (1 - weight))}${toHex(g * weight + tg * (1 - weight))}${toHex(b * weight + tb * (1 - weight))}`;
+    // Keep normal/dark hues at a gentle 12% tint; nudge already-pale hues slightly so they remain visible
+    const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const bgWeight = luma > 0.75 ? 0.12 + ((luma - 0.75) / 0.25) * 0.45 : 0.12;
+    return {
+      bg: mix(255, 255, 255, bgWeight),
+      border: mix(226, 232, 240, 0.3),
+      text: '#1e293b',
+      accent: clean
+    };
+  }
+
+  function accountTintStyleAttr(hex, { includeText = true, includeLeftAccent = false } = {}) {
+    const tint = getAccountTint(hex);
+    if (!tint) return '';
+    const parts = [`background-color:${tint.bg}`, `border-color:${tint.border}`];
+    if (includeText) parts.push(`color:${tint.text}`);
+    if (includeLeftAccent) parts.push(`border-left-color:${tint.accent}`);
+    return ` style="${parts.join(';')}"`;
+  }
+
   // Export onto window.CPL
   CPL.config = {
     APP_VERSION,
@@ -491,6 +521,8 @@
     getVendorInitial,
     normalizeHexInput,
     sanitizeHexColor,
+    getAccountTint,
+    accountTintStyleAttr,
     generateId,
     todayISO,
     currentMonthISO,

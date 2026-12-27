@@ -45,6 +45,7 @@ function createSandbox() {
         type: 'month',
         options: [],
         dataset: {},
+        style: {},
         className: '',
         attrs: {},
         listeners: {},
@@ -533,6 +534,95 @@ async function run() {
   CPL.state.transactions.push(CPL.db.sanitizeTransaction({ amountCents: 1000, description: 'Coffee' }));
   assert.strictEqual(CPL.app.getDefaultStartupView(), 'transactions');
   console.log('✓ Tab order & smart default startup view passed');
+
+  // 4j. Single-column Budget Accounts & per-account colors across all views
+  assert.ok(
+    /\.budget-accounts-grid\s*\{[^}]*flex-direction:\s*column/.test(css),
+    'Budget accounts list should stack one account per line'
+  );
+  assert.strictEqual(CPL.utils.getAccountTint(''), null);
+  assert.strictEqual(CPL.utils.getAccountTint('not-hex'), null);
+  const blueTint = CPL.utils.getAccountTint('#2563eb');
+  assert.ok(blueTint && blueTint.accent === '#2563eb' && /^#[0-9a-f]{6}$/.test(blueTint.bg) && /^#[0-9a-f]{6}$/.test(blueTint.border));
+  assert.strictEqual(CPL.db.sanitizeAccount({ name: 'Visa', color: '#09F' }).color, '#0099ff');
+  assert.strictEqual(CPL.db.sanitizeAccount({ name: 'Visa', color: 'javascript:bad' }).color, '');
+
+  CPL.db.seedDefaults();
+  const cAcc1 = CPL.state.accounts[0]; // Checking
+  const cAcc2 = CPL.state.accounts[1]; // Savings
+  cAcc1.color = '#16a34a';
+  cAcc2.color = '#2563eb';
+  const cBud = CPL.state.budgets[0];
+  const cSub = CPL.idx.subcategoriesById.get(cBud.subcategoryId);
+  cBud.accountId = cAcc2.id;
+  cBud.allocCents = 25000;
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({
+      date: '2026-12-26',
+      type: 'expense',
+      amountCents: 4500,
+      description: 'Groceries',
+      accountId: cAcc1.id,
+      coveredByAccountId: cAcc2.id,
+      coveredDate: '2026-12-27',
+      categoryId: cSub.categoryId,
+      subcategoryId: cSub.id,
+      budgetId: cBud.id
+    })
+  ];
+  CPL.db.rebuildIndexes();
+
+  const greenTint = CPL.utils.getAccountTint('#16a34a');
+  // Budgets tab: Account Totals single-column tinted rows + Budget Item pill + Account Breakdown Chart color
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.budgetChartMode = 'account';
+  CPL.app.switchView('budgets');
+  const accGridHtml = elements.budgetAccountsGrid.innerHTML;
+  assert.ok(accGridHtml.includes('class="budget-account-tile has-color"'), 'Colored account tile must have .has-color');
+  assert.ok(accGridHtml.includes(`background-color:${blueTint.bg};border-color:${blueTint.border};border-left-color:#2563eb`), 'Account Totals row must carry light tint and left accent');
+  assert.ok(accGridHtml.includes('class="budget-account-main"'), 'Account Totals row must use single-line horizontal layout');
+  assert.ok(
+    elements.budgetListContainer.innerHTML.includes(`class="budget-account-pill" style="background-color:${blueTint.bg};border-color:${blueTint.border};color:${blueTint.text}"`),
+    'Budget item account pill must show account light tint'
+  );
+  assert.ok(elements.budgetChartBody.innerHTML.includes('stroke="#2563eb"'), 'Account Breakdown Chart should use allocated account color');
+
+  // Transactions tab: account pill, covered-by pill & active account filter chip
+  CPL.state.filters.accountId = cAcc1.id;
+  CPL.app.switchView('transactions');
+  const coloredTxHtml = elements.txListContainer.innerHTML;
+  assert.ok(
+    coloredTxHtml.includes(`class="tx-acc-tag" style="background-color:${greenTint.bg};border-color:${greenTint.border};color:${greenTint.text}"`),
+    'Transaction account pill must show light tint'
+  );
+  assert.ok(
+    coloredTxHtml.includes(`class="covered-pill tabular" style="background-color:${blueTint.bg};border-color:${blueTint.border};color:${blueTint.text}"`),
+    'Covered-by pill must show covering account light tint'
+  );
+  assert.ok(
+    elements.activeFilterChips.innerHTML.includes(`style="background-color:${greenTint.bg};border-color:${greenTint.border};color:${greenTint.text}"`),
+    'Active account filter chip must show account light tint'
+  );
+  CPL.state.filters.accountId = '';
+
+  // Edit Transaction modal: category tagged-account badge tints on match, clears tint on mismatch
+  CPL.app.openTxModal(CPL.state.transactions[0]);
+  assert.strictEqual(elements.txCategoryAccountHint.classList.contains('is-mismatch'), true);
+  assert.strictEqual(elements.txCategoryAccountHint.style.backgroundColor, '', 'Mismatch warning must keep amber warning style');
+  elements.txAccount.value = cAcc2.id;
+  CPL.app.updateTxCategoryAccountHint();
+  assert.strictEqual(elements.txCategoryAccountHint.classList.contains('is-mismatch'), false);
+  assert.strictEqual(elements.txCategoryAccountHint.style.backgroundColor, blueTint.bg, 'Matched single-account badge should show account light tint');
+
+  // Settings -> Accounts UI & Raw Data tab
+  CPL.app.renderManageAccounts();
+  assert.ok(elements.accountsList.innerHTML.includes('data-acc-color value="#2563eb"'));
+  assert.ok(elements.accountsList.innerHTML.includes('data-acc-hex value="#2563eb"'));
+  assert.ok(elements.accountsList.innerHTML.includes(`class="manage-account-pill" style="background-color:${blueTint.bg};border-color:${blueTint.border};color:${blueTint.text}"`));
+  CPL.app.switchView('data');
+  assert.ok(elements.rawAccountsTableBody.innerHTML.includes('class="raw-color-swatch" style="background-color:#2563eb"'));
+  assert.ok(elements.rawTxTableBody.innerHTML.includes(`background-color:${greenTint.bg}`));
+  console.log('✓ Single-column budget accounts & per-account color tinting passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }
