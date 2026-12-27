@@ -73,9 +73,9 @@
     </div>
     <nav class="nav-bar" aria-label="Primary views">
       <div class="nav-inner">
-        <button type="button" class="nav-btn" data-view="welcome">Welcome</button>
-        <button type="button" class="nav-btn active" data-view="transactions" aria-current="page">Transactions</button>
+        <button type="button" class="nav-btn active" data-view="welcome" aria-current="page">Welcome</button>
         <button type="button" class="nav-btn" data-view="budgets">Budgets</button>
+        <button type="button" class="nav-btn" data-view="transactions">Transactions</button>
         <button type="button" class="nav-btn" data-view="data">Raw Data</button>
       </div>
     </nav>
@@ -83,15 +83,15 @@
 
   <main class="main-wrap">
     <!-- Welcome View -->
-    <div id="viewWelcome" class="view-panel" hidden>
+    <div id="viewWelcome" class="view-panel">
       <section class="welcome-card">
         <div class="welcome-hero">
           <h2>Welcome to Clear Path Ledger</h2>
           <p>A lightweight, offline-first personal transactions and budget tracker built for Android and desktop browsers. No accounts, no servers, no clutter.</p>
           <div class="welcome-actions">
             <button type="button" id="welcomeAddBtn" class="btn btn-primary">+ Add Transaction</button>
-            <button type="button" id="welcomeGoTxBtn" class="btn">View Transactions</button>
             <button type="button" id="welcomeGoBudgetsBtn" class="btn">Open Budgets</button>
+            <button type="button" id="welcomeGoTxBtn" class="btn">View Transactions</button>
           </div>
         </div>
       </section>
@@ -115,7 +115,7 @@
     </div>
 
     <!-- Transactions View -->
-    <div id="viewTransactions" class="view-panel">
+    <div id="viewTransactions" class="view-panel" hidden>
       <section class="summary-grid" aria-label="Filtered summary">
         <div class="summary-card">
           <div class="summary-label">Income</div>
@@ -939,7 +939,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.12.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.12.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

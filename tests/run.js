@@ -418,6 +418,26 @@ async function run() {
   assert.strictEqual(elements.txCategoryAccountHint.hidden, true);
   console.log('✓ Covered-by (DD/MM X > Y) & category tagged-account badge passed');
 
+  // 4i. Tab order (Welcome -> Budgets -> Transactions -> Raw Data) & smart startup default view
+  const navOrder = [...html.matchAll(/class="nav-btn[^"]*"\s+data-view="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual(navOrder, ['welcome', 'budgets', 'transactions', 'data']);
+  // Transactions exist -> 'transactions'
+  assert.strictEqual(CPL.app.getDefaultStartupView(), 'transactions');
+  // Fresh defaults (no txns, untouched budgets) -> 'welcome'
+  CPL.db.seedDefaults();
+  assert.strictEqual(CPL.app.getDefaultStartupView(), 'welcome');
+  // Budgets edited (no txns) -> 'budgets'
+  CPL.state.budgets[0].allocCents = 50000;
+  assert.strictEqual(CPL.app.getDefaultStartupView(), 'budgets');
+  // Reset budgets, change only monthly income -> 'budgets'
+  CPL.db.seedDefaults();
+  CPL.state.settings.defaultIncomeCents = 500000;
+  assert.strictEqual(CPL.app.getDefaultStartupView(), 'budgets');
+  // Add a transaction -> 'transactions'
+  CPL.state.transactions.push(CPL.db.sanitizeTransaction({ amountCents: 1000, description: 'Coffee' }));
+  assert.strictEqual(CPL.app.getDefaultStartupView(), 'transactions');
+  console.log('✓ Tab order & smart default startup view passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

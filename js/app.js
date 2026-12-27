@@ -14,7 +14,7 @@
   'use strict';
 
   const CPL = window.CPL;
-  const { APP_VERSION, DB_NAME, PAGE_SIZE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS, CHECK_ICON_SVG, NOTE_ICON_SVG } = CPL.config;
+  const { APP_VERSION, DB_NAME, PAGE_SIZE, DEFAULT_TREE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS, CHECK_ICON_SVG, NOTE_ICON_SVG } = CPL.config;
   const {
     $,
     toCents,
@@ -2246,6 +2246,79 @@
   // -------------------------------------------------------------------------
   // 8. Startup
   // -------------------------------------------------------------------------
+  function hasCustomBudgets() {
+    const { state, db } = CPL;
+    if ((state.settings.defaultIncomeCents || 0) > 0) return true;
+    if (
+      state.months.some(
+        (m) =>
+          (m.incomeCents || 0) > 0 ||
+          (m.prevBalancesCents && Object.values(m.prevBalancesCents).some((v) => v !== 0))
+      )
+    ) {
+      return true;
+    }
+
+    const defaultAccId = db.getDefaultAccountId();
+    if (state.categories.length !== DEFAULT_TREE.length) return true;
+
+    let expectedSubCount = 0;
+    let expectedBudCount = 0;
+    for (let ci = 0; ci < DEFAULT_TREE.length; ci++) {
+      const defCat = DEFAULT_TREE[ci];
+      const cat = state.categories[ci];
+      if (!cat || cat.name !== defCat.name || (cat.description || '').trim() !== '') return true;
+
+      const subs = db.getSubcategoriesForCat(cat.id);
+      const defSubs = defCat.subcategories || [];
+      expectedSubCount += defSubs.length;
+      if (subs.length !== defSubs.length) return true;
+
+      for (let si = 0; si < defSubs.length; si++) {
+        const defSub = defSubs[si];
+        const sub = subs[si];
+        if (!sub || sub.name !== defSub.name || (sub.description || '').trim() !== '') return true;
+
+        const buds = db.getBudgetsForSub(sub.id);
+        const defItems = defSub.items || [];
+        expectedBudCount += defItems.length;
+        if (buds.length !== defItems.length) return true;
+
+        for (let bi = 0; bi < defItems.length; bi++) {
+          const bud = buds[bi];
+          if (
+            !bud ||
+            bud.name !== defItems[bi] ||
+            (bud.description || '').trim() !== '' ||
+            bud.allocType !== 'fixed' ||
+            bud.allocPeriod !== 'month' ||
+            (bud.allocCents || 0) !== 0 ||
+            (bud.allocPct || 0) !== 0 ||
+            (bud.defaultPrevCents || 0) !== 0 ||
+            Boolean(bud.goalDate) ||
+            (bud.goalAmountCents || 0) !== 0 ||
+            (bud.goalMonthlySpendCents || 0) !== 0 ||
+            Boolean(bud.highlighted) ||
+            (defaultAccId && bud.accountId && bud.accountId !== defaultAccId)
+          ) {
+            return true;
+          }
+        }
+      }
+    }
+
+    if (state.subcategories.length !== expectedSubCount || state.budgets.length !== expectedBudCount) {
+      return true;
+    }
+    return false;
+  }
+
+  function getDefaultStartupView() {
+    if (CPL.state.transactions.length > 0) return 'transactions';
+    if (hasCustomBudgets()) return 'budgets';
+    return 'welcome';
+  }
+
   async function init() {
     const { state, db } = CPL;
     state.budgetMonth = currentMonthISO();
@@ -2280,7 +2353,7 @@
     bindBudgetEvents();
     bindManageEvents();
     renderFilterDropdowns();
-    switchView(state.transactions.length === 0 ? 'welcome' : 'transactions');
+    switchView(getDefaultStartupView());
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -2289,6 +2362,7 @@
 
   CPL.app = {
     getFilteredTransactions,
+    getDefaultStartupView,
     renderFilterDropdowns,
     renderManageVendors,
     openTxModal,
