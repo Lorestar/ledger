@@ -789,8 +789,26 @@
     if ($('manageDialog').open) renderAbout();
   }
 
-  function switchView(viewName) {
-    if (CPL.state.activeView !== viewName) CPL.budget.resetRolloverConfirm();
+  let restoreScrollRafId = null;
+
+  function getWindowScrollY() {
+    if (typeof window.scrollY === 'number') return window.scrollY;
+    return document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+  }
+
+  function scrollWindowToY(y) {
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
+  }
+
+  function switchView(viewName, { resetScroll = false } = {}) {
+    const prevView = CPL.state.activeView;
+    const isChangingView = prevView !== viewName;
+    if (isChangingView) {
+      if (prevView) CPL.state.viewScrollY[prevView] = getWindowScrollY();
+      CPL.budget.resetRolloverConfirm();
+    }
+    if (resetScroll) CPL.state.viewScrollY[viewName] = 0;
+
     CPL.state.activeView = viewName;
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       const active = btn.dataset.view === viewName;
@@ -798,13 +816,40 @@
       if (active) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     });
+
     const mainWrap = typeof document.querySelector === 'function' ? document.querySelector('.main-wrap') : null;
-    if (mainWrap) mainWrap.classList.toggle('is-wide-view', viewName === 'data');
+    const targetY = resetScroll ? 0 : (CPL.state.viewScrollY[viewName] || 0);
+    const shouldRestoreScroll = isChangingView || resetScroll;
+
+    if (restoreScrollRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(restoreScrollRafId);
+      restoreScrollRafId = null;
+    }
+    if (mainWrap) {
+      mainWrap.classList.toggle('is-wide-view', viewName === 'data');
+      // Temporarily allow full layout of content-visibility:auto groups so deep scroll restoration never clamps
+      mainWrap.classList.toggle('is-restoring-scroll', shouldRestoreScroll && targetY > 0);
+    }
+
     $('viewWelcome').hidden = viewName !== 'welcome';
     $('viewTransactions').hidden = viewName !== 'transactions';
     $('viewBudgets').hidden = viewName !== 'budgets';
     $('viewData').hidden = viewName !== 'data';
     renderAll();
+
+    if (shouldRestoreScroll) {
+      scrollWindowToY(targetY);
+      if (mainWrap && targetY > 0) {
+        if (typeof requestAnimationFrame === 'function') {
+          restoreScrollRafId = requestAnimationFrame(() => {
+            restoreScrollRafId = null;
+            mainWrap.classList.remove('is-restoring-scroll');
+          });
+        } else {
+          mainWrap.classList.remove('is-restoring-scroll');
+        }
+      }
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1860,6 +1905,7 @@
     state.budgetOnlyHighlighted = false;
     state.budgetCollapsedCatIds.clear();
     state.rawExpanded.clear();
+    state.viewScrollY = {};
     state.pendingImport = null;
     CPL.csv.resetImportDupUI();
     $('importModeBox').hidden = true;
@@ -1875,7 +1921,7 @@
     renderFilterDropdowns();
     renderAbout();
     $('manageDialog').close();
-    switchView('welcome');
+    switchView('welcome', { resetScroll: true });
     if (saved) showToast('All data reset to defaults');
   }
 
@@ -1901,6 +1947,7 @@
   function afterBulkDataChange() {
     CPL.state.txVisibleLimit = PAGE_SIZE;
     CPL.state.rawExpanded.clear();
+    CPL.state.viewScrollY = {};
     enterSelectionMode(false, { render: false });
     renderManageAccounts();
     renderManageVendors();

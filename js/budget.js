@@ -1753,7 +1753,7 @@
     $('filtersPanel').hidden = false;
     $('toggleFiltersBtn').setAttribute('aria-expanded', 'true');
     $('budgetDialog').close();
-    CPL.app.switchView('transactions');
+    CPL.app.switchView('transactions', { resetScroll: true });
   }
 
   CPL.budget = {

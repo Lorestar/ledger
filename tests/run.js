@@ -85,6 +85,13 @@ function createSandbox() {
       setItem(k, v) { this._map[k] = String(v); }
     },
     location: { protocol: 'file:' },
+    scrollY: 0,
+    scrollTo(_x, y) { this.scrollY = Number(y) || 0; },
+    requestAnimationFrame(fn) {
+      const id = setTimeout(fn, 0);
+      return id;
+    },
+    cancelAnimationFrame(id) { clearTimeout(id); },
     Intl, Date, Math, Number, String, Array, Object, Map, Set, JSON, RegExp, Promise, Error, TypeError,
     setTimeout, clearTimeout, console,
     Blob: function () {},
@@ -623,6 +630,34 @@ async function run() {
   assert.ok(elements.rawAccountsTableBody.innerHTML.includes('class="raw-color-swatch" style="background-color:#2563eb"'));
   assert.ok(elements.rawTxTableBody.innerHTML.includes(`background-color:${greenTint.bg}`));
   console.log('✓ Single-column budget accounts & per-account color tinting passed');
+
+  // 4k. Independent scroll position per tab
+  CPL.state.viewScrollY = {};
+  CPL.app.switchView('budgets', { resetScroll: true });
+  assert.strictEqual(sandbox.scrollY, 0);
+  // Scroll halfway down Budgets, switch to Transactions -> Transactions starts at top (0)
+  sandbox.scrollY = 640;
+  CPL.app.switchView('transactions');
+  assert.strictEqual(CPL.state.viewScrollY.budgets, 640);
+  assert.strictEqual(sandbox.scrollY, 0, 'Unscrolled tab should start at top');
+  // Scroll Transactions slightly, switch back to Budgets -> Budgets restores 640
+  sandbox.scrollY = 210;
+  CPL.app.switchView('budgets');
+  assert.strictEqual(CPL.state.viewScrollY.transactions, 210);
+  assert.strictEqual(sandbox.scrollY, 640, 'Returning to Budgets must restore its scrollY');
+  assert.ok(mainWrap.classList.contains('is-restoring-scroll'), 'Should disable content-visibility skipping during deep restore');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(!mainWrap.classList.contains('is-restoring-scroll'), 'Should re-enable content-visibility:auto after frame commits');
+  // Switch back to Transactions -> restores 210
+  CPL.app.switchView('transactions');
+  assert.strictEqual(sandbox.scrollY, 210, 'Returning to Transactions must restore its scrollY');
+  // Jumping with resetScroll: true scrolls target to top while preserving other tabs
+  CPL.app.switchView('budgets');
+  assert.strictEqual(sandbox.scrollY, 640);
+  CPL.app.switchView('transactions', { resetScroll: true });
+  assert.strictEqual(sandbox.scrollY, 0);
+  assert.strictEqual(CPL.state.viewScrollY.budgets, 640);
+  console.log('✓ Independent per-tab scroll preservation passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }

@@ -40,6 +40,7 @@
   // -------------------------------------------------------------------------
   const state = {
     activeView: 'transactions', // 'welcome' | 'transactions' | 'budgets' | 'data'
+    viewScrollY: {}, // Independent saved scrollY per tab
     usingFallback: false,
     dataVersion: 0, // Bumped whenever relational tables change (invalidates memoized caches)
 

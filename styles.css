@@ -163,6 +163,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 .main-wrap.is-wide-view {
   max-width: 1240px;
 }
+.main-wrap.is-restoring-scroll .tx-date-group,
+.main-wrap.is-restoring-scroll .budget-group {
+  content-visibility: visible;
+}
 
 /* Summary Strip */
 .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
