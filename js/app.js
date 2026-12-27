@@ -1147,47 +1147,15 @@
     $('typeIncomeBtn').classList.toggle('active-income', type === 'income');
   }
 
-  function updateTxCategoryAccountHint() {
-    const hintEl = $('txCategoryAccountHint');
+  function updateTxBudgetAccountHint() {
+    const hintEl = $('txBudgetAccountHint');
     if (!hintEl) return;
     const { idx, db } = CPL;
-    const catId = $('txCategory').value;
-    const subId = $('txSubcategory').disabled ? '' : $('txSubcategory').value;
     const budgetId = $('txBudgetItem').disabled ? '' : $('txBudgetItem').value;
-    if (!catId) {
-      hintEl.hidden = true;
-      hintEl.textContent = '';
-      hintEl.classList.remove('is-mismatch');
-      if (hintEl.style) {
-        hintEl.style.backgroundColor = '';
-        hintEl.style.borderColor = '';
-        hintEl.style.color = '';
-      }
-      return;
-    }
+    const bud = budgetId ? idx.budgetsById.get(budgetId) : null;
+    const accName = bud?.accountId ? db.getAccountName(bud.accountId) : '';
 
-    let budgets = [];
-    if (budgetId) {
-      const b = idx.budgetsById.get(budgetId);
-      if (b) budgets = [b];
-    } else if (subId) {
-      budgets = db.getBudgetsForSub(subId);
-    } else {
-      budgets = db.getSubcategoriesForCat(catId).flatMap((s) => db.getBudgetsForSub(s.id));
-    }
-
-    const seen = new Set();
-    const tagged = [];
-    for (const b of budgets) {
-      if (!b.accountId || seen.has(b.accountId)) continue;
-      const name = db.getAccountName(b.accountId);
-      if (name) {
-        seen.add(b.accountId);
-        tagged.push({ id: b.accountId, name });
-      }
-    }
-
-    if (!tagged.length) {
+    if (!accName) {
       hintEl.hidden = true;
       hintEl.textContent = '';
       hintEl.classList.remove('is-mismatch');
@@ -1200,19 +1168,12 @@
     }
 
     const txAccId = $('txAccount').value;
-    const isMismatch = Boolean(txAccId && !tagged.some((a) => a.id === txAccId));
-    if (tagged.length === 1) {
-      hintEl.textContent = `Account: ${tagged[0].name}`;
-      hintEl.title = `Budget tagged to ${tagged[0].name}`;
-    } else {
-      const shown = tagged.slice(0, 3).map((a) => a.name).join(', ');
-      const extra = tagged.length > 3 ? ` +${tagged.length - 3}` : '';
-      hintEl.textContent = `Accounts: ${shown}${extra}`;
-      hintEl.title = `Tagged accounts: ${tagged.map((a) => a.name).join(', ')}`;
-    }
+    const isMismatch = Boolean(txAccId && bud.accountId !== txAccId);
+    hintEl.textContent = `Account: ${accName}`;
+    hintEl.title = `Budget item allocated to ${accName}`;
     hintEl.classList.toggle('is-mismatch', isMismatch);
     if (hintEl.style) {
-      const tint = !isMismatch && tagged.length === 1 ? getAccountTint(db.getAccountColor(tagged[0].id)) : null;
+      const tint = !isMismatch ? getAccountTint(db.getAccountColor(bud.accountId)) : null;
       hintEl.style.backgroundColor = tint ? tint.bg : '';
       hintEl.style.borderColor = tint ? tint.border : '';
       hintEl.style.color = tint ? tint.text : '';
@@ -1226,7 +1187,7 @@
     if (!subId || !items.length) {
       setSelectOptions(el, [], { emptyLabel: subId ? 'No budget items' : 'None' });
       el.disabled = true;
-      updateTxCategoryAccountHint();
+      updateTxBudgetAccountHint();
       return;
     }
     el.disabled = false;
@@ -1234,7 +1195,7 @@
       emptyLabel: 'None',
       value: selectedBudgetId || (items.length === 1 ? items[0].id : '')
     });
-    updateTxCategoryAccountHint();
+    updateTxBudgetAccountHint();
   }
 
   function populateFormSubcategorySelect(catId, selectedSubId = '', selectedBudgetId = '') {
@@ -2079,8 +2040,8 @@
     $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
     $('txCategory').addEventListener('change', (e) => populateFormSubcategorySelect(e.target.value, '', ''));
     $('txSubcategory').addEventListener('change', (e) => populateFormBudgetItemSelect(e.target.value, ''));
-    $('txBudgetItem').addEventListener('change', updateTxCategoryAccountHint);
-    $('txAccount').addEventListener('change', updateTxCategoryAccountHint);
+    $('txBudgetItem').addEventListener('change', updateTxBudgetAccountHint);
+    $('txAccount').addEventListener('change', updateTxBudgetAccountHint);
     $('txForm').addEventListener('submit', handleSaveTx);
     $('deleteTxBtn').addEventListener('click', handleDeleteTx);
 
@@ -2597,7 +2558,7 @@
     renderManageAccounts,
     renderManageVendors,
     openTxModal,
-    updateTxCategoryAccountHint,
+    updateTxBudgetAccountHint,
     renderAll,
     switchView,
     openManageModal,

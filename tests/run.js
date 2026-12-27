@@ -503,36 +503,24 @@ async function run() {
     'Expected X > Y covered pill when coveredDate is blank'
   );
 
-  // Category tagged account badge in Edit Transaction modal
+  // Budget item allocated account badge in Edit Transaction modal
   CPL.app.openTxModal(CPL.state.transactions[0]);
-  assert.strictEqual(elements.txCategoryAccountHint.hidden, false);
-  assert.strictEqual(elements.txCategoryAccountHint.textContent, `Account: ${savingsAcc.name}`);
+  assert.strictEqual(elements.txBudgetAccountHint.hidden, false);
+  assert.strictEqual(elements.txBudgetAccountHint.textContent, `Account: ${savingsAcc.name}`);
   assert.ok(
-    elements.txCategoryAccountHint.classList.contains('is-mismatch'),
-    'Should highlight badge when budget account differs from transaction account'
+    elements.txBudgetAccountHint.classList.contains('is-mismatch'),
+    'Should highlight badge when budget item account differs from transaction account'
   );
-  // Multi-account category (sub-category with budgets on Savings + Credit Card) mismatches Checking, matches Savings
-  if (hBuds[1]) {
-    elements.txBudgetItem.value = '';
-    elements.txAccount.value = expensesAcc.id;
-    CPL.app.updateTxCategoryAccountHint();
-    assert.ok(elements.txCategoryAccountHint.textContent.startsWith('Accounts:'));
-    assert.ok(elements.txCategoryAccountHint.classList.contains('is-mismatch'), 'Multi-account category excluding tx account must flag mismatch');
-    elements.txAccount.value = savingsAcc.id;
-    CPL.app.updateTxCategoryAccountHint();
-    assert.ok(!elements.txCategoryAccountHint.classList.contains('is-mismatch'), 'Multi-account category including tx account must clear mismatch');
-    elements.txBudgetItem.value = hBud.id;
-  }
-  // Switching transaction account to match budget account clears mismatch state
+  // Switching transaction account to match budget item account clears mismatch state
   elements.txAccount.value = savingsAcc.id;
-  CPL.app.updateTxCategoryAccountHint();
-  assert.ok(!elements.txCategoryAccountHint.classList.contains('is-mismatch'));
-  // Clearing category hides badge
-  elements.txCategory.value = '';
-  CPL.app.updateTxCategoryAccountHint();
-  assert.strictEqual(elements.txCategoryAccountHint.hidden, true);
+  CPL.app.updateTxBudgetAccountHint();
+  assert.ok(!elements.txBudgetAccountHint.classList.contains('is-mismatch'));
+  // Clearing budget item hides badge
+  elements.txBudgetItem.value = '';
+  CPL.app.updateTxBudgetAccountHint();
+  assert.strictEqual(elements.txBudgetAccountHint.hidden, true);
   CPL.utils.closeDialog(elements.txDialog);
-  console.log('✓ Covered-by (DD/MM X > Y) & single/multi-account category badge passed');
+  console.log('✓ Covered-by (DD/MM X > Y) & budget item allocated-account badge passed');
 
   // 4i. Tab order (Welcome -> Budgets -> Transactions -> Raw Data) & smart startup default view (budgetsCustomized flag)
   const navOrder = [...html.matchAll(/class="nav-btn[^"]*"\s+data-view="([^"]+)"/g)].map((m) => m[1]);
@@ -625,14 +613,14 @@ async function run() {
   );
   CPL.state.filters.accountIds = [];
 
-  // Edit Transaction modal: category tagged-account badge tints on match, clears tint on mismatch
+  // Edit Transaction modal: budget item allocated-account badge tints on match, clears tint on mismatch
   CPL.app.openTxModal(CPL.state.transactions[0]);
-  assert.strictEqual(elements.txCategoryAccountHint.classList.contains('is-mismatch'), true);
-  assert.strictEqual(elements.txCategoryAccountHint.style.backgroundColor, '', 'Mismatch warning must keep amber warning style');
+  assert.strictEqual(elements.txBudgetAccountHint.classList.contains('is-mismatch'), true);
+  assert.strictEqual(elements.txBudgetAccountHint.style.backgroundColor, '', 'Mismatch warning must keep amber warning style');
   elements.txAccount.value = cAcc2.id;
-  CPL.app.updateTxCategoryAccountHint();
-  assert.strictEqual(elements.txCategoryAccountHint.classList.contains('is-mismatch'), false);
-  assert.strictEqual(elements.txCategoryAccountHint.style.backgroundColor, blueTint.bg, 'Matched single-account badge should show account light tint');
+  CPL.app.updateTxBudgetAccountHint();
+  assert.strictEqual(elements.txBudgetAccountHint.classList.contains('is-mismatch'), false);
+  assert.strictEqual(elements.txBudgetAccountHint.style.backgroundColor, blueTint.bg, 'Matched budget item badge should show account light tint');
   CPL.utils.closeDialog(elements.txDialog);
 
   // Settings -> Accounts UI & Raw Data tab

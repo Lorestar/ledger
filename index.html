@@ -574,10 +574,7 @@
             <datalist id="vendorSuggestions"></datalist>
           </div>
           <div class="field">
-            <div class="field-label-row">
-              <label for="txCategory">Category</label>
-              <span id="txCategoryAccountHint" class="field-account-badge" hidden></span>
-            </div>
+            <label for="txCategory">Category</label>
             <select id="txCategory" class="select"></select>
           </div>
           <div class="field">
@@ -585,7 +582,10 @@
             <select id="txSubcategory" class="select"></select>
           </div>
           <div class="field full">
-            <label for="txBudgetItem">Budget Item</label>
+            <div class="field-label-row">
+              <label for="txBudgetItem">Budget Item</label>
+              <span id="txBudgetAccountHint" class="field-account-badge" hidden></span>
+            </div>
             <select id="txBudgetItem" class="select"></select>
           </div>
           <div class="field">
@@ -916,7 +916,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.15.2</span>
+              <span id="aboutVersion" class="tabular mono">v2.15.3</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
