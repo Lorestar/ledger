@@ -217,7 +217,7 @@ async function run() {
   console.log('✓ Budget engine, O(1) bucketsById, partial-cat warning, spend history & goals passed');
 
   // 4c. Transactions UI: weekday headers, budget-only vs full-path toggle, vendor circle icons, filter chips & keyboard shortcuts
-  CPL.state.filters.accountId = acc.id;
+  CPL.state.filters.accountIds = [acc.id];
   CPL.app.switchView('transactions');
   const txHtml = elements.txListContainer.innerHTML;
   assert.strictEqual((txHtml.match(/class="tx-date-header"/g) || []).length, 2);
@@ -266,7 +266,7 @@ async function run() {
 
   assert.strictEqual(elements.activeFilterChips.hidden, false);
   assert.ok(elements.activeFilterChips.innerHTML.includes(`Account: ${acc.name}`));
-  CPL.state.filters.accountId = '';
+  CPL.state.filters.accountIds = [];
 
   // Unified global keydown listener (Escape closes overflow menu, '/' focuses search, 'n' opens modal)
   assert.strictEqual(docListeners.keydown.length, 1, 'Expected a single unified global keydown listener');
@@ -595,7 +595,7 @@ async function run() {
   assert.ok(elements.budgetChartBody.innerHTML.includes('stroke="#2563eb"'), 'Account Breakdown Chart should use allocated account color');
 
   // Transactions tab: account pill, covered-by pill & active account filter chip
-  CPL.state.filters.accountId = cAcc1.id;
+  CPL.state.filters.accountIds = [cAcc1.id];
   CPL.app.switchView('transactions');
   const coloredTxHtml = elements.txListContainer.innerHTML;
   assert.ok(
@@ -610,7 +610,7 @@ async function run() {
     elements.activeFilterChips.innerHTML.includes(`style="background-color:${greenTint.bg};border-color:${greenTint.border};color:${greenTint.text}"`),
     'Active account filter chip must show account light tint'
   );
-  CPL.state.filters.accountId = '';
+  CPL.state.filters.accountIds = [];
 
   // Edit Transaction modal: category tagged-account badge tints on match, clears tint on mismatch
   CPL.app.openTxModal(CPL.state.transactions[0]);
@@ -658,6 +658,63 @@ async function run() {
   assert.strictEqual(sandbox.scrollY, 0);
   assert.strictEqual(CPL.state.viewScrollY.budgets, 640);
   console.log('✓ Independent per-tab scroll preservation passed');
+
+  // 4l. Multi-account filter & Include covered by toggle
+  const cAcc3 = CPL.state.accounts[2]; // Credit Card
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({ id: 'tx_f_a1', date: '2026-12-27', type: 'expense', amountCents: 1000, description: 'From Checking, covered by Savings', accountId: cAcc1.id, coveredByAccountId: cAcc2.id, coveredDate: '2026-12-27' }),
+    CPL.db.sanitizeTransaction({ id: 'tx_f_a2', date: '2026-12-26', type: 'expense', amountCents: 2000, description: 'Direct from Savings', accountId: cAcc2.id, coveredByAccountId: '' }),
+    CPL.db.sanitizeTransaction({ id: 'tx_f_a3', date: '2026-12-25', type: 'expense', amountCents: 3000, description: 'Direct from Card', accountId: cAcc3.id, coveredByAccountId: '' })
+  ];
+  CPL.db.rebuildIndexes();
+
+  // Filter by Savings with includeCovered=true (default) -> matches both Direct from Savings AND covered by Savings
+  CPL.state.filters.accountIds = [cAcc2.id];
+  CPL.state.filters.includeCovered = true;
+  CPL.app.renderFilterDropdowns();
+  CPL.app.renderAll();
+  assert.deepStrictEqual(
+    Array.from(CPL.app.getFilteredTransactions().map((t) => t.id)),
+    ['tx_f_a1', 'tx_f_a2'],
+    'Account filter with includeCovered=true must include covered-by transactions'
+  );
+  assert.ok(elements.filterAccountPills.innerHTML.includes(`data-filter-account-id="${cAcc2.id}" aria-pressed="true"`));
+  assert.ok(elements.filterActiveText.textContent.includes('incl. covered by'));
+
+  // Toggle includeCovered=false -> excludes covered-by transaction and shows Direct only chip
+  CPL.state.filters.includeCovered = false;
+  CPL.app.renderAll();
+  assert.deepStrictEqual(
+    Array.from(CPL.app.getFilteredTransactions().map((t) => t.id)),
+    ['tx_f_a2'],
+    'Account filter with includeCovered=false must match only direct transactions'
+  );
+  assert.ok(elements.activeFilterChips.innerHTML.includes('Direct only (excl. covered)'));
+  assert.ok(elements.filterActiveText.textContent.includes('direct account only'));
+
+  // Multi-account filter: Savings + Credit Card with includeCovered=true -> matches all 3 transactions
+  CPL.state.filters.accountIds = [cAcc2.id, cAcc3.id];
+  CPL.state.filters.includeCovered = true;
+  CPL.app.renderFilterDropdowns();
+  CPL.app.renderAll();
+  assert.deepStrictEqual(
+    Array.from(CPL.app.getFilteredTransactions().map((t) => t.id)),
+    ['tx_f_a1', 'tx_f_a2', 'tx_f_a3'],
+    'Multi-account filter with includeCovered=true must match any selected account or covered-by account'
+  );
+  assert.strictEqual(elements.filterCountBadge.textContent, '2');
+  assert.ok(elements.activeFilterChips.innerHTML.includes(`data-account-id="${cAcc2.id}"`));
+  assert.ok(elements.activeFilterChips.innerHTML.includes(`data-account-id="${cAcc3.id}"`));
+
+  // Multi-account filter with includeCovered=false -> matches only direct Savings & Card txns
+  CPL.state.filters.includeCovered = false;
+  CPL.app.renderAll();
+  assert.deepStrictEqual(
+    Array.from(CPL.app.getFilteredTransactions().map((t) => t.id)),
+    ['tx_f_a2', 'tx_f_a3'],
+    'Multi-account filter with includeCovered=false must exclude covered-by-only matches'
+  );
+  console.log('✓ Multi-account filter & Include covered by toggle passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }

@@ -296,8 +296,56 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   border-top: 1px solid var(--border);
 }
 .filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.filter-field label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+.filter-field-full { grid-column: 1 / -1; }
+.filter-field label,
+.filter-field-label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
 .filter-field .input, .filter-field .select { min-height: 36px; font-size: 0.85rem; padding: 6px 10px; }
+.filter-accounts-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+.filter-covered-toggle {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.filter-account-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.account-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.35;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.account-filter-pill:hover {
+  border-color: var(--primary);
+}
+.account-filter-pill.is-selected {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-hover);
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+.account-filter-check {
+  font-size: 0.82em;
+  font-weight: 700;
+  line-height: 1;
+}
 .filters-footer {
   grid-column: 1 / -1;
   display: flex;
@@ -2469,6 +2517,7 @@ body.density-compact .budget-account-tile {
   .more-menu-item { padding: 10px 12px; font-size: 0.85rem; }
   .inline-toggle { min-height: 34px; }
   .filter-chip { min-height: 32px; padding: 3px 10px; }
+  .account-filter-pill { min-height: 34px; padding: 4px 12px; }
   .budget-group-info { flex-direction: column; align-items: flex-start; gap: 1px; }
   .budget-row-figures { grid-template-columns: 78px 74px; gap: 6px; }
   body.density-compact .budget-row-figures { grid-template-columns: 70px 68px; gap: 6px; }

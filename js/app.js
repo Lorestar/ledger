@@ -58,15 +58,28 @@
 
   function getFilteredTransactions() {
     const { state, db } = CPL;
-    const { query, accountId, categoryId, subcategoryId, budgetId, type, highlight, dateFrom, dateTo } = state.filters;
+    const {
+      query,
+      accountIds = [],
+      includeCovered = true,
+      categoryId,
+      subcategoryId,
+      budgetId,
+      type,
+      highlight,
+      dateFrom,
+      dateTo
+    } = state.filters;
     const q = query.trim().toLowerCase();
     const searchAmounts = Boolean(state.settings.searchAmounts);
     const curSym = (state.settings.currency || '$').toLowerCase();
-    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accountId}|${categoryId}|${subcategoryId}|${budgetId}|${type}|${highlight}|${dateFrom}|${dateTo}`;
+    const accKey = accountIds.length ? [...accountIds].sort().join(',') : '';
+    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accKey}|${includeCovered ? 1 : 0}|${categoryId}|${subcategoryId}|${budgetId}|${type}|${highlight}|${dateFrom}|${dateTo}`;
     if (filteredTxCache.key === cacheKey && filteredTxCache.value) {
       return filteredTxCache.value;
     }
 
+    const accSet = accountIds.length ? new Set(accountIds) : null;
     const includeAmounts = searchAmounts && /\d/.test(q);
     const cleanNumQ = includeAmounts
       ? q.replaceAll(curSym, '').replace(/[,$\s]/g, '')
@@ -74,7 +87,11 @@
 
     const out = [];
     for (const t of state.transactions) {
-      if (accountId && t.accountId !== accountId) continue;
+      if (accSet) {
+        const matchDirect = accSet.has(t.accountId);
+        const matchCovered = includeCovered && Boolean(t.coveredByAccountId) && accSet.has(t.coveredByAccountId);
+        if (!matchDirect && !matchCovered) continue;
+      }
       if (categoryId && t.categoryId !== categoryId) continue;
       if (subcategoryId && t.subcategoryId !== subcategoryId) continue;
       if (budgetId && t.budgetId !== budgetId) continue;
@@ -108,19 +125,40 @@
 
   function getActiveFilterCount() {
     const f = CPL.state.filters;
-    return [f.accountId, f.categoryId, f.subcategoryId, f.budgetId, f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
+    const accCount = Array.isArray(f.accountIds) ? f.accountIds.length : 0;
+    return accCount + [f.categoryId, f.subcategoryId, f.budgetId, f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
   }
 
   // -------------------------------------------------------------------------
   // 2. Cascading ID-Backed Filter & Form Dropdowns
   // -------------------------------------------------------------------------
+  function renderFilterAccountPills() {
+    const { state, idx, db } = CPL;
+    const validIds = (state.filters.accountIds || []).filter((id) => idx.accountsById.has(id));
+    state.filters.accountIds = validIds;
+    const selectedSet = new Set(validIds);
+
+    const incEl = $('filterIncludeCovered');
+    if (incEl) incEl.checked = Boolean(state.filters.includeCovered);
+
+    const container = $('filterAccountPills');
+    if (!container) return;
+    const allSelected = selectedSet.size === 0;
+    const allBtn = `<button type="button" class="account-filter-pill${allSelected ? ' is-selected' : ''}" data-filter-account-id="" aria-pressed="${allSelected}">All</button>`;
+    const accBtns = state.accounts
+      .map((a) => {
+        const active = selectedSet.has(a.id);
+        const tintAttr = accountTintStyleAttr(db.getAccountColor(a.id));
+        const checkHtml = active ? '<span class="account-filter-check" aria-hidden="true">✓</span>' : '';
+        return `<button type="button" class="account-filter-pill${active ? ' is-selected' : ''}"${tintAttr} data-filter-account-id="${escapeHtml(a.id)}" aria-pressed="${active}">${checkHtml}${escapeHtml(a.name)}</button>`;
+      })
+      .join('');
+    container.innerHTML = allBtn + accBtns;
+  }
+
   function renderFilterDropdowns() {
     const { state } = CPL;
-    state.filters.accountId = setSelectOptions(
-      $('filterAccount'),
-      state.accounts.map((a) => ({ value: a.id, label: a.name })),
-      { emptyLabel: 'All accounts', value: state.filters.accountId }
-    );
+    renderFilterAccountPills();
     state.filters.categoryId = setSelectOptions(
       $('filterCategory'),
       state.categories.map((c) => ({ value: c.id, label: c.name })),
@@ -239,12 +277,17 @@
     const { state, db } = CPL;
     const f = state.filters;
     const chips = [];
-    if (f.accountId) {
+    const selectedAccIds = Array.isArray(f.accountIds) ? f.accountIds : [];
+    for (const accId of selectedAccIds) {
       chips.push({
         key: 'accountId',
-        label: `Account: ${db.getAccountName(f.accountId) || f.accountId}`,
-        styleAttr: accountTintStyleAttr(db.getAccountColor(f.accountId))
+        accountId: accId,
+        label: `Account: ${db.getAccountName(accId) || accId}`,
+        styleAttr: accountTintStyleAttr(db.getAccountColor(accId))
       });
+    }
+    if (selectedAccIds.length > 0 && !f.includeCovered) {
+      chips.push({ key: 'includeCovered', label: 'Direct only (excl. covered)' });
     }
     if (f.type) chips.push({ key: 'type', label: f.type === 'income' ? 'Type: Income' : 'Type: Expenses' });
     if (f.highlight === 'yes') chips.push({ key: 'highlight', label: '⚑ Highlighted' });
@@ -267,7 +310,10 @@
       ? '<button type="button" class="filter-chip filter-chip-clear" data-clear-filter="all">Clear all</button>'
       : '';
     el.innerHTML = chips
-      .map((c) => `<button type="button" class="filter-chip"${c.styleAttr || ''} data-clear-filter="${c.key}" title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`)
+      .map((c) => {
+        const accAttr = c.accountId ? ` data-account-id="${escapeHtml(c.accountId)}"` : '';
+        return `<button type="button" class="filter-chip"${c.styleAttr || ''} data-clear-filter="${c.key}"${accAttr} title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`;
+      })
       .join('') + clearAllHtml;
   }
 
@@ -334,7 +380,13 @@
     const badge = $('filterCountBadge');
     badge.hidden = activeCount === 0;
     badge.textContent = String(activeCount);
-    $('filterActiveText').textContent = activeCount > 0 ? `${activeCount} active filter${activeCount > 1 ? 's' : ''}` : '';
+    const hasAccFilter = (state.filters.accountIds || []).length > 0;
+    const coveredNote = hasAccFilter
+      ? (state.filters.includeCovered ? ' · incl. covered by' : ' · direct account only')
+      : '';
+    $('filterActiveText').textContent = activeCount > 0
+      ? `${activeCount} active filter${activeCount > 1 ? 's' : ''}${coveredNote}`
+      : '';
     renderActiveFilterChips();
 
     const total = state.transactions.length;
@@ -1407,6 +1459,7 @@
     if (!dirty.length) return true;
     CPL.db.rebuildIndexes();
     const saved = await CPL.db.putMany('accounts', dirty);
+    renderFilterAccountPills();
     renderAll();
     return saved;
   }
@@ -1927,12 +1980,11 @@
 
   function clearFilters() {
     CPL.state.filters = {
-      query: '', accountId: '', categoryId: '', subcategoryId: '', budgetId: '',
+      query: '', accountIds: [], includeCovered: true, categoryId: '', subcategoryId: '', budgetId: '',
       type: '', highlight: '', dateFrom: '', dateTo: ''
     };
     CPL.state.txVisibleLimit = PAGE_SIZE;
     $('searchInput').value = '';
-    $('filterAccount').value = '';
     $('filterCategory').value = '';
     $('filterSubcategory').value = '';
     $('filterBudgetItem').value = '';
@@ -1940,6 +1992,7 @@
     $('filterHighlight').value = '';
     $('filterDateFrom').value = '';
     $('filterDateTo').value = '';
+    renderFilterAccountPills();
     renderFilterSubcategoryDropdown();
     renderAll();
   }
@@ -2082,19 +2135,29 @@
         return;
       }
       const f = CPL.state.filters;
-      f[key] = '';
-      if (key === 'categoryId') {
+      if (key === 'accountId') {
+        const targetId = chip.dataset.accountId || '';
+        f.accountIds = targetId
+          ? (f.accountIds || []).filter((id) => id !== targetId)
+          : [];
+        renderFilterAccountPills();
+      } else if (key === 'includeCovered') {
+        f.includeCovered = true;
+        $('filterIncludeCovered').checked = true;
+      } else if (key === 'categoryId') {
+        f.categoryId = '';
         f.subcategoryId = '';
         f.budgetId = '';
         $('filterCategory').value = '';
         renderFilterSubcategoryDropdown();
       } else if (key === 'subcategoryId') {
+        f.subcategoryId = '';
         f.budgetId = '';
         $('filterSubcategory').value = '';
         renderFilterBudgetItemDropdown();
       } else {
+        f[key] = '';
         const elMap = {
-          accountId: 'filterAccount',
           type: 'filterType',
           highlight: 'filterHighlight',
           budgetId: 'filterBudgetItem',
@@ -2113,8 +2176,29 @@
       $('toggleFiltersBtn').setAttribute('aria-expanded', String(!panel.hidden));
     });
 
+    $('filterAccountPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter-account-id]');
+      if (!btn) return;
+      const accId = btn.dataset.filterAccountId || '';
+      const curr = Array.isArray(CPL.state.filters.accountIds) ? CPL.state.filters.accountIds : [];
+      if (!accId) {
+        CPL.state.filters.accountIds = [];
+      } else if (curr.includes(accId)) {
+        CPL.state.filters.accountIds = curr.filter((id) => id !== accId);
+      } else {
+        CPL.state.filters.accountIds = [...curr, accId];
+      }
+      renderFilterAccountPills();
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderAll();
+    });
+    $('filterIncludeCovered').addEventListener('change', (e) => {
+      CPL.state.filters.includeCovered = Boolean(e.target.checked);
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderAll();
+    });
+
     for (const [id, key] of [
-      ['filterAccount', 'accountId'],
       ['filterBudgetItem', 'budgetId'],
       ['filterType', 'type'],
       ['filterHighlight', 'highlight'],

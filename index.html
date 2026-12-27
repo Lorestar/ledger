@@ -154,9 +154,15 @@
         <div id="activeFilterChips" class="active-filter-chips" aria-label="Active filters" hidden></div>
 
         <div id="filtersPanel" class="filters-panel" hidden>
-          <div class="filter-field">
-            <label for="filterAccount">Bank Account</label>
-            <select id="filterAccount" class="select"></select>
+          <div class="filter-field filter-field-full">
+            <div class="filter-accounts-head">
+              <span class="filter-field-label" id="filterAccountsLabel">Bank Accounts</span>
+              <label class="inline-toggle filter-covered-toggle" title="Also include transactions covered by any selected account">
+                <input id="filterIncludeCovered" type="checkbox" checked />
+                Include covered by
+              </label>
+            </div>
+            <div id="filterAccountPills" class="filter-account-pills" role="group" aria-labelledby="filterAccountsLabel"></div>
           </div>
           <div class="filter-field">
             <label for="filterType">Type</label>
@@ -182,7 +188,7 @@
             <label for="filterSubcategory">Sub-category</label>
             <select id="filterSubcategory" class="select"></select>
           </div>
-          <div class="filter-field">
+          <div class="filter-field filter-field-full">
             <label for="filterBudgetItem">Budget Item</label>
             <select id="filterBudgetItem" class="select"></select>
           </div>
@@ -910,7 +916,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.14.1</span>
+              <span id="aboutVersion" class="tabular mono">v2.15.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

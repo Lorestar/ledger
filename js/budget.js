@@ -1734,7 +1734,8 @@
 
     state.filters = {
       query: '',
-      accountId: '',
+      accountIds: [],
+      includeCovered: true,
       categoryId: ctx.catId || '',
       subcategoryId: ctx.mode === 'edit-sub' || ctx.mode === 'edit-item' ? (ctx.subId || '') : '',
       budgetId: ctx.mode === 'edit-item' ? (ctx.budgetId || '') : '',

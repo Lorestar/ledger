@@ -67,7 +67,8 @@
     // Transactions tab UI state
     filters: {
       query: '',
-      accountId: '',
+      accountIds: [],
+      includeCovered: true,
       categoryId: '',
       subcategoryId: '',
       budgetId: '',
