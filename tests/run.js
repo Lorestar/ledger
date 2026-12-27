@@ -151,6 +151,10 @@ async function run() {
   assert.ok(!css.includes('raw-limit-control'), 'Removed raw-limit-control should not exist in styles.css');
   assert.ok(!html.includes('data-density="comfortable"'), 'Removed comfortable density button should not exist in index.html');
   assert.ok(!html.includes('raw-limit-control'), 'Removed raw-limit-control should not exist in index.html');
+  assert.ok(
+    /\.tx-row\.is-highlighted,\s*\.budget-row\.is-highlighted\s*\{[^}]*box-shadow:\s*inset/.test(css),
+    'Highlighted rows should use inset box-shadow so vendor circle and text stay aligned'
+  );
   for (const id of ['searchInput', 'newAccountInput', 'newVendorInput', 'vendorSearchInput', 'customCurrencyInput']) {
     const tagMatch = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`));
     assert.ok(tagMatch && /aria-label="/.test(tagMatch[0]), `Expected aria-label on #${id}`);

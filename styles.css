@@ -2202,25 +2202,25 @@ body.density-compact .budget-account-tile {
 
 /* Budget Goal & Bill Planner: urgency highlights on rows + modal planner box */
 .budget-row.goal-soon {
-  border-left: 3px solid #d97706;
+  box-shadow: inset 3px 0 0 #d97706;
   background: #fffdf5;
 }
 .budget-row.goal-soon:hover { background: #fef9e7; }
 
 .budget-row.goal-next {
-  border-left: 4px solid #ea580c;
+  box-shadow: inset 4px 0 0 #ea580c;
   background: #fff7ed;
 }
 .budget-row.goal-next:hover { background: #ffedd5; }
 
 .budget-row.goal-urgent {
-  border-left: 4px solid #dc2626;
+  box-shadow: inset 4px 0 0 #dc2626;
   background: #fef2f2;
 }
 .budget-row.goal-urgent:hover { background: #fee2e2; }
 
 .budget-row.goal-met {
-  border-left: 3px solid #059669;
+  box-shadow: inset 3px 0 0 #059669;
 }
 
 .budget-goal-pill {
@@ -2321,7 +2321,7 @@ body.density-compact .budget-account-tile {
 .tx-row.is-highlighted,
 .budget-row.is-highlighted {
   background: #fef9c3;
-  border-left: 4px solid #eab308;
+  box-shadow: inset 4px 0 0 #eab308;
 }
 .tx-row.is-highlighted:hover,
 .budget-row.is-highlighted:hover {
