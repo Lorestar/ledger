@@ -52,7 +52,8 @@
     const { db } = CPL;
     const headers = [
       'Date', 'Type', 'Amount', 'Signed Amount', 'Description', 'Vendor',
-      'Bank Account', 'Category', 'Sub-category', 'Budget Item', 'Transfer Only', 'Highlighted', 'Notes'
+      'Bank Account', 'Covered By Account', 'Covered Date',
+      'Category', 'Sub-category', 'Budget Item', 'Transfer Only', 'Highlighted', 'Notes'
     ];
     const lines = [headers.join(',')];
     for (const t of rows) {
@@ -66,6 +67,8 @@
           csvEscape(t.description, { safeText: true }),
           csvEscape(t.vendor, { safeText: true }),
           csvEscape(db.getAccountName(t.accountId), { safeText: true }),
+          csvEscape(db.getAccountName(t.coveredByAccountId), { safeText: true }),
+          csvEscape(t.coveredDate || ''),
           csvEscape(db.getCategoryName(t.categoryId), { safeText: true }),
           csvEscape(db.getSubcategoryName(t.subcategoryId), { safeText: true }),
           csvEscape(db.getBudgetName(t.budgetId), { safeText: true }),
@@ -260,6 +263,8 @@
       description: findCol(['description', 'details', 'narrative', 'memo', 'particulars', 'transaction', 'title']),
       vendor: findCol(['vendor', 'merchant', 'payee', 'store', 'counterparty']),
       account: findCol(['bank account', 'account', 'account name', 'card']),
+      coveredByAccount: findCol(['covered by account', 'covered by', 'covered account', 'covered from']),
+      coveredDate: findCol(['covered date', 'covered on', 'cover date']),
       category: findCol(['category', 'group']),
       subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
       budgetItem: findCol(['budget item', 'budget', 'item']),
@@ -286,8 +291,8 @@
       state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b.id])
     );
 
-    const resolveOrCreateAccountId = (name) => {
-      if (!name) return db.getDefaultAccountId();
+    const resolveOrCreateAccountId = (name, { allowEmpty = false } = {}) => {
+      if (!name) return allowEmpty ? '' : db.getDefaultAccountId();
       const key = name.toLowerCase();
       if (accIdByLower.has(key)) return accIdByLower.get(key);
       const created = {
@@ -359,6 +364,12 @@
       }
 
       const accountId = resolveOrCreateAccountId(cleanCsvText(get(col.account)));
+      const coveredByAccountId = col.coveredByAccount !== -1
+        ? resolveOrCreateAccountId(cleanCsvText(get(col.coveredByAccount)), { allowEmpty: true })
+        : '';
+      const coveredDate = col.coveredDate !== -1
+        ? (parseFlexibleDate(get(col.coveredDate)) || '')
+        : '';
       const catName = cleanCsvText(get(col.category));
       const subName = cleanCsvText(get(col.subcategory));
       const budName = cleanCsvText(get(col.budgetItem));
@@ -379,6 +390,8 @@
         description: cleanCsvText(get(col.description)),
         vendor: cleanCsvText(get(col.vendor)),
         accountId,
+        coveredByAccountId,
+        coveredDate,
         categoryId,
         subcategoryId,
         budgetId,
@@ -943,7 +956,11 @@
         const toAdd = skipDups ? unique : importedTxs;
         const skippedDups = skipDups ? duplicates.length : 0;
         if (newAccounts.length && toAdd.length) {
-          const usedAccIds = new Set(toAdd.map((t) => t.accountId));
+          const usedAccIds = new Set();
+          for (const t of toAdd) {
+            if (t.accountId) usedAccIds.add(t.accountId);
+            if (t.coveredByAccountId) usedAccIds.add(t.coveredByAccountId);
+          }
           const neededAccounts = newAccounts.filter((a) => usedAccIds.has(a.id));
           if (neededAccounts.length) state.accounts.push(...neededAccounts);
         }

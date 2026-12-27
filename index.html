@@ -396,6 +396,8 @@
                 <th class="col-wide">Description</th>
                 <th class="col-wide">Vendor</th>
                 <th>Bank Account</th>
+                <th>Covered By</th>
+                <th>Covered Date</th>
                 <th>Category</th>
                 <th>Sub-category</th>
                 <th>Budget Item</th>
@@ -595,7 +597,10 @@
             <datalist id="vendorSuggestions"></datalist>
           </div>
           <div class="field">
-            <label for="txCategory">Category</label>
+            <div class="field-label-row">
+              <label for="txCategory">Category</label>
+              <span id="txCategoryAccountHint" class="field-account-badge" hidden></span>
+            </div>
             <select id="txCategory" class="select"></select>
           </div>
           <div class="field">
@@ -605,6 +610,14 @@
           <div class="field full">
             <label for="txBudgetItem">Budget Item</label>
             <select id="txBudgetItem" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="txCoveredByAccount">Covered by Account (optional)</label>
+            <select id="txCoveredByAccount" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="txCoveredDate">Covered Date (optional)</label>
+            <input id="txCoveredDate" type="date" class="input" />
           </div>
           <div class="field full">
             <label for="txNotes">Notes (optional)</label>
@@ -671,6 +684,14 @@
           <div class="field full">
             <label for="bulkVendor">Vendor</label>
             <input id="bulkVendor" type="text" class="input" list="vendorSuggestions" placeholder="Leave blank to keep existing" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="bulkCoveredByAccount">Covered by Account</label>
+            <select id="bulkCoveredByAccount" class="select"></select>
+          </div>
+          <div class="field">
+            <label for="bulkCoveredDate">Covered Date</label>
+            <input id="bulkCoveredDate" type="date" class="input" />
           </div>
           <div class="field full">
             <label for="bulkHighlight">Highlight (⚑ Flag)</label>
@@ -918,7 +939,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.11.3</span>
+              <span id="aboutVersion" class="tabular mono">v2.12.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

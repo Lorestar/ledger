@@ -33,6 +33,7 @@
     shiftMonth,
     formatDate,
     formatDateWithWeekday,
+    formatDayMonth,
     compareTransactionsDesc,
     setSelectOptions,
     showToast,
@@ -87,7 +88,9 @@
           (t.vendor && t.vendor.toLowerCase().includes(q)) ||
           (t.notes && t.notes.toLowerCase().includes(q)) ||
           (t.date && t.date.includes(q)) ||
+          (t.coveredDate && (t.coveredDate.includes(q) || formatDayMonth(t.coveredDate).includes(q))) ||
           db.getAccountName(t.accountId).toLowerCase().includes(q) ||
+          db.getAccountName(t.coveredByAccountId).toLowerCase().includes(q) ||
           db.getCategoryName(t.categoryId).toLowerCase().includes(q) ||
           db.getSubcategoryName(t.subcategoryId).toLowerCase().includes(q) ||
           db.getBudgetName(t.budgetId).toLowerCase().includes(q);
@@ -417,6 +420,20 @@
       const accName = db.getAccountName(t.accountId);
       const accHtml = accName ? `<span class="tx-acc-tag">${escapeHtml(accName)}</span>` : '';
 
+      const coveredFrom = t.coveredByAccountId ? db.getAccountName(t.coveredByAccountId) : '';
+      const coveredDm = formatDayMonth(t.coveredDate);
+      let coveredText = '';
+      if (coveredFrom && accName) {
+        coveredText = coveredDm ? `${coveredDm} ${coveredFrom} > ${accName}` : `${coveredFrom} > ${accName}`;
+      } else if (coveredFrom) {
+        coveredText = coveredDm ? `${coveredDm} ${coveredFrom}` : coveredFrom;
+      } else if (coveredDm) {
+        coveredText = `Covered ${coveredDm}`;
+      }
+      const coveredHtml = coveredText
+        ? `<span class="covered-pill tabular" title="Covered by transfer">${escapeHtml(coveredText)}</span>`
+        : '';
+
       const catParts = [
         db.getCategoryName(t.categoryId),
         db.getSubcategoryName(t.subcategoryId),
@@ -437,8 +454,8 @@
         }
       }
 
-      const subLine = (accHtml || catHtml)
-        ? `<div class="tx-sub">${accHtml}${catHtml}</div>`
+      const subLine = (accHtml || catHtml || coveredHtml)
+        ? `<div class="tx-sub">${accHtml}${catHtml}${coveredHtml}</div>`
         : '';
 
       const flagPill = t.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
@@ -573,7 +590,7 @@
         tbodyId: 'rawTxTableBody',
         countId: 'rawTxCount',
         moreBarId: 'rawTxMoreBar',
-        emptyColspan: 14,
+        emptyColspan: 16,
         emptyText: 'No transactions saved yet.',
         renderRow: (t) => {
           const signedCents = t.type === 'income' ? t.amountCents : -t.amountCents;
@@ -586,6 +603,8 @@
               <td class="col-wide">${escapeHtml(t.description || '—')}</td>
               <td class="col-wide">${escapeHtml(t.vendor || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getAccountName(t.accountId) || '—')}</td>
+              <td class="nowrap">${escapeHtml(db.getAccountName(t.coveredByAccountId) || '—')}</td>
+              <td class="tabular nowrap">${escapeHtml(t.coveredDate || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
@@ -892,6 +911,18 @@
     );
     populateBulkSubcategorySelect('__keep__');
     $('bulkVendor').value = '';
+    setSelectOptions(
+      $('bulkCoveredByAccount'),
+      CPL.state.accounts.map((a) => ({ value: a.id, label: a.name })),
+      {
+        extraOptions: [
+          { value: '__keep__', label: 'Keep unchanged' },
+          { value: '__clear__', label: 'Clear covered by' }
+        ],
+        value: '__keep__'
+      }
+    );
+    $('bulkCoveredDate').value = '';
     $('bulkHighlight').value = '__keep__';
     $('bulkTransferOnly').value = '__keep__';
     $('bulkDialog').showModal();
@@ -908,12 +939,15 @@
     const newSub = $('bulkSubcategory').value;
     const newBudget = $('bulkBudgetItem').value;
     const newVendor = $('bulkVendor').value.trim();
+    const newCoveredBy = $('bulkCoveredByAccount').value;
+    const newCoveredDate = $('bulkCoveredDate').value;
     const newHighlight = $('bulkHighlight').value;
     const newTransferOnly = $('bulkTransferOnly').value;
 
     if (
       newType === '__keep__' && newAccount === '__keep__' && newCategory === '__keep__' &&
       newSub === '__keep__' && newBudget === '__keep__' && !newVendor &&
+      newCoveredBy === '__keep__' && !newCoveredDate &&
       newHighlight === '__keep__' && newTransferOnly === '__keep__'
     ) {
       $('bulkDialog').close();
@@ -949,6 +983,13 @@
         }
       }
       if (newVendor) tx.vendor = newVendor;
+      if (newCoveredBy === '__clear__') {
+        tx.coveredByAccountId = '';
+        if (!newCoveredDate) tx.coveredDate = '';
+      } else if (newCoveredBy !== '__keep__') {
+        tx.coveredByAccountId = newCoveredBy;
+      }
+      if (newCoveredDate) tx.coveredDate = newCoveredDate;
       if (newHighlight === 'yes') tx.highlighted = true;
       else if (newHighlight === 'no') tx.highlighted = false;
       if (newTransferOnly === 'yes') tx.transferOnly = true;
@@ -995,12 +1036,71 @@
     $('typeIncomeBtn').classList.toggle('active-income', type === 'income');
   }
 
+  function updateTxCategoryAccountHint() {
+    const hintEl = $('txCategoryAccountHint');
+    if (!hintEl) return;
+    const { idx, db } = CPL;
+    const catId = $('txCategory').value;
+    const subId = $('txSubcategory').disabled ? '' : $('txSubcategory').value;
+    const budgetId = $('txBudgetItem').disabled ? '' : $('txBudgetItem').value;
+    if (!catId) {
+      hintEl.hidden = true;
+      hintEl.textContent = '';
+      hintEl.classList.remove('is-mismatch');
+      return;
+    }
+
+    let budgets = [];
+    if (budgetId) {
+      const b = idx.budgetsById.get(budgetId);
+      if (b) budgets = [b];
+    } else if (subId) {
+      budgets = db.getBudgetsForSub(subId);
+    } else {
+      budgets = db.getSubcategoriesForCat(catId).flatMap((s) => db.getBudgetsForSub(s.id));
+    }
+
+    const seen = new Set();
+    const tagged = [];
+    for (const b of budgets) {
+      if (!b.accountId || seen.has(b.accountId)) continue;
+      const name = db.getAccountName(b.accountId);
+      if (name) {
+        seen.add(b.accountId);
+        tagged.push({ id: b.accountId, name });
+      }
+    }
+
+    if (!tagged.length) {
+      hintEl.hidden = true;
+      hintEl.textContent = '';
+      hintEl.classList.remove('is-mismatch');
+      return;
+    }
+
+    const txAccId = $('txAccount').value;
+    if (tagged.length === 1) {
+      const label = `Account: ${tagged[0].name}`;
+      hintEl.textContent = label;
+      hintEl.title = `Budget tagged to ${tagged[0].name}`;
+      hintEl.classList.toggle('is-mismatch', Boolean(txAccId && tagged[0].id !== txAccId));
+    } else {
+      const shown = tagged.slice(0, 3).map((a) => a.name).join(', ');
+      const extra = tagged.length > 3 ? ` +${tagged.length - 3}` : '';
+      hintEl.textContent = `Accounts: ${shown}${extra}`;
+      hintEl.title = `Tagged accounts: ${tagged.map((a) => a.name).join(', ')}`;
+      hintEl.classList.remove('is-mismatch');
+    }
+    hintEl.hidden = false;
+  }
+
   function populateFormBudgetItemSelect(subId, selectedBudgetId = '') {
     const el = $('txBudgetItem');
     const items = subId ? CPL.db.getBudgetsForSub(subId) : [];
     if (!subId || !items.length) {
       setSelectOptions(el, [], { emptyLabel: subId ? 'No budget items' : 'None' });
       el.disabled = true;
+      updateTxCategoryAccountHint();
       return;
     }
     el.disabled = false;
@@ -1008,6 +1108,7 @@
       emptyLabel: 'None',
       value: selectedBudgetId || (items.length === 1 ? items[0].id : '')
     });
+    updateTxCategoryAccountHint();
   }
 
   function populateFormSubcategorySelect(catId, selectedSubId = '', selectedBudgetId = '') {
@@ -1027,12 +1128,10 @@
     populateFormBudgetItemSelect(chosenSub, selectedBudgetId);
   }
 
-  function populateFormSelects(accId = '', catId = '', subId = '', budgetId = '') {
-    setSelectOptions(
-      $('txAccount'),
-      CPL.state.accounts.map((a) => ({ value: a.id, label: a.name })),
-      { value: accId || CPL.db.getDefaultAccountId() }
-    );
+  function populateFormSelects(accId = '', catId = '', subId = '', budgetId = '', coveredByAccId = '') {
+    const accOpts = CPL.state.accounts.map((a) => ({ value: a.id, label: a.name }));
+    setSelectOptions($('txAccount'), accOpts, { value: accId || CPL.db.getDefaultAccountId() });
+    setSelectOptions($('txCoveredByAccount'), accOpts, { emptyLabel: 'None', value: coveredByAccId || '' });
     const chosenCat = setSelectOptions(
       $('txCategory'),
       CPL.state.categories.map((c) => ({ value: c.id, label: c.name })),
@@ -1061,10 +1160,11 @@
       $('txDate').value = tx.date || todayISO();
       $('txDescription').value = tx.description || '';
       $('txVendor').value = tx.vendor || '';
+      $('txCoveredDate').value = tx.coveredDate || '';
       $('txNotes').value = tx.notes || '';
       $('txHighlighted').checked = Boolean(tx.highlighted);
       $('txTransferOnly').checked = Boolean(tx.transferOnly);
-      populateFormSelects(tx.accountId, tx.categoryId, tx.subcategoryId, tx.budgetId);
+      populateFormSelects(tx.accountId, tx.categoryId, tx.subcategoryId, tx.budgetId, tx.coveredByAccountId);
       $('deleteTxBtn').hidden = false;
     } else {
       CPL.state.editingTxId = null;
@@ -1074,10 +1174,11 @@
       $('txDate').value = todayISO();
       $('txDescription').value = '';
       $('txVendor').value = '';
+      $('txCoveredDate').value = '';
       $('txNotes').value = '';
       $('txHighlighted').checked = false;
       $('txTransferOnly').checked = false;
-      populateFormSelects(CPL.db.getDefaultAccountId(), '', '', '');
+      populateFormSelects(CPL.db.getDefaultAccountId(), '', '', '', '');
       $('deleteTxBtn').hidden = true;
     }
 
@@ -1103,6 +1204,8 @@
       description: $('txDescription').value.trim(),
       vendor: $('txVendor').value.trim(),
       accountId: $('txAccount').value || db.getDefaultAccountId(),
+      coveredByAccountId: $('txCoveredByAccount').value || '',
+      coveredDate: $('txCoveredDate').value || '',
       categoryId: $('txCategory').value,
       subcategoryId: $('txSubcategory').disabled ? '' : $('txSubcategory').value,
       budgetId: $('txBudgetItem').disabled ? '' : $('txBudgetItem').value,
@@ -1226,7 +1329,7 @@
 
         const fallbackAcc = state.accounts.find((a) => a.id !== accId);
         const linkedBudgets = state.budgets.filter((b) => b.accountId === accId).length;
-        const linkedTxs = state.transactions.filter((t) => t.accountId === accId).length;
+        const linkedTxs = state.transactions.filter((t) => t.accountId === accId || t.coveredByAccountId === accId).length;
         const impact = [];
         if (linkedBudgets) impact.push(`${linkedBudgets} budget${linkedBudgets === 1 ? '' : 's'} → ${fallbackAcc?.name || 'default'}`);
         if (linkedTxs) impact.push(`${linkedTxs} txn${linkedTxs === 1 ? '' : 's'} unassigned`);
@@ -1254,10 +1357,16 @@
       }
       const modifiedTxs = [];
       for (const t of state.transactions) {
+        let changed = false;
         if (t.accountId === accId) {
           t.accountId = '';
-          modifiedTxs.push(t);
+          changed = true;
         }
+        if (t.coveredByAccountId === accId) {
+          t.coveredByAccountId = '';
+          changed = true;
+        }
+        if (changed) modifiedTxs.push(t);
       }
 
       db.rebuildIndexes();
@@ -1723,6 +1832,8 @@
     $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
     $('txCategory').addEventListener('change', (e) => populateFormSubcategorySelect(e.target.value, '', ''));
     $('txSubcategory').addEventListener('change', (e) => populateFormBudgetItemSelect(e.target.value, ''));
+    $('txBudgetItem').addEventListener('change', updateTxCategoryAccountHint);
+    $('txAccount').addEventListener('change', updateTxCategoryAccountHint);
     $('txForm').addEventListener('submit', handleSaveTx);
     $('deleteTxBtn').addEventListener('click', handleDeleteTx);
 
@@ -2180,6 +2291,8 @@
     getFilteredTransactions,
     renderFilterDropdowns,
     renderManageVendors,
+    openTxModal,
+    updateTxCategoryAccountHint,
     renderAll,
     switchView,
     openManageModal,

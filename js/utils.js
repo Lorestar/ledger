@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.11.3';
+  const APP_VERSION = '2.12.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -332,6 +332,12 @@
     return dateWeekdayFmt.format(new Date(y, m - 1, d));
   }
 
+  function formatDayMonth(iso) {
+    if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+    const [, mm, dd] = iso.split('-');
+    return `${dd}/${mm}`;
+  }
+
   function formatMonthLabel(ym, short = false) {
     const [y, m] = ym.split('-').map(Number);
     if (!y || !m) return ym;
@@ -485,6 +491,7 @@
     shiftMonth,
     formatDate,
     formatDateWithWeekday,
+    formatDayMonth,
     formatMonthLabel,
     monthDateBounds,
     compareTransactionsDesc,

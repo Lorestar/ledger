@@ -365,6 +365,59 @@ async function run() {
   assert.strictEqual(CPL.state.transactions.length, 2, 'Replace mode should swap transactions with CSV rows');
   console.log('✓ Transactions CSV multiset duplicate detection & import modes passed');
 
+  // 4h. Covered-by transfer fields (DD/MM X > Y), CSV parsing & category tagged-account badge in Edit Transaction
+  assert.strictEqual(CPL.utils.formatDayMonth('2026-12-27'), '27/12');
+  assert.strictEqual(CPL.utils.formatDayMonth(''), '');
+  const expensesAcc = CPL.state.accounts[0]; // Checking
+  const savingsAcc = CPL.state.accounts[1];  // Savings
+  bud.accountId = savingsAcc.id;
+  CPL.db.rebuildIndexes();
+
+  const coveredCsv = [
+    'Date,Description,Amount,Bank Account,Covered By Account,Covered Date',
+    `2026-12-25,Car Service,-350.00,${expensesAcc.name},${savingsAcc.name},2026-12-27`,
+    `2026-12-26,Gym,-40.00,${expensesAcc.name},${savingsAcc.name},`
+  ].join('\n');
+  const parsedCovered = CPL.csv.parseTransactionsCSV(coveredCsv);
+  assert.strictEqual(parsedCovered.transactions[0].coveredByAccountId, savingsAcc.id);
+  assert.strictEqual(parsedCovered.transactions[0].coveredDate, '2026-12-27');
+  assert.strictEqual(parsedCovered.transactions[1].coveredByAccountId, savingsAcc.id);
+  assert.strictEqual(parsedCovered.transactions[1].coveredDate, '');
+
+  CPL.state.transactions = parsedCovered.transactions;
+  CPL.state.transactions[0].categoryId = cat.id;
+  CPL.state.transactions[0].subcategoryId = sub.id;
+  CPL.state.transactions[0].budgetId = bud.id;
+  CPL.db.rebuildIndexes();
+  CPL.app.switchView('transactions');
+  const coveredListHtml = elements.txListContainer.innerHTML;
+  assert.ok(
+    coveredListHtml.includes(`class="covered-pill tabular" title="Covered by transfer">27/12 ${savingsAcc.name} &gt; ${expensesAcc.name}</span>`),
+    'Expected DD/MM X > Y covered pill on transaction list'
+  );
+  assert.ok(
+    coveredListHtml.includes(`class="covered-pill tabular" title="Covered by transfer">${savingsAcc.name} &gt; ${expensesAcc.name}</span>`),
+    'Expected X > Y covered pill when coveredDate is blank'
+  );
+
+  // Category tagged account badge in Edit Transaction modal
+  CPL.app.openTxModal(CPL.state.transactions[0]);
+  assert.strictEqual(elements.txCategoryAccountHint.hidden, false);
+  assert.strictEqual(elements.txCategoryAccountHint.textContent, `Account: ${savingsAcc.name}`);
+  assert.ok(
+    elements.txCategoryAccountHint.classList.contains('is-mismatch'),
+    'Should highlight badge when budget account differs from transaction account'
+  );
+  // Switching transaction account to match budget account clears mismatch state
+  elements.txAccount.value = savingsAcc.id;
+  CPL.app.updateTxCategoryAccountHint();
+  assert.ok(!elements.txCategoryAccountHint.classList.contains('is-mismatch'));
+  // Clearing category hides badge
+  elements.txCategory.value = '';
+  CPL.app.updateTxCategoryAccountHint();
+  assert.strictEqual(elements.txCategoryAccountHint.hidden, true);
+  console.log('✓ Covered-by (DD/MM X > Y) & category tagged-account badge passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

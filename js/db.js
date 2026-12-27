@@ -527,6 +527,8 @@
       description: String(raw.description || '').trim(),
       vendor: String(raw.vendor || '').trim(),
       accountId: String(raw.accountId || getDefaultAccountId()).trim(),
+      coveredByAccountId: String(raw.coveredByAccountId || '').trim(),
+      coveredDate: typeof raw.coveredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.coveredDate) ? raw.coveredDate : '',
       categoryId: String(raw.categoryId || '').trim(),
       subcategoryId: String(raw.subcategoryId || '').trim(),
       budgetId: String(raw.budgetId || '').trim(),

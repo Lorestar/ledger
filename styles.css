@@ -509,6 +509,20 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   color: var(--text-secondary);
   font-weight: 600;
 }
+.covered-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  border: 1px solid #99f6e4;
+  color: var(--primary-hover);
+  font-size: 0.69rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .tx-notes-preview {
   font-size: 0.74rem;
   line-height: 1.32;
@@ -541,7 +555,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 .tx-list.density-compact .tx-desc { font-size: 0.84rem; line-height: 1.24; }
 .tx-list.density-compact .tx-vendor { font-size: 0.74rem; }
 .tx-list.density-compact .tx-sub { font-size: 0.72rem; gap: 2px 5px; }
-.tx-list.density-compact .tx-acc-tag { font-size: 0.66rem; padding: 0 5px; }
+.tx-list.density-compact .tx-acc-tag,
+.tx-list.density-compact .covered-pill { font-size: 0.66rem; padding: 0 5px; }
 .tx-list.density-compact .tx-cat-path { font-size: 0.72rem; line-height: 1.28; }
 .tx-list.density-compact .tx-notes-preview { font-size: 0.71rem; }
 .tx-list.density-compact .tx-amount { font-size: 0.86rem; line-height: 1.24; }
@@ -554,7 +569,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 .tx-list.density-comfortable .tx-desc { font-size: 0.94rem; }
 .tx-list.density-comfortable .tx-vendor { font-size: 0.83rem; }
 .tx-list.density-comfortable .tx-sub { font-size: 0.8rem; gap: 4px 7px; }
-.tx-list.density-comfortable .tx-acc-tag { font-size: 0.74rem; padding: 1px 7px; }
+.tx-list.density-comfortable .tx-acc-tag,
+.tx-list.density-comfortable .covered-pill { font-size: 0.74rem; padding: 1px 7px; }
 .tx-list.density-comfortable .tx-cat-path { font-size: 0.8rem; }
 .tx-list.density-comfortable .tx-notes-preview { font-size: 0.79rem; }
 .tx-list.density-comfortable .tx-amount { font-size: 0.97rem; }
@@ -727,6 +743,34 @@ dialog.modal::backdrop {
 .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .field.full { grid-column: 1 / -1; }
 .field label { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.field-account-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  border: 1px solid #99f6e4;
+  color: var(--primary-hover);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  max-width: 65%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.field-account-badge.is-mismatch {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
 .hint-text { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 
 /* Manage Tabs */
