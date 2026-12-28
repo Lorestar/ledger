@@ -1152,6 +1152,79 @@ async function run() {
   assert.ok(elements.importPreviewText.textContent.includes('CSV UTF-8'), 'Should warn when non-UTF-8 replacement chars appear');
   console.log('✓ Streamlined Transactions CSV (UTF-8 BOM + emojis + Signed Amount + unique Budget Item) & global uniqueness passed');
 
+  // 4q. Settings Accounts layout (bigger reorder arrows, inline Rename/Remove, Clear left of color box) & Account short-form pill toggle
+  assert.ok(/\.account-reorder-btn\s*\{[^}]*width:\s*30px/.test(css), 'Expected larger 30px reorder arrow buttons in styles.css');
+  assert.ok(/\.account-hex-input\s*\{[^}]*width:\s*66px/.test(css), 'Expected compact 66px hex input in styles.css');
+
+  await CPL.app.setAccountSort('manual');
+  cAcc1.shortName = 'ZET';
+  cAcc1.color = '#2563eb';
+  cAcc2.shortName = 'SAV';
+  cAcc2.color = '';
+  cAcc3.shortName = '';
+  CPL.db.rebuildIndexes();
+  CPL.app.renderManageAccounts();
+
+  const accListHtml = elements.accountsList.innerHTML;
+  assert.ok(accListHtml.includes('class="account-reorder-btn"'), 'Should render clearer reorder arrow buttons');
+  assert.ok(accListHtml.includes('class="account-manage-top"'), 'Should group account name + Rename/Remove on top row');
+  assert.ok(accListHtml.includes('data-acc-short'), 'Should render short-form input for each account');
+  // Verify Clear button sits BEFORE (to the left of) the color picker & hex box so hiding it never shifts color controls
+  const clearPos = accListHtml.indexOf('data-action="clear-account-color"');
+  const colorPos = accListHtml.indexOf('data-acc-color');
+  const hexPos = accListHtml.indexOf('data-acc-hex');
+  assert.ok(clearPos > -1 && clearPos < colorPos && colorPos < hexPos, 'Clear button must sit to the left of color picker & hex box');
+
+  // Verify sanitizeAccount & sanitizeSettings for shortName and useShortAccountNames
+  assert.strictEqual(CPL.db.sanitizeAccount({ id: 'a1', name: 'Everyday', shortName: '  EVD  ' }).shortName, 'EVD');
+  assert.strictEqual(CPL.db.sanitizeSettings({ useShortAccountNames: true }).useShortAccountNames, true);
+  assert.strictEqual(CPL.db.sanitizeSettings({}).useShortAccountNames, false);
+
+  // Set up transaction with covered-by transfer + budget item on cAcc1 & cAcc3 (no shortName fallback)
+  CPL.state.filters.accountIds = [];
+  CPL.state.filters.query = '';
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({
+      id: 'tx_short_1', date: '2026-12-27', type: 'expense', amountCents: 3500,
+      description: 'Groceries', accountId: cAcc1.id, coveredByAccountId: cAcc2.id, coveredDate: '2026-12-27',
+      categoryId: sortCat.id, subcategoryId: sortSub.id, budgetId: 'bud_sort_z'
+    })
+  ];
+  CPL.db.rebuildIndexes();
+
+  // Toggle OFF -> full account names on Transactions pill, Covered-by pill, and Budgets pill
+  CPL.state.settings.useShortAccountNames = false;
+  CPL.app.switchView('transactions');
+  assert.strictEqual(elements.accountsUseShortToggle.checked, false);
+  assert.strictEqual(elements.settingsUseShortAccountsToggle.checked, false);
+  assert.ok(elements.txListContainer.innerHTML.includes(`>${cAcc1.name}</span>`), 'Transactions pill should show full name when toggle OFF');
+  assert.ok(elements.txListContainer.innerHTML.includes(`27/12 ${cAcc2.name} &gt; ${cAcc1.name}`), 'Covered-by pill should show full names when toggle OFF');
+  CPL.app.switchView('budgets');
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.budget.renderBudgetList();
+  assert.ok(elements.budgetListContainer.innerHTML.includes(`>${cAcc1.name}</span>`), 'Budgets pill should show full name when toggle OFF');
+
+  // Toggle ON -> short form on Transactions pill, Covered-by X > Y pill, and Budgets pill (with full-name fallback when blank)
+  CPL.state.settings.useShortAccountNames = true;
+  CPL.app.switchView('transactions');
+  assert.strictEqual(elements.accountsUseShortToggle.checked, true);
+  assert.strictEqual(elements.settingsUseShortAccountsToggle.checked, true);
+  assert.ok(elements.txListContainer.innerHTML.includes(`title="${cAcc1.name}">ZET</span>`), 'Transactions pill should show short form with full-name tooltip');
+  assert.ok(elements.txListContainer.innerHTML.includes('27/12 SAV &gt; ZET'), 'Covered-by X > Y pill should show short forms');
+  // Search should match short form too
+  CPL.state.filters.query = 'sav';
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 1, 'Search should match account short form');
+  CPL.state.filters.query = '';
+
+  CPL.app.switchView('budgets');
+  CPL.budget.renderBudgetList();
+  assert.ok(elements.budgetListContainer.innerHTML.includes(`title="${cAcc1.name}">ZET</span>`), 'Budgets pill should show short form');
+  assert.ok(elements.budgetListContainer.innerHTML.includes(`>${cAcc3.name}</span>`), 'Account without short form should fall back to full name');
+
+  CPL.app.switchView('data');
+  assert.ok(elements.rawAccountsTableBody.innerHTML.includes('>ZET<'), 'Raw Data accounts table should display Short column');
+  console.log('✓ Settings Accounts layout & Account short-form pill toggle passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

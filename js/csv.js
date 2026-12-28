@@ -294,6 +294,7 @@
       const created = {
         id: generateId('acc'),
         name,
+        shortName: '',
         color: '',
         sortOrder: state.accounts.length + newAccounts.length
       };
@@ -566,7 +567,7 @@
       if (!name) return db.getDefaultAccountId();
       const key = name.toLowerCase();
       if (accByLower.has(key)) return accByLower.get(key).id;
-      const created = { id: generateId('acc'), name, color: '', sortOrder: state.accounts.length };
+      const created = { id: generateId('acc'), name, shortName: '', color: '', sortOrder: state.accounts.length };
       state.accounts.push(created);
       accByLower.set(key, created);
       return created.id;

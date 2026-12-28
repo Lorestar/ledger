@@ -481,6 +481,7 @@
                 <tr>
                   <th>ID</th>
                   <th class="col-wide">Name</th>
+                  <th>Short</th>
                   <th>Color</th>
                 </tr>
               </thead>
@@ -860,18 +861,25 @@
     </div>
     <div class="modal-body">
       <div id="tabAccounts" class="tab-panel">
-        <p class="hint-text">Manage your bank accounts and optionally assign each a color. Accounts show a light tint wherever they appear.</p>
+        <p class="hint-text">Manage your bank accounts, optional short names (for compact pills), and light tint colors.</p>
         <form id="addAccountForm" class="manage-add-row">
           <input id="newAccountInput" type="text" class="input" aria-label="New bank account name" placeholder="New bank account (e.g. Visa)" required autocomplete="off" />
+          <input id="newAccountShortInput" type="text" class="input account-add-short-input" maxlength="16" aria-label="Optional short form" placeholder="Short (opt.)" autocomplete="off" />
           <button type="submit" class="btn btn-primary">Add</button>
         </form>
-        <div class="accounts-sort-row">
-          <label for="accountSortSelect">Account order</label>
-          <select id="accountSortSelect" class="select budget-sort-select" aria-label="Sort accounts everywhere">
-            <option value="manual">Sort: Manual</option>
-            <option value="alpha">Sort: A–Z</option>
-            <option value="amount">Sort: Amount ↓</option>
-          </select>
+        <div class="accounts-controls-bar">
+          <label class="inline-toggle" title="Show each account's short form in Transactions pills, Covered-by X > Y pills, and Budgets pills">
+            <input id="accountsUseShortToggle" type="checkbox" />
+            Use short names on pills
+          </label>
+          <div class="accounts-sort-row">
+            <label for="accountSortSelect">Order</label>
+            <select id="accountSortSelect" class="select budget-sort-select" aria-label="Sort accounts everywhere">
+              <option value="manual">Sort: Manual</option>
+              <option value="alpha">Sort: A–Z</option>
+              <option value="amount">Sort: Amount ↓</option>
+            </select>
+          </div>
         </div>
         <div id="accountsList" class="manage-list"></div>
       </div>
@@ -895,6 +903,16 @@
               <button type="button" class="seg-btn" data-density="compact">Compact</button>
               <button type="button" class="seg-btn" data-density="normal">Normal</button>
             </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-row-text">
+              <span class="setting-row-title">Use short account names on pills</span>
+              <p>Show each account's short form in Transactions pills, Covered-by X &gt; Y pills, and Budgets pills</p>
+            </div>
+            <label class="switch">
+              <input id="settingsUseShortAccountsToggle" type="checkbox" />
+              <span class="switch-slider"></span>
+            </label>
           </div>
           <div class="setting-row">
             <div class="setting-row-text">
@@ -948,7 +966,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.18.1</span>
+              <span id="aboutVersion" class="tabular mono">v2.19.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

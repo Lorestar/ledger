@@ -1011,8 +1011,10 @@
           ? '<span class="highlight-pill is-mini" title="Flagged">⚑</span>'
           : '<span class="highlight-pill">⚑ Flagged</span>')
         : '';
-      const accountHtml = !isMinimal && b.accountName
-        ? `<span class="budget-account-pill"${accountTintStyleAttr(b.accountColor)}>${escapeHtml(b.accountName)}</span>`
+      const accPillLabel = b.accountId ? CPL.db.getAccountPillLabel(b.accountId) : b.accountName;
+      const accTitleAttr = b.accountName && accPillLabel !== b.accountName ? ` title="${escapeHtml(b.accountName)}"` : '';
+      const accountHtml = !isMinimal && accPillLabel
+        ? `<span class="budget-account-pill"${accountTintStyleAttr(b.accountColor)}${accTitleAttr}>${escapeHtml(accPillLabel)}</span>`
         : '';
 
       return `

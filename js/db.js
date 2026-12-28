@@ -151,6 +151,16 @@
 
   // O(1) display-name & color resolvers used everywhere in UI, Search, Raw Data, and CSV Export
   const getAccountName = (id) => idx.accountsById.get(id)?.name || '';
+  const getAccountShortName = (id) => String(idx.accountsById.get(id)?.shortName || '').trim();
+  const getAccountPillLabel = (id) => {
+    const acc = idx.accountsById.get(id);
+    if (!acc) return '';
+    if (state.settings?.useShortAccountNames) {
+      const short = String(acc.shortName || '').trim();
+      if (short) return short;
+    }
+    return acc.name || '';
+  };
   const getAccountColor = (id) => normalizeHexInput(idx.accountsById.get(id)?.color, { allowShort: true }) || '';
   const getCategoryName = (id) => idx.categoriesById.get(id)?.name || '';
   const getSubcategoryName = (id) => idx.subcategoriesById.get(id)?.name || '';
@@ -390,6 +400,7 @@
     const accounts = DEFAULT_ACCOUNTS.map((name, i) => ({
       id: generateId('acc'),
       name,
+      shortName: '',
       color: '',
       sortOrder: i
     }));
@@ -446,6 +457,7 @@
     return {
       id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('acc'),
       name,
+      shortName: String(raw.shortName || '').trim().slice(0, 16),
       color: normalizeHexInput(raw.color, { allowShort: true }) || '',
       sortOrder: Number.isFinite(Number(raw.sortOrder)) ? Number(raw.sortOrder) : fallbackOrder
     };
@@ -575,6 +587,7 @@
     const merged = { ...DEFAULT_SETTINGS, ...rest };
     merged.density = merged.density === 'compact' ? 'compact' : 'normal';
     merged.accountSort = merged.accountSort === 'alpha' || merged.accountSort === 'amount' ? merged.accountSort : 'manual';
+    merged.useShortAccountNames = Boolean(merged.useShortAccountNames);
     merged.budgetsCustomized = Boolean(merged.budgetsCustomized);
     merged.vendorStyles = sanitizeVendorStyles(src.vendorStyles);
     return merged;
@@ -669,6 +682,8 @@
     getOrderedAccounts,
     getVendorStyle,
     getAccountName,
+    getAccountShortName,
+    getAccountPillLabel,
     getAccountColor,
     getCategoryName,
     getSubcategoryName,

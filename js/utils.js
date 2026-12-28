@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.18.1';
+  const APP_VERSION = '2.19.0';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -75,6 +75,7 @@
     density: 'normal', // 'compact' | 'normal'
     showNotes: false,
     txShowFullCategory: false,
+    useShortAccountNames: false,
     searchAmounts: true,
     rawWrap: false,
     budgetViewMode: 'standard', // 'minimal' | 'standard' | 'descriptions' | 'details'

@@ -1018,41 +1018,78 @@ dialog.modal::backdrop {
 }
 .manage-item-actions { display: flex; gap: 4px; flex-shrink: 0; }
 
+.account-add-short-input {
+  flex: 0 0 92px;
+  max-width: 92px;
+}
+.accounts-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
 .accounts-sort-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: auto;
+}
+.account-manage-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.account-manage-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-.account-manage-item {
-  flex-wrap: wrap;
-  gap: 8px 10px;
+  min-width: 0;
 }
 .account-manage-left {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  max-width: 100%;
+  flex: 1;
 }
 .account-reorder-btns {
   display: inline-flex;
-  gap: 2px;
+  gap: 4px;
   flex-shrink: 0;
 }
-.account-reorder-btns .btn-icon {
-  min-width: 24px;
-  padding: 2px 5px;
-  font-size: 0.76rem;
-  line-height: 1.2;
+.account-reorder-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.account-reorder-btn:hover:not(:disabled) {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-hover);
+}
+.account-reorder-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
 }
 .manage-account-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1065,9 +1102,38 @@ dialog.modal::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.account-manage-right {
+.account-manage-bottom {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.account-short-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.account-short-input {
+  width: 78px;
+  height: 26px;
+  padding: 0 7px;
+  font-size: 0.78rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.account-short-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+.account-color-group {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-left: auto;
@@ -1091,7 +1157,9 @@ dialog.modal::backdrop {
   opacity: 0.48;
 }
 .account-hex-input {
-  width: 76px;
+  width: 66px;
+  padding: 0 5px;
+  font-size: 0.74rem;
 }
 .raw-color-swatch {
   display: inline-block;

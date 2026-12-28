@@ -112,7 +112,9 @@
           (t.date && t.date.includes(q)) ||
           (t.coveredDate && (t.coveredDate.includes(q) || formatDayMonth(t.coveredDate).includes(q))) ||
           db.getAccountName(t.accountId).toLowerCase().includes(q) ||
+          db.getAccountShortName(t.accountId).toLowerCase().includes(q) ||
           db.getAccountName(t.coveredByAccountId).toLowerCase().includes(q) ||
+          db.getAccountShortName(t.coveredByAccountId).toLowerCase().includes(q) ||
           db.getCategoryName(t.categoryId).toLowerCase().includes(q) ||
           db.getSubcategoryName(t.subcategoryId).toLowerCase().includes(q) ||
           db.getBudgetName(t.budgetId).toLowerCase().includes(q);
@@ -249,6 +251,7 @@
     const density = s.density === 'compact' ? 'compact' : 'normal';
     const showNotes = Boolean(s.showNotes);
     const showFullCat = Boolean(s.txShowFullCategory);
+    const useShortAcc = Boolean(s.useShortAccountNames);
     const searchAmounts = Boolean(s.searchAmounts);
 
     const densityClasses = ['density-compact', 'density-normal'];
@@ -264,6 +267,8 @@
     $('settingsShowNotesToggle').checked = showNotes;
     $('quickFullCatToggle').checked = showFullCat;
     $('settingsFullCatToggle').checked = showFullCat;
+    $('accountsUseShortToggle').checked = useShortAcc;
+    $('settingsUseShortAccountsToggle').checked = useShortAcc;
     $('settingsSearchAmountsToggle').checked = searchAmounts;
 
     $('searchInput').placeholder = searchAmounts
@@ -487,24 +492,30 @@
       const vStyle = db.getVendorStyle(t.vendor);
       const avatarHtml = `<span class="tx-avatar" aria-hidden="true" style="border-color:${vStyle.border};background-color:${vStyle.bg};color:${vStyle.text}">${escapeHtml(vInitial)}</span>`;
 
-      const accName = db.getAccountName(t.accountId);
-      const accHtml = accName
-        ? `<span class="tx-acc-tag"${accountTintStyleAttr(db.getAccountColor(t.accountId))}>${escapeHtml(accName)}</span>`
+      const accFullName = db.getAccountName(t.accountId);
+      const accPillName = db.getAccountPillLabel(t.accountId);
+      const accTitleAttr = accFullName && accPillName !== accFullName ? ` title="${escapeHtml(accFullName)}"` : '';
+      const accHtml = accPillName
+        ? `<span class="tx-acc-tag"${accountTintStyleAttr(db.getAccountColor(t.accountId))}${accTitleAttr}>${escapeHtml(accPillName)}</span>`
         : '';
 
-      const coveredFrom = t.coveredByAccountId ? db.getAccountName(t.coveredByAccountId) : '';
+      const coveredFromFull = t.coveredByAccountId ? db.getAccountName(t.coveredByAccountId) : '';
+      const coveredFrom = t.coveredByAccountId ? db.getAccountPillLabel(t.coveredByAccountId) : '';
       const coveredDm = formatDayMonth(t.coveredDate);
       let coveredText = '';
-      if (coveredFrom && accName) {
-        coveredText = coveredDm ? `${coveredDm} ${coveredFrom} > ${accName}` : `${coveredFrom} > ${accName}`;
+      if (coveredFrom && accPillName) {
+        coveredText = coveredDm ? `${coveredDm} ${coveredFrom} > ${accPillName}` : `${coveredFrom} > ${accPillName}`;
       } else if (coveredFrom) {
         coveredText = coveredDm ? `${coveredDm} ${coveredFrom}` : coveredFrom;
       } else if (coveredDm) {
         coveredText = `Covered ${coveredDm}`;
       }
+      const coveredTitle = coveredFromFull && accFullName && (coveredFrom !== coveredFromFull || accPillName !== accFullName)
+        ? `Covered by transfer (${coveredFromFull} > ${accFullName})`
+        : 'Covered by transfer';
       const coveredTintAttr = t.coveredByAccountId ? accountTintStyleAttr(db.getAccountColor(t.coveredByAccountId)) : '';
       const coveredHtml = coveredText
-        ? `<span class="covered-pill tabular"${coveredTintAttr} title="Covered by transfer">${escapeHtml(coveredText)}</span>`
+        ? `<span class="covered-pill tabular"${coveredTintAttr} title="${escapeHtml(coveredTitle)}">${escapeHtml(coveredText)}</span>`
         : '';
 
       const catParts = [
@@ -772,14 +783,15 @@
         tbodyId: 'rawAccountsTableBody',
         countId: 'rawAccCount',
         moreBarId: 'rawAccountsMoreBar',
-        emptyColspan: 3,
+        emptyColspan: 4,
         emptyText: 'No accounts',
         renderRow: (a) => {
+          const shortCell = a.shortName ? escapeHtml(a.shortName) : '—';
           const color = db.getAccountColor(a.id);
           const colorCell = color
             ? `<span class="raw-color-swatch" style="background-color:${color}" aria-hidden="true"></span>${escapeHtml(color)}`
             : '—';
-          return `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${formatRawAccount(a.id, a.name)}</td><td class="mono nowrap">${colorCell}</td></tr>`;
+          return `<tr><td class="mono nowrap">${escapeHtml(a.id)}</td><td class="col-wide">${formatRawAccount(a.id, a.name)}</td><td class="nowrap">${shortCell}</td><td class="mono nowrap">${colorCell}</td></tr>`;
         }
       });
       return;
@@ -1659,28 +1671,37 @@
       .map((acc, index) => {
         const isConfirming = confirmingRemoveAccountId === acc.id;
         const color = CPL.db.getAccountColor(acc.id);
+        const shortName = CPL.db.getAccountShortName(acc.id);
         const tintAttr = accountTintStyleAttr(color);
         const reorderHtml = showManualReorder
           ? `<div class="account-reorder-btns">
-              <button type="button" class="btn btn-ghost btn-xs btn-icon" data-action="move-account-up" title="Move up" aria-label="Move ${escapeHtml(acc.name)} up"${index === 0 ? ' disabled' : ''}>↑</button>
-              <button type="button" class="btn btn-ghost btn-xs btn-icon" data-action="move-account-down" title="Move down" aria-label="Move ${escapeHtml(acc.name)} down"${index === ordered.length - 1 ? ' disabled' : ''}>↓</button>
+              <button type="button" class="account-reorder-btn" data-action="move-account-up" title="Move up" aria-label="Move ${escapeHtml(acc.name)} up"${index === 0 ? ' disabled' : ''}>↑</button>
+              <button type="button" class="account-reorder-btn" data-action="move-account-down" title="Move down" aria-label="Move ${escapeHtml(acc.name)} down"${index === ordered.length - 1 ? ' disabled' : ''}>↓</button>
             </div>`
           : '';
         return `
           <div class="manage-item account-manage-item" data-id="${escapeHtml(acc.id)}">
-            <div class="account-manage-left">
-              ${reorderHtml}
-              <span class="manage-account-pill"${tintAttr}>${escapeHtml(acc.name)}</span>
-            </div>
-            <div class="account-manage-right">
-              <div class="account-color-control">
-                <input type="color" class="${color ? '' : 'is-unset'}" data-acc-color value="${color || '#2563eb'}" title="Pick account color" aria-label="${escapeHtml(acc.name)} color picker" />
-                <input type="text" class="vendor-hex-input account-hex-input mono" data-acc-hex value="${escapeHtml(color)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="None" aria-label="${escapeHtml(acc.name)} hex color" />
+            <div class="account-manage-top">
+              <div class="account-manage-left">
+                ${reorderHtml}
+                <span class="manage-account-pill"${tintAttr}>${escapeHtml(acc.name)}</span>
               </div>
               <div class="manage-item-actions">
-                <button type="button" class="btn btn-ghost btn-xs" data-action="clear-account-color" title="Clear account color"${color ? '' : ' hidden'}>Clear</button>
                 <button type="button" class="btn btn-ghost btn-sm" data-action="rename-account">Rename</button>
                 <button type="button" class="btn ${isConfirming ? 'btn-danger-solid' : 'btn-ghost'} btn-sm" data-action="remove-account">${isConfirming ? 'Confirm remove?' : 'Remove'}</button>
+              </div>
+            </div>
+            <div class="account-manage-bottom">
+              <label class="account-short-control">
+                <span>Short</span>
+                <input type="text" class="account-short-input" data-acc-short maxlength="16" value="${escapeHtml(shortName)}" placeholder="e.g. CHK" autocomplete="off" aria-label="${escapeHtml(acc.name)} short form" />
+              </label>
+              <div class="account-color-group">
+                <button type="button" class="btn btn-ghost btn-xs" data-action="clear-account-color" title="Clear account color"${color ? '' : ' hidden'}>Clear</button>
+                <div class="account-color-control">
+                  <input type="color" class="${color ? '' : 'is-unset'}" data-acc-color value="${color || '#2563eb'}" title="Pick account color" aria-label="${escapeHtml(acc.name)} color picker" />
+                  <input type="text" class="vendor-hex-input account-hex-input mono" data-acc-hex value="${escapeHtml(color)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="None" aria-label="${escapeHtml(acc.name)} hex color" />
+                </div>
               </div>
             </div>
           </div>
@@ -1711,6 +1732,20 @@
   const persistAccountColorDebounced = debounce(() => {
     flushAccountColorWrites();
   }, 180);
+
+  function handleAccountShortUpdate(inputEl, { immediate = false } = {}) {
+    const row = inputEl.closest('.account-manage-item');
+    const accId = row?.dataset?.id;
+    const acc = CPL.idx.accountsById.get(accId);
+    if (!acc) return;
+    const clean = String(inputEl.value || '').trim().slice(0, 16);
+    if (immediate) inputEl.value = clean;
+    if ((acc.shortName || '') === clean) return;
+    acc.shortName = clean;
+    pendingAccountColorIds.add(acc.id);
+    if (immediate) flushAccountColorWrites();
+    else persistAccountColorDebounced();
+  }
 
   function applyAccountColor(row, hexColor, { immediate = false } = {}) {
     const accId = row?.dataset?.id;
@@ -2776,6 +2811,15 @@
     $('settingsShowNotesToggle').addEventListener('change', (e) => updateSetting('showNotes', e.target.checked));
     $('quickFullCatToggle').addEventListener('change', (e) => updateSetting('txShowFullCategory', e.target.checked));
     $('settingsFullCatToggle').addEventListener('change', (e) => updateSetting('txShowFullCategory', e.target.checked));
+    const onShortAccountToggle = (e) => {
+      updateSetting(
+        'useShortAccountNames',
+        e.target.checked,
+        e.target.checked ? 'Showing short account names on pills' : 'Showing full account names on pills'
+      );
+    };
+    $('accountsUseShortToggle').addEventListener('change', onShortAccountToggle);
+    $('settingsUseShortAccountsToggle').addEventListener('change', onShortAccountToggle);
     $('settingsSearchAmountsToggle').addEventListener('change', (e) => {
       updateSetting('searchAmounts', e.target.checked, e.target.checked ? 'Search includes amounts' : 'Search excludes amounts');
     });
@@ -2793,17 +2837,19 @@
     $('addAccountForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const val = $('newAccountInput').value.trim();
+      const shortVal = $('newAccountShortInput').value.trim().slice(0, 16);
       if (!val) return;
       if (CPL.state.accounts.some((a) => a.name.toLowerCase() === val.toLowerCase())) {
         showToast('Account already exists');
         return;
       }
       const nextOrder = CPL.state.accounts.reduce((m, a) => Math.max(m, Number(a.sortOrder) || 0), -1) + 1;
-      const rec = { id: generateId('acc'), name: val, color: '', sortOrder: nextOrder };
+      const rec = { id: generateId('acc'), name: val, shortName: shortVal, color: '', sortOrder: nextOrder };
       CPL.state.accounts.push(rec);
       CPL.db.rebuildIndexes();
       const saved = await CPL.db.putRecord('accounts', rec);
       $('newAccountInput').value = '';
+      $('newAccountShortInput').value = '';
       renderManageAccounts();
       renderFilterDropdowns();
       renderAll();
@@ -2811,6 +2857,11 @@
     });
     $('accountSortSelect').addEventListener('change', (e) => setAccountSort(e.target.value));
     $('accountsList').addEventListener('input', (e) => {
+      const shortInp = e.target.closest('input[data-acc-short]');
+      if (shortInp) {
+        handleAccountShortUpdate(shortInp, { immediate: false });
+        return;
+      }
       const colorInp = e.target.closest('input[type="color"][data-acc-color]');
       if (colorInp) {
         handleAccountColorUpdate(colorInp, { immediate: false });
@@ -2820,6 +2871,11 @@
       if (hexInp) handleAccountHexUpdate(hexInp, { commit: false });
     });
     $('accountsList').addEventListener('change', (e) => {
+      const shortInp = e.target.closest('input[data-acc-short]');
+      if (shortInp) {
+        handleAccountShortUpdate(shortInp, { immediate: true });
+        return;
+      }
       const colorInp = e.target.closest('input[type="color"][data-acc-color]');
       if (colorInp) {
         handleAccountColorUpdate(colorInp, { immediate: true });
