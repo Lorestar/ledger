@@ -80,9 +80,9 @@
       query: '',
       accountIds: [],
       includeCovered: true,
-      categoryId: '',
-      subcategoryId: '',
-      budgetId: '',
+      categoryIds: [],
+      subcategoryIds: [],
+      budgetIds: [],
       type: '',
       highlight: '', // '' | 'yes' | 'no'
       dateFrom: '',

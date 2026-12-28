@@ -297,6 +297,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 .filter-field label,
 .filter-field-label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
 .filter-field .input, .filter-field .select { min-height: 36px; font-size: 0.85rem; padding: 6px 10px; }
+.filter-field .budget-combo-input { padding-right: 54px; }
 .filter-accounts-head {
   display: flex;
   flex-wrap: wrap;
@@ -313,6 +314,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.filter-pill-scroll {
+  max-height: 112px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.filter-selected-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 2px;
 }
 .account-filter-pill {
   display: inline-flex;
@@ -479,15 +491,15 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   height: 32px;
   margin-top: 1px;
   border-radius: 50%;
-  border: 1.5px solid #000000;
+  border: 2.25px solid #000000;
   background-color: #ffffff;
   color: #000000;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-size: 0.86rem;
-  font-weight: 700;
+  font-size: 1rem;
+  font-weight: 800;
   line-height: 1;
   user-select: none;
 }
@@ -599,7 +611,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
 .tx-list.density-compact .tx-date-label { font-size: 0.71rem; }
 .tx-list.density-compact .tx-date-meta { font-size: 0.68rem; }
 .tx-list.density-compact .tx-row { padding: 5px 11px; gap: 8px; }
-.tx-list.density-compact .tx-avatar { width: 26px; height: 26px; font-size: 0.75rem; }
+.tx-list.density-compact .tx-avatar { width: 26px; height: 26px; border-width: 2px; font-size: 0.86rem; }
 .tx-list.density-compact .tx-main { gap: 1px; }
 .tx-list.density-compact .tx-desc { font-size: 0.84rem; line-height: 1.24; }
 .tx-list.density-compact .tx-vendor { font-size: 0.74rem; }
@@ -927,6 +939,11 @@ dialog.modal::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.budget-combo-option-check {
+  color: var(--primary);
+  font-weight: 800;
+  margin-right: 4px;
 }
 .budget-combo-option-path {
   font-size: 0.72rem;

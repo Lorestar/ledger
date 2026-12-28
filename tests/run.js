@@ -1585,6 +1585,132 @@ async function run() {
   assert.ok(!elements.budgetListContainer.innerHTML.includes('spend-zero-pill'), 'Standard mode must not show zero-spend pill');
   console.log('✓ Budgets tab zero-spend compact grey pill passed');
 
+  // 4w. Multi-select Category/Sub-category pills, searchable multi-select Budget Item filter & bolder vendor circles
+  const mfCatA = CPL.db.sanitizeCategory({ id: 'cat_mf_a', name: 'Food & Dining', sortOrder: 0 });
+  const mfCatB = CPL.db.sanitizeCategory({ id: 'cat_mf_b', name: 'Transport', sortOrder: 1 });
+  const mfSubA1 = CPL.db.sanitizeSubcategory({ id: 'sub_mf_a1', categoryId: mfCatA.id, name: 'Groceries', sortOrder: 0 });
+  const mfSubA2 = CPL.db.sanitizeSubcategory({ id: 'sub_mf_a2', categoryId: mfCatA.id, name: 'Restaurants', sortOrder: 1 });
+  const mfSubB1 = CPL.db.sanitizeSubcategory({ id: 'sub_mf_b1', categoryId: mfCatB.id, name: 'Vehicle', sortOrder: 0 });
+  const mfBudA1 = CPL.db.sanitizeBudget({ id: 'bud_mf_a1', subcategoryId: mfSubA1.id, accountId: cAcc1.id, name: 'Supermarket', allocCents: 40000, sortOrder: 0 });
+  const mfBudA2 = CPL.db.sanitizeBudget({ id: 'bud_mf_a2', subcategoryId: mfSubA2.id, accountId: cAcc1.id, name: 'Takeaway', allocCents: 15000, sortOrder: 1 });
+  const mfBudB1 = CPL.db.sanitizeBudget({ id: 'bud_mf_b1', subcategoryId: mfSubB1.id, accountId: cAcc2.id, name: 'Fuel & Tolls', allocCents: 20000, sortOrder: 0 });
+  CPL.state.categories = [mfCatA, mfCatB];
+  CPL.state.subcategories = [mfSubA1, mfSubA2, mfSubB1];
+  CPL.state.budgets = [mfBudA1, mfBudA2, mfBudB1];
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({ id: 'tx_mf_a1', date: '2026-12-10', type: 'expense', amountCents: 6000, description: 'Woolies', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA1.id, budgetId: mfBudA1.id }),
+    CPL.db.sanitizeTransaction({ id: 'tx_mf_a2', date: '2026-12-11', type: 'expense', amountCents: 2500, description: 'Thai', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA2.id, budgetId: mfBudA2.id }),
+    CPL.db.sanitizeTransaction({ id: 'tx_mf_b1', date: '2026-12-12', type: 'expense', amountCents: 8000, description: 'Petrol', accountId: cAcc2.id, categoryId: mfCatB.id, subcategoryId: mfSubB1.id, budgetId: mfBudB1.id })
+  ];
+  CPL.db.rebuildIndexes();
+  CPL.app.switchView('transactions', { resetScroll: true });
+  for (const fn of elements.clearFiltersBtn.listeners.click || []) fn({});
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 3);
+
+  // Click multi-select Category pills: Food & Dining -> narrows list & sub-category pills
+  const clickFilterPill = (el, attrName, attrKey, val) => {
+    const target = { dataset: { [attrKey]: val }, closest: (sel) => (sel === `button[${attrName}]` ? target : null) };
+    for (const fn of el.listeners.click || []) fn({ target });
+  };
+  clickFilterPill(elements.filterCategoryPills, 'data-filter-category-id', 'filterCategoryId', mfCatA.id);
+  assert.deepStrictEqual([...CPL.state.filters.categoryIds], [mfCatA.id]);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id).sort(), ['tx_mf_a1', 'tx_mf_a2']);
+  assert.ok(elements.filterSubcategoryPills.innerHTML.includes('Groceries'));
+  assert.ok(!elements.filterSubcategoryPills.innerHTML.includes('Vehicle'), 'Sub-category pills should scope to selected category');
+
+  // Add second Category pill -> matches BOTH categories and reveals Vehicle sub-category with category prefix
+  clickFilterPill(elements.filterCategoryPills, 'data-filter-category-id', 'filterCategoryId', mfCatB.id);
+  assert.deepStrictEqual([...CPL.state.filters.categoryIds], [mfCatA.id, mfCatB.id]);
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 3);
+  assert.ok(elements.filterSubcategoryPills.innerHTML.includes('Transport › Vehicle'));
+  assert.ok(elements.activeFilterChips.innerHTML.includes(`data-filter-id="${mfCatA.id}"`));
+  assert.ok(elements.activeFilterChips.innerHTML.includes(`data-filter-id="${mfCatB.id}"`));
+
+  // Hierarchical narrowing: Category Food + Sub Groceries narrows Food to Groceries while keeping Transport intact
+  clickFilterPill(elements.filterSubcategoryPills, 'data-filter-subcategory-id', 'filterSubcategoryId', mfSubA1.id);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id).sort(), ['tx_mf_a1', 'tx_mf_b1']);
+
+  // Dismiss only Transport chip from #activeFilterChips -> leaves Food narrowed to Groceries (tx_mf_a1 only)
+  const dismissChip = (key, filterId) => {
+    const target = { dataset: { clearFilter: key, filterId }, closest: (sel) => (sel === 'button[data-clear-filter]' ? target : null) };
+    for (const fn of elements.activeFilterChips.listeners.click || []) fn({ target });
+  };
+  dismissChip('categoryId', mfCatB.id);
+  assert.deepStrictEqual([...CPL.state.filters.categoryIds], [mfCatA.id]);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id), ['tx_mf_a1']);
+
+  // Cross-branch union: Food category + Fuel & Tolls budget item (inside Transport) -> matches Food OR Fuel & Tolls
+  clickFilterPill(elements.filterSubcategoryPills, 'data-filter-subcategory-id', 'filterSubcategoryId', '');
+  assert.deepStrictEqual([...CPL.state.filters.subcategoryIds], []);
+
+  // Searchable multi-select Budget Item filter combobox: type "fuel" -> Enter adds Fuel & Tolls
+  elements.filterBudgetItemSearch.value = 'fuel';
+  for (const fn of elements.filterBudgetItemSearch.listeners.input || []) fn({ target: elements.filterBudgetItemSearch });
+  assert.strictEqual(elements.filterBudgetItemMenu.hidden, false, 'Typing in filter budget search must open combobox menu');
+  assert.ok(elements.filterBudgetItemMenu.innerHTML.includes('Fuel &amp; Tolls'));
+  assert.ok(!elements.filterBudgetItemMenu.innerHTML.includes('Supermarket'));
+
+  let filterEnterPrevented = false;
+  for (const fn of elements.filterBudgetItemSearch.listeners.keydown || []) {
+    fn({ key: 'Enter', preventDefault() { filterEnterPrevented = true; }, stopPropagation() {} });
+  }
+  assert.strictEqual(filterEnterPrevented, true);
+  assert.deepStrictEqual([...CPL.state.filters.budgetIds], [mfBudB1.id]);
+  assert.strictEqual(elements.filterBudgetItemSearch.value, '', 'Selecting a filter budget item clears search input for quick multi-select');
+  assert.strictEqual(elements.filterBudgetItemMenu.hidden, false, 'Filter budget menu stays open for selecting multiple items');
+  assert.ok(elements.filterBudgetItemMenu.innerHTML.includes('budget-combo-option-check'), 'Selected item shows checkmark inside menu');
+  assert.strictEqual(elements.filterBudgetSelectedPills.hidden, false);
+  assert.ok(elements.filterBudgetSelectedPills.innerHTML.includes('Fuel &amp; Tolls'));
+  // Food category + Fuel & Tolls budget item -> all 3 transactions match (Food OR Fuel & Tolls)
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 3);
+
+  // Clear Category filter so only Budget Item filter applies, then add Supermarket via click
+  dismissChip('categoryId', mfCatA.id);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id), ['tx_mf_b1']);
+
+  elements.filterBudgetItemSearch.value = 'super';
+  for (const fn of elements.filterBudgetItemSearch.listeners.input || []) fn({ target: elements.filterBudgetItemSearch });
+  assert.ok(elements.filterBudgetItemMenu.innerHTML.includes('Supermarket'));
+  const fOptTarget = { dataset: { budgetId: mfBudA1.id }, closest: (sel) => (sel === 'button[data-budget-id]' ? fOptTarget : null) };
+  for (const fn of elements.filterBudgetItemMenu.listeners.click || []) fn({ target: fOptTarget });
+  assert.deepStrictEqual([...CPL.state.filters.budgetIds], [mfBudB1.id, mfBudA1.id]);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id).sort(), ['tx_mf_a1', 'tx_mf_b1']);
+  assert.ok(elements.activeFilterChips.innerHTML.includes('Budget: Supermarket'));
+  assert.ok(elements.activeFilterChips.innerHTML.includes('Budget: Fuel &amp; Tolls'));
+
+  // Dismiss Supermarket via active filter chip -> leaves only Fuel & Tolls
+  dismissChip('budgetId', mfBudA1.id);
+  assert.deepStrictEqual([...CPL.state.filters.budgetIds], [mfBudB1.id]);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id), ['tx_mf_b1']);
+
+  // Escape closes filter budget menu; Clear button clears remaining selected budget item
+  for (const fn of elements.filterBudgetItemSearch.listeners.keydown || []) {
+    fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  }
+  assert.strictEqual(elements.filterBudgetItemMenu.hidden, true);
+  for (const fn of elements.filterBudgetItemClearBtn.listeners.click || []) fn({});
+  assert.deepStrictEqual([...CPL.state.filters.budgetIds], []);
+  assert.strictEqual(elements.filterBudgetSelectedPills.hidden, true);
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 3);
+
+  // jumpToBucketTransactions populates budgetIds array cleanly for edit-item
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.budgetEdit = { mode: 'edit-item', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id };
+  CPL.budget.jumpToBucketTransactions();
+  assert.deepStrictEqual([...CPL.state.filters.budgetIds], [mfBudA1.id]);
+  assert.deepStrictEqual([...CPL.state.filters.categoryIds], []);
+  assert.deepStrictEqual([...CPL.state.filters.subcategoryIds], []);
+  assert.deepStrictEqual(Array.from(CPL.app.getFilteredTransactions(), (t) => t.id), ['tx_mf_a1']);
+
+  // Vendor circle CSS has thicker border and bigger bold letter
+  const avatarCss = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+  const avatarBlock = avatarCss.slice(avatarCss.indexOf('.tx-avatar {'), avatarCss.indexOf('}', avatarCss.indexOf('.tx-avatar {')) + 1);
+  assert.ok(avatarBlock.includes('border: 2.25px solid #000000'), 'Vendor circle must have thicker 2.25px border');
+  assert.ok(avatarBlock.includes('font-size: 1rem'), 'Vendor circle must have bigger 1rem letter');
+  assert.ok(avatarBlock.includes('font-weight: 800'), 'Vendor circle must have extra-bold 800 letter');
+  assert.ok(avatarCss.includes('.tx-list.density-compact .tx-avatar { width: 26px; height: 26px; border-width: 2px; font-size: 0.86rem; }'), 'Compact vendor circle must scale border & letter cleanly');
+  console.log('✓ Multi-select Category/Sub-category/Budget Item autofill filters & bolder vendor circle passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

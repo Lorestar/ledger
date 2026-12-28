@@ -180,17 +180,36 @@
               <option value="no">Not highlighted</option>
             </select>
           </div>
-          <div class="filter-field">
-            <label for="filterCategory">Category</label>
-            <select id="filterCategory" class="select"></select>
-          </div>
-          <div class="filter-field">
-            <label for="filterSubcategory">Sub-category</label>
-            <select id="filterSubcategory" class="select"></select>
+          <div class="filter-field filter-field-full">
+            <span class="filter-field-label" id="filterCategoriesLabel">Categories</span>
+            <div id="filterCategoryPills" class="filter-account-pills filter-pill-scroll" role="group" aria-labelledby="filterCategoriesLabel"></div>
           </div>
           <div class="filter-field filter-field-full">
-            <label for="filterBudgetItem">Budget Item</label>
-            <select id="filterBudgetItem" class="select"></select>
+            <span class="filter-field-label" id="filterSubcategoriesLabel">Sub-categories</span>
+            <div id="filterSubcategoryPills" class="filter-account-pills filter-pill-scroll" role="group" aria-labelledby="filterSubcategoriesLabel"></div>
+          </div>
+          <div class="filter-field filter-field-full">
+            <label for="filterBudgetItemSearch">Budget Items</label>
+            <div id="filterBudgetSelectedPills" class="filter-selected-pills" hidden></div>
+            <div id="filterBudgetCombo" class="budget-combo">
+              <div class="budget-combo-input-wrap">
+                <input
+                  id="filterBudgetItemSearch"
+                  type="text"
+                  class="input budget-combo-input"
+                  placeholder="Type to search and add budget items..."
+                  autocomplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="filterBudgetItemMenu"
+                  aria-haspopup="listbox"
+                />
+                <button type="button" id="filterBudgetItemClearBtn" class="budget-combo-clear" aria-label="Clear budget item filter" title="Clear budget item filter" hidden>✕</button>
+                <button type="button" id="filterBudgetItemToggleBtn" class="budget-combo-toggle" aria-label="Show budget items" tabindex="-1">▾</button>
+              </div>
+              <div id="filterBudgetItemMenu" class="budget-combo-menu" role="listbox" aria-multiselectable="true" hidden></div>
+            </div>
           </div>
           <div class="filter-field">
             <label for="filterDateFrom">From date</label>
@@ -983,7 +1002,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.21.3</span>
+              <span id="aboutVersion" class="tabular mono">v2.22.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

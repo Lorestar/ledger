@@ -1793,9 +1793,9 @@
       query: '',
       accountIds: [],
       includeCovered: true,
-      categoryId: ctx.catId || '',
-      subcategoryId: ctx.mode === 'edit-sub' || ctx.mode === 'edit-item' ? (ctx.subId || '') : '',
-      budgetId: ctx.mode === 'edit-item' ? (ctx.budgetId || '') : '',
+      categoryIds: ctx.mode === 'edit-cat' && ctx.catId ? [ctx.catId] : [],
+      subcategoryIds: ctx.mode === 'edit-sub' && ctx.subId ? [ctx.subId] : [],
+      budgetIds: ctx.mode === 'edit-item' && ctx.budgetId ? [ctx.budgetId] : [],
       type: '',
       highlight: '',
       dateFrom: from,
@@ -1803,6 +1803,7 @@
     };
     state.txVisibleLimit = CPL.config.PAGE_SIZE;
     $('searchInput').value = '';
+    $('filterBudgetItemSearch').value = '';
     $('filterType').value = '';
     $('filterHighlight').value = '';
     $('filterDateFrom').value = from;

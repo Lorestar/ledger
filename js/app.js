@@ -68,9 +68,9 @@
       query,
       accountIds = [],
       includeCovered = true,
-      categoryId,
-      subcategoryId,
-      budgetId,
+      categoryIds = [],
+      subcategoryIds = [],
+      budgetIds = [],
       type,
       highlight,
       dateFrom,
@@ -80,12 +80,55 @@
     const searchAmounts = Boolean(state.settings.searchAmounts);
     const curSym = (state.settings.currency || '$').toLowerCase();
     const accKey = accountIds.length ? [...accountIds].sort().join(',') : '';
-    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accKey}|${includeCovered ? 1 : 0}|${categoryId}|${subcategoryId}|${budgetId}|${type}|${highlight}|${dateFrom}|${dateTo}`;
+    const catKey = categoryIds.length ? [...categoryIds].sort().join(',') : '';
+    const subKey = subcategoryIds.length ? [...subcategoryIds].sort().join(',') : '';
+    const budKey = budgetIds.length ? [...budgetIds].sort().join(',') : '';
+    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accKey}|${includeCovered ? 1 : 0}|${catKey}|${subKey}|${budKey}|${type}|${highlight}|${dateFrom}|${dateTo}`;
     if (filteredTxCache.key === cacheKey && filteredTxCache.value) {
       return filteredTxCache.value;
     }
 
     const accSet = accountIds.length ? new Set(accountIds) : null;
+    const catSet = categoryIds.length ? new Set(categoryIds) : null;
+    const subSet = subcategoryIds.length ? new Set(subcategoryIds) : null;
+    const budSet = budgetIds.length ? new Set(budgetIds) : null;
+    const hasHierarchyFilter = Boolean(catSet || subSet || budSet);
+    let activeCats = null;
+    let activeSubs = null;
+    if (hasHierarchyFilter) {
+      const narrowedCats = new Set();
+      const narrowedSubs = new Set();
+      if (subSet) {
+        for (const sId of subSet) {
+          const sub = idx.subcategoriesById.get(sId);
+          if (sub && sub.categoryId) narrowedCats.add(sub.categoryId);
+        }
+      }
+      if (budSet) {
+        for (const bId of budSet) {
+          const bud = idx.budgetsById.get(bId);
+          if (!bud || !bud.subcategoryId) continue;
+          narrowedSubs.add(bud.subcategoryId);
+          const sub = idx.subcategoriesById.get(bud.subcategoryId);
+          if (sub && sub.categoryId) narrowedCats.add(sub.categoryId);
+        }
+      }
+      if (catSet) {
+        activeCats = new Set();
+        for (const cId of catSet) {
+          if (!narrowedCats.has(cId)) activeCats.add(cId);
+        }
+        if (!activeCats.size) activeCats = null;
+      }
+      if (subSet) {
+        activeSubs = new Set();
+        for (const sId of subSet) {
+          if (!narrowedSubs.has(sId)) activeSubs.add(sId);
+        }
+        if (!activeSubs.size) activeSubs = null;
+      }
+    }
+
     const includeAmounts = searchAmounts && /\d/.test(q);
     const cleanNumQ = includeAmounts
       ? q.replaceAll(curSym, '').replace(/[,$\s]/g, '')
@@ -98,9 +141,12 @@
         const matchCovered = includeCovered && Boolean(t.coveredByAccountId) && accSet.has(t.coveredByAccountId);
         if (!matchDirect && !matchCovered) continue;
       }
-      if (categoryId && t.categoryId !== categoryId) continue;
-      if (subcategoryId && t.subcategoryId !== subcategoryId) continue;
-      if (budgetId && t.budgetId !== budgetId) continue;
+      if (hasHierarchyFilter) {
+        const matchBud = Boolean(budSet && t.budgetId && budSet.has(t.budgetId));
+        const matchSub = Boolean(activeSubs && t.subcategoryId && activeSubs.has(t.subcategoryId));
+        const matchCat = Boolean(activeCats && t.categoryId && activeCats.has(t.categoryId));
+        if (!matchBud && !matchSub && !matchCat) continue;
+      }
       if (type && t.type !== type) continue;
       if (highlight === 'yes' && !t.highlighted) continue;
       if (highlight === 'no' && t.highlighted) continue;
@@ -134,12 +180,19 @@
   function getActiveFilterCount() {
     const f = CPL.state.filters;
     const accCount = Array.isArray(f.accountIds) ? f.accountIds.length : 0;
-    return accCount + [f.categoryId, f.subcategoryId, f.budgetId, f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
+    const catCount = Array.isArray(f.categoryIds) ? f.categoryIds.length : 0;
+    const subCount = Array.isArray(f.subcategoryIds) ? f.subcategoryIds.length : 0;
+    const budCount = Array.isArray(f.budgetIds) ? f.budgetIds.length : 0;
+    return accCount + catCount + subCount + budCount + [f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
   }
 
   // -------------------------------------------------------------------------
-  // 2. Cascading ID-Backed Filter & Form Dropdowns
+  // 2. Multi-Select Filter Controls & Searchable Budget Item Filter Combobox
   // -------------------------------------------------------------------------
+  let filterBudgetComboOpen = false;
+  let filterBudgetComboItems = [];
+  let filterBudgetComboActiveIdx = -1;
+
   function renderFilterAccountPills() {
     const { state, idx, db } = CPL;
     const validIds = (state.filters.accountIds || []).filter((id) => idx.accountsById.has(id));
@@ -165,52 +218,264 @@
     container.innerHTML = allBtn + accBtns;
   }
 
-  function renderFilterDropdowns() {
+  function renderFilterCategoryPills() {
+    const { state, idx } = CPL;
+    const validIds = (state.filters.categoryIds || []).filter((id) => idx.categoriesById.has(id));
+    state.filters.categoryIds = validIds;
+    const selectedSet = new Set(validIds);
+
+    const container = $('filterCategoryPills');
+    if (!container) return;
+    const allSelected = selectedSet.size === 0;
+    const allBtn = `<button type="button" class="account-filter-pill${allSelected ? ' is-selected' : ''}" data-filter-category-id="" aria-pressed="${allSelected}">All</button>`;
+    const catBtns = state.categories
+      .map((c) => {
+        const active = selectedSet.has(c.id);
+        const checkHtml = active ? '<span class="account-filter-check" aria-hidden="true">✓</span>' : '';
+        return `<button type="button" class="account-filter-pill${active ? ' is-selected' : ''}" data-filter-category-id="${escapeHtml(c.id)}" aria-pressed="${active}">${checkHtml}${escapeHtml(c.name)}</button>`;
+      })
+      .join('');
+    container.innerHTML = allBtn + catBtns;
+  }
+
+  function renderFilterSubcategoryPills() {
+    const { state, idx, db } = CPL;
+    const validIds = (state.filters.subcategoryIds || []).filter((id) => idx.subcategoriesById.has(id));
+    state.filters.subcategoryIds = validIds;
+    const selectedSet = new Set(validIds);
+    const catIds = state.filters.categoryIds || [];
+    const catSet = new Set(catIds);
+
+    const container = $('filterSubcategoryPills');
+    if (!container) return;
+
+    const visibleSubs = catSet.size
+      ? state.subcategories.filter((s) => catSet.has(s.categoryId) || selectedSet.has(s.id))
+      : state.subcategories;
+
+    const singleCatId = catIds.length === 1 ? catIds[0] : '';
+    const allSelected = selectedSet.size === 0;
+    const allBtn = `<button type="button" class="account-filter-pill${allSelected ? ' is-selected' : ''}" data-filter-subcategory-id="" aria-pressed="${allSelected}">All</button>`;
+    const subBtns = visibleSubs
+      .map((s) => {
+        const active = selectedSet.has(s.id);
+        const checkHtml = active ? '<span class="account-filter-check" aria-hidden="true">✓</span>' : '';
+        const label = singleCatId && s.categoryId === singleCatId
+          ? s.name
+          : `${db.getCategoryName(s.categoryId)} › ${s.name}`;
+        return `<button type="button" class="account-filter-pill${active ? ' is-selected' : ''}" data-filter-subcategory-id="${escapeHtml(s.id)}" aria-pressed="${active}">${checkHtml}${escapeHtml(label)}</button>`;
+      })
+      .join('');
+    container.innerHTML = allBtn + subBtns;
+  }
+
+  function syncFilterBudgetClearBtn() {
+    const clearBtn = $('filterBudgetItemClearBtn');
+    if (!clearBtn) return;
+    const hasQuery = Boolean(($('filterBudgetItemSearch')?.value || '').trim());
+    const hasSelected = Boolean((CPL.state.filters.budgetIds || []).length);
+    clearBtn.hidden = !hasQuery && !hasSelected;
+  }
+
+  function renderFilterBudgetSelectedPills() {
+    const { state, idx, db } = CPL;
+    const validIds = (state.filters.budgetIds || []).filter((id) => idx.budgetsById.has(id));
+    state.filters.budgetIds = validIds;
+
+    const hasAnyBudgets = state.budgets.length > 0;
+    const searchEl = $('filterBudgetItemSearch');
+    if (searchEl) {
+      searchEl.disabled = !hasAnyBudgets;
+      searchEl.placeholder = hasAnyBudgets
+        ? (validIds.length ? 'Type to add another budget item...' : 'Type to search and add budget items...')
+        : 'No budget items yet';
+    }
+    const toggleBtn = $('filterBudgetItemToggleBtn');
+    if (toggleBtn) toggleBtn.disabled = !hasAnyBudgets;
+    syncFilterBudgetClearBtn();
+
+    const container = $('filterBudgetSelectedPills');
+    if (!container) return;
+    if (!validIds.length) {
+      container.hidden = true;
+      container.innerHTML = '';
+      return;
+    }
+    container.hidden = false;
+    const selectedSet = new Set(validIds);
+    container.innerHTML = state.budgets
+      .filter((b) => selectedSet.has(b.id))
+      .map((b) => {
+        const tintAttr = accountTintStyleAttr(b.accountId ? db.getAccountColor(b.accountId) : '');
+        return `<button type="button" class="filter-chip"${tintAttr} data-remove-filter-budget-id="${escapeHtml(b.id)}" title="Remove budget item filter">${escapeHtml(b.name)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`;
+      })
+      .join('');
+  }
+
+  function getFilteredFilterBudgetComboSections(rawQuery) {
     const { state } = CPL;
-    renderFilterAccountPills();
-    state.filters.categoryId = setSelectOptions(
-      $('filterCategory'),
-      state.categories.map((c) => ({ value: c.id, label: c.name })),
-      { emptyLabel: 'All categories', value: state.filters.categoryId }
-    );
-    renderFilterSubcategoryDropdown();
-  }
+    const all = getAllTxBudgetComboEntries();
+    const selCatSet = new Set(state.filters.categoryIds || []);
+    const selSubSet = new Set(state.filters.subcategoryIds || []);
+    const q = String(rawQuery || '').trim().toLowerCase();
 
-  function renderFilterSubcategoryDropdown() {
-    const { state, db } = CPL;
-    const catId = state.filters.categoryId;
-    const subs = catId ? db.getSubcategoriesForCat(catId) : state.subcategories;
-    const opts = subs.map((s) => ({
-      value: s.id,
-      label: catId ? s.name : `${db.getCategoryName(s.categoryId)} › ${s.name}`
-    }));
-    state.filters.subcategoryId = setSelectOptions($('filterSubcategory'), opts, {
-      emptyLabel: 'All sub-categories',
-      value: state.filters.subcategoryId
-    });
-    renderFilterBudgetItemDropdown();
-  }
+    const inScope = (e) => {
+      if (selSubSet.size) return selSubSet.has(e.subId) || (selCatSet.size > 0 && selCatSet.has(e.catId));
+      if (selCatSet.size) return selCatSet.has(e.catId);
+      return false;
+    };
 
-  function renderFilterBudgetItemDropdown() {
-    const { state, db } = CPL;
-    const { categoryId, subcategoryId } = state.filters;
-    let budgets;
-    if (subcategoryId) {
-      budgets = db.getBudgetsForSub(subcategoryId);
-    } else if (categoryId) {
-      budgets = db.getSubcategoriesForCat(categoryId).flatMap((s) => db.getBudgetsForSub(s.id));
-    } else {
-      budgets = state.budgets;
+    if (!q) {
+      if (selSubSet.size || selCatSet.size) {
+        const primary = all.filter(inScope);
+        const rest = all.filter((e) => !inScope(e));
+        if (primary.length && rest.length) {
+          return [
+            { label: selSubSet.size ? 'In selected sub-categories' : 'In selected categories', items: primary },
+            { label: 'All other budget items', items: rest }
+          ];
+        }
+      }
+      return [{ label: '', items: all }];
     }
 
-    const opts = budgets.map((b) => ({
-      value: b.id,
-      label: subcategoryId ? b.name : `${db.getSubcategoryName(b.subcategoryId)} › ${b.name}`
-    }));
-    state.filters.budgetId = setSelectOptions($('filterBudgetItem'), opts, {
-      emptyLabel: 'All budget items',
-      value: state.filters.budgetId
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const ranked = [];
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      const nameL = e.name.toLowerCase();
+      const pathL = `${e.catName} ${e.subName} ${e.name}`.toLowerCase();
+      if (!tokens.every((tok) => pathL.includes(tok))) continue;
+      let rank = 5;
+      if (nameL === q) rank = 0;
+      else if (nameL.startsWith(q)) rank = 1;
+      else if (nameL.split(/[\s\-/&]+/).some((w) => w.startsWith(q))) rank = 2;
+      else if (nameL.includes(q)) rank = 3;
+      else if (tokens.every((tok) => nameL.includes(tok))) rank = 4;
+      const scopeBoost = inScope(e) ? 0 : 1;
+      ranked.push({ entry: e, rank, scopeBoost, idx: i });
+    }
+    ranked.sort((a, b) => a.rank - b.rank || a.scopeBoost - b.scopeBoost || a.idx - b.idx);
+    return [{ label: '', items: ranked.map((r) => r.entry) }];
+  }
+
+  function updateFilterBudgetComboActiveUI() {
+    const menu = $('filterBudgetItemMenu');
+    if (!menu) return;
+    menu.querySelectorAll('button[data-combo-idx]').forEach((btn) => {
+      const active = Number(btn.dataset.comboIdx) === filterBudgetComboActiveIdx;
+      btn.classList.toggle('is-active', active);
+      if (active && typeof btn.scrollIntoView === 'function') {
+        btn.scrollIntoView({ block: 'nearest' });
+      }
     });
+  }
+
+  function renderFilterBudgetComboMenu(rawQuery = '') {
+    const menu = $('filterBudgetItemMenu');
+    if (!menu) return;
+    const sections = getFilteredFilterBudgetComboSections(rawQuery);
+    const flat = [];
+    for (const sec of sections) flat.push(...sec.items);
+    filterBudgetComboItems = flat;
+
+    const selectedSet = new Set(CPL.state.filters.budgetIds || []);
+    if (!flat.length) {
+      filterBudgetComboActiveIdx = -1;
+      menu.innerHTML = '<div class="budget-combo-empty">No matching budget items</div>';
+      return;
+    }
+
+    filterBudgetComboActiveIdx = String(rawQuery || '').trim() ? 0 : -1;
+
+    let flatIdx = 0;
+    const parts = [];
+    for (const sec of sections) {
+      if (!sec.items.length) continue;
+      if (sec.label) {
+        parts.push(`<div class="budget-combo-group-label">${escapeHtml(sec.label)}</div>`);
+      }
+      for (const e of sec.items) {
+        const isSelected = selectedSet.has(e.id);
+        const isActive = flatIdx === filterBudgetComboActiveIdx;
+        const checkHtml = isSelected ? '<span class="budget-combo-option-check" aria-hidden="true">✓</span>' : '';
+        const accHtml = e.accountName
+          ? `<span class="budget-combo-option-acc"${accountTintStyleAttr(e.accountColor)}>${escapeHtml(e.accountName)}</span>`
+          : '';
+        parts.push(`
+          <button
+            type="button"
+            class="budget-combo-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
+            role="option"
+            aria-selected="${isSelected}"
+            data-budget-id="${escapeHtml(e.id)}"
+            data-combo-idx="${flatIdx}"
+          >
+            <span class="budget-combo-option-main">
+              <span class="budget-combo-option-name">${checkHtml}${escapeHtml(e.name)}</span>
+              <span class="budget-combo-option-path">${escapeHtml(e.catName)} › ${escapeHtml(e.subName)}</span>
+            </span>
+            ${accHtml}
+          </button>
+        `);
+        flatIdx++;
+      }
+    }
+    menu.innerHTML = parts.join('');
+  }
+
+  function openFilterBudgetCombo({ useInputValue = true } = {}) {
+    if (!CPL.state.budgets.length) return;
+    filterBudgetComboOpen = true;
+    const searchEl = $('filterBudgetItemSearch');
+    const menu = $('filterBudgetItemMenu');
+    const q = useInputValue && searchEl ? searchEl.value : '';
+    renderFilterBudgetComboMenu(q);
+    if (menu) menu.hidden = false;
+    if (searchEl) searchEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeFilterBudgetCombo() {
+    filterBudgetComboOpen = false;
+    filterBudgetComboItems = [];
+    filterBudgetComboActiveIdx = -1;
+    const menu = $('filterBudgetItemMenu');
+    if (menu) {
+      menu.hidden = true;
+      menu.innerHTML = '';
+    }
+    const searchEl = $('filterBudgetItemSearch');
+    if (searchEl) searchEl.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleFilterBudgetItem(budgetId, { keepOpen = true } = {}) {
+    if (!budgetId || !CPL.idx.budgetsById.has(budgetId)) return;
+    const curr = Array.isArray(CPL.state.filters.budgetIds) ? CPL.state.filters.budgetIds : [];
+    if (curr.includes(budgetId)) {
+      CPL.state.filters.budgetIds = curr.filter((id) => id !== budgetId);
+    } else {
+      CPL.state.filters.budgetIds = [...curr, budgetId];
+    }
+    const searchEl = $('filterBudgetItemSearch');
+    if (searchEl) searchEl.value = '';
+    renderFilterBudgetSelectedPills();
+    if (keepOpen && filterBudgetComboOpen) {
+      renderFilterBudgetComboMenu('');
+    } else {
+      closeFilterBudgetCombo();
+    }
+    CPL.state.txVisibleLimit = PAGE_SIZE;
+    renderAll();
+  }
+
+  function renderFilterDropdowns() {
+    renderFilterAccountPills();
+    renderFilterCategoryPills();
+    renderFilterSubcategoryPills();
+    renderFilterBudgetSelectedPills();
+    if (filterBudgetComboOpen) {
+      renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
+    }
   }
 
   let sortedTxCache = { version: -1, value: null };
@@ -295,7 +560,7 @@
       if (!selectedAccSet.has(acc.id)) continue;
       chips.push({
         key: 'accountId',
-        accountId: acc.id,
+        filterId: acc.id,
         label: `Account: ${acc.name}`,
         styleAttr: accountTintStyleAttr(db.getAccountColor(acc.id))
       });
@@ -306,9 +571,27 @@
     if (f.type) chips.push({ key: 'type', label: f.type === 'income' ? 'Type: Income' : 'Type: Expenses' });
     if (f.highlight === 'yes') chips.push({ key: 'highlight', label: '⚑ Highlighted' });
     else if (f.highlight === 'no') chips.push({ key: 'highlight', label: 'Not highlighted' });
-    if (f.categoryId) chips.push({ key: 'categoryId', label: `Category: ${db.getCategoryName(f.categoryId) || f.categoryId}` });
-    if (f.subcategoryId) chips.push({ key: 'subcategoryId', label: `Sub: ${db.getSubcategoryName(f.subcategoryId) || f.subcategoryId}` });
-    if (f.budgetId) chips.push({ key: 'budgetId', label: `Budget: ${db.getBudgetName(f.budgetId) || f.budgetId}` });
+
+    const selectedCatSet = new Set(Array.isArray(f.categoryIds) ? f.categoryIds : []);
+    for (const cat of state.categories) {
+      if (!selectedCatSet.has(cat.id)) continue;
+      chips.push({ key: 'categoryId', filterId: cat.id, label: `Category: ${cat.name}` });
+    }
+    const selectedSubSet = new Set(Array.isArray(f.subcategoryIds) ? f.subcategoryIds : []);
+    for (const sub of state.subcategories) {
+      if (!selectedSubSet.has(sub.id)) continue;
+      chips.push({ key: 'subcategoryId', filterId: sub.id, label: `Sub: ${sub.name}` });
+    }
+    const selectedBudSet = new Set(Array.isArray(f.budgetIds) ? f.budgetIds : []);
+    for (const bud of state.budgets) {
+      if (!selectedBudSet.has(bud.id)) continue;
+      chips.push({
+        key: 'budgetId',
+        filterId: bud.id,
+        label: `Budget: ${bud.name}`,
+        styleAttr: accountTintStyleAttr(bud.accountId ? db.getAccountColor(bud.accountId) : '')
+      });
+    }
     if (f.dateFrom) chips.push({ key: 'dateFrom', label: `From: ${formatDate(f.dateFrom)}` });
     if (f.dateTo) chips.push({ key: 'dateTo', label: `To: ${formatDate(f.dateTo)}` });
 
@@ -325,8 +608,12 @@
       : '';
     el.innerHTML = chips
       .map((c) => {
-        const accAttr = c.accountId ? ` data-account-id="${escapeHtml(c.accountId)}"` : '';
-        return `<button type="button" class="filter-chip"${c.styleAttr || ''} data-clear-filter="${c.key}"${accAttr} title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`;
+        const idAttr = c.filterId
+          ? (c.key === 'accountId'
+            ? ` data-account-id="${escapeHtml(c.filterId)}"`
+            : ` data-filter-id="${escapeHtml(c.filterId)}"`)
+          : '';
+        return `<button type="button" class="filter-chip"${c.styleAttr || ''} data-clear-filter="${c.key}"${idAttr} title="Remove filter">${escapeHtml(c.label)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`;
       })
       .join('') + clearAllHtml;
   }
@@ -2403,20 +2690,18 @@
 
   function clearFilters() {
     CPL.state.filters = {
-      query: '', accountIds: [], includeCovered: true, categoryId: '', subcategoryId: '', budgetId: '',
+      query: '', accountIds: [], includeCovered: true, categoryIds: [], subcategoryIds: [], budgetIds: [],
       type: '', highlight: '', dateFrom: '', dateTo: ''
     };
     CPL.state.txVisibleLimit = PAGE_SIZE;
     $('searchInput').value = '';
-    $('filterCategory').value = '';
-    $('filterSubcategory').value = '';
-    $('filterBudgetItem').value = '';
+    $('filterBudgetItemSearch').value = '';
     $('filterType').value = '';
     $('filterHighlight').value = '';
     $('filterDateFrom').value = '';
     $('filterDateTo').value = '';
-    renderFilterAccountPills();
-    renderFilterSubcategoryDropdown();
+    closeFilterBudgetCombo();
+    renderFilterDropdowns();
     renderAll();
   }
 
@@ -2740,7 +3025,7 @@
       }
       const f = CPL.state.filters;
       if (key === 'accountId') {
-        const targetId = chip.dataset.accountId || '';
+        const targetId = chip.dataset.accountId || chip.dataset.filterId || '';
         f.accountIds = targetId
           ? (f.accountIds || []).filter((id) => id !== targetId)
           : [];
@@ -2749,22 +3034,32 @@
         f.includeCovered = true;
         $('filterIncludeCovered').checked = true;
       } else if (key === 'categoryId') {
-        f.categoryId = '';
-        f.subcategoryId = '';
-        f.budgetId = '';
-        $('filterCategory').value = '';
-        renderFilterSubcategoryDropdown();
+        const targetId = chip.dataset.filterId || '';
+        f.categoryIds = targetId
+          ? (f.categoryIds || []).filter((id) => id !== targetId)
+          : [];
+        renderFilterCategoryPills();
+        renderFilterSubcategoryPills();
+        if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
       } else if (key === 'subcategoryId') {
-        f.subcategoryId = '';
-        f.budgetId = '';
-        $('filterSubcategory').value = '';
-        renderFilterBudgetItemDropdown();
+        const targetId = chip.dataset.filterId || '';
+        f.subcategoryIds = targetId
+          ? (f.subcategoryIds || []).filter((id) => id !== targetId)
+          : [];
+        renderFilterSubcategoryPills();
+        if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
+      } else if (key === 'budgetId') {
+        const targetId = chip.dataset.filterId || '';
+        f.budgetIds = targetId
+          ? (f.budgetIds || []).filter((id) => id !== targetId)
+          : [];
+        renderFilterBudgetSelectedPills();
+        if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
       } else {
         f[key] = '';
         const elMap = {
           type: 'filterType',
           highlight: 'filterHighlight',
-          budgetId: 'filterBudgetItem',
           dateFrom: 'filterDateFrom',
           dateTo: 'filterDateTo'
         };
@@ -2778,6 +3073,7 @@
       const panel = $('filtersPanel');
       panel.hidden = !panel.hidden;
       $('toggleFiltersBtn').setAttribute('aria-expanded', String(!panel.hidden));
+      if (panel.hidden) closeFilterBudgetCombo();
     });
 
     $('filterAccountPills').addEventListener('click', (e) => {
@@ -2802,8 +3098,152 @@
       renderAll();
     });
 
+    $('filterCategoryPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter-category-id]');
+      if (!btn) return;
+      const catId = btn.dataset.filterCategoryId || '';
+      const curr = Array.isArray(CPL.state.filters.categoryIds) ? CPL.state.filters.categoryIds : [];
+      if (!catId) {
+        CPL.state.filters.categoryIds = [];
+      } else if (curr.includes(catId)) {
+        CPL.state.filters.categoryIds = curr.filter((id) => id !== catId);
+      } else {
+        CPL.state.filters.categoryIds = [...curr, catId];
+      }
+      renderFilterCategoryPills();
+      renderFilterSubcategoryPills();
+      if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderAll();
+    });
+
+    $('filterSubcategoryPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-filter-subcategory-id]');
+      if (!btn) return;
+      const subId = btn.dataset.filterSubcategoryId || '';
+      const curr = Array.isArray(CPL.state.filters.subcategoryIds) ? CPL.state.filters.subcategoryIds : [];
+      if (!subId) {
+        CPL.state.filters.subcategoryIds = [];
+      } else if (curr.includes(subId)) {
+        CPL.state.filters.subcategoryIds = curr.filter((id) => id !== subId);
+      } else {
+        CPL.state.filters.subcategoryIds = [...curr, subId];
+      }
+      renderFilterSubcategoryPills();
+      if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderAll();
+    });
+
+    $('filterBudgetSelectedPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-remove-filter-budget-id]');
+      if (!btn) return;
+      const budgetId = btn.dataset.removeFilterBudgetId || '';
+      if (!budgetId) return;
+      CPL.state.filters.budgetIds = (CPL.state.filters.budgetIds || []).filter((id) => id !== budgetId);
+      renderFilterBudgetSelectedPills();
+      if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
+      CPL.state.txVisibleLimit = PAGE_SIZE;
+      renderAll();
+    });
+
+    const filterBudgetSearch = $('filterBudgetItemSearch');
+    const filterBudgetMenu = $('filterBudgetItemMenu');
+    const filterBudgetCombo = $('filterBudgetCombo');
+
+    filterBudgetSearch.addEventListener('focus', () => {
+      if (!filterBudgetComboOpen) openFilterBudgetCombo({ useInputValue: true });
+    });
+    filterBudgetSearch.addEventListener('click', () => {
+      if (!filterBudgetComboOpen) openFilterBudgetCombo({ useInputValue: true });
+    });
+    filterBudgetSearch.addEventListener('input', () => {
+      syncFilterBudgetClearBtn();
+      openFilterBudgetCombo({ useInputValue: true });
+    });
+    filterBudgetSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!filterBudgetComboOpen) {
+          openFilterBudgetCombo({ useInputValue: true });
+          return;
+        }
+        if (filterBudgetComboItems.length) {
+          filterBudgetComboActiveIdx = (filterBudgetComboActiveIdx + 1) % filterBudgetComboItems.length;
+          updateFilterBudgetComboActiveUI();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!filterBudgetComboOpen) {
+          openFilterBudgetCombo({ useInputValue: true });
+          return;
+        }
+        if (filterBudgetComboItems.length) {
+          filterBudgetComboActiveIdx = filterBudgetComboActiveIdx <= 0 ? filterBudgetComboItems.length - 1 : filterBudgetComboActiveIdx - 1;
+          updateFilterBudgetComboActiveUI();
+        }
+      } else if (e.key === 'Enter') {
+        if (filterBudgetComboOpen && filterBudgetComboItems.length) {
+          e.preventDefault();
+          const chosen = filterBudgetComboItems[filterBudgetComboActiveIdx >= 0 ? filterBudgetComboActiveIdx : 0];
+          if (chosen) toggleFilterBudgetItem(chosen.id, { keepOpen: true });
+        }
+      } else if (e.key === 'Escape') {
+        if (filterBudgetComboOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeFilterBudgetCombo();
+        }
+      } else if (e.key === 'Tab') {
+        if (filterBudgetComboOpen) closeFilterBudgetCombo();
+      }
+    });
+    filterBudgetMenu.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.budget-combo-option')) e.preventDefault();
+    });
+    filterBudgetMenu.addEventListener('click', (e) => {
+      const opt = e.target.closest('button[data-budget-id]');
+      if (!opt) return;
+      toggleFilterBudgetItem(opt.dataset.budgetId, { keepOpen: true });
+    });
+    $('filterBudgetItemClearBtn').addEventListener('mousedown', (e) => e.preventDefault());
+    $('filterBudgetItemClearBtn').addEventListener('click', () => {
+      if (filterBudgetSearch.value.trim()) {
+        filterBudgetSearch.value = '';
+        syncFilterBudgetClearBtn();
+        filterBudgetSearch.focus({ preventScroll: true });
+        openFilterBudgetCombo({ useInputValue: false });
+      } else if ((CPL.state.filters.budgetIds || []).length) {
+        CPL.state.filters.budgetIds = [];
+        renderFilterBudgetSelectedPills();
+        if (filterBudgetComboOpen) renderFilterBudgetComboMenu('');
+        CPL.state.txVisibleLimit = PAGE_SIZE;
+        renderAll();
+      }
+    });
+    $('filterBudgetItemToggleBtn').addEventListener('mousedown', (e) => e.preventDefault());
+    $('filterBudgetItemToggleBtn').addEventListener('click', () => {
+      if (filterBudgetComboOpen) {
+        closeFilterBudgetCombo();
+      } else {
+        filterBudgetSearch.focus({ preventScroll: true });
+        openFilterBudgetCombo({ useInputValue: true });
+      }
+    });
+    filterBudgetCombo.addEventListener('focusout', (e) => {
+      if (filterBudgetComboOpen && e.relatedTarget && !filterBudgetCombo.contains(e.relatedTarget)) {
+        closeFilterBudgetCombo();
+      }
+    });
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('pointerdown', (e) => {
+        if (filterBudgetComboOpen && !filterBudgetCombo.contains(e.target)) {
+          closeFilterBudgetCombo();
+        }
+      });
+    }
+
     for (const [id, key] of [
-      ['filterBudgetItem', 'budgetId'],
       ['filterType', 'type'],
       ['filterHighlight', 'highlight'],
       ['filterDateFrom', 'dateFrom'],
@@ -2820,18 +3260,6 @@
       CPL.state.filters.highlight = next;
       $('filterHighlight').value = next;
       CPL.state.txVisibleLimit = PAGE_SIZE;
-      renderAll();
-    });
-    $('filterCategory').addEventListener('change', (e) => {
-      CPL.state.filters.categoryId = e.target.value;
-      CPL.state.txVisibleLimit = PAGE_SIZE;
-      renderFilterSubcategoryDropdown();
-      renderAll();
-    });
-    $('filterSubcategory').addEventListener('change', (e) => {
-      CPL.state.filters.subcategoryId = e.target.value;
-      CPL.state.txVisibleLimit = PAGE_SIZE;
-      renderFilterBudgetItemDropdown();
       renderAll();
     });
     $('clearFiltersBtn').addEventListener('click', clearFilters);
