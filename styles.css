@@ -1278,6 +1278,35 @@ dialog.modal::backdrop {
 .settings-section h3 { margin: 0; font-size: 0.875rem; font-weight: 700; }
 .settings-section p { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 
+.csv-help-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.csv-help-box h4 {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text);
+}
+.csv-help-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.csv-help-list li strong {
+  color: var(--text);
+}
+
 .segmented-2,
 .segmented-3,
 .segmented-4 {

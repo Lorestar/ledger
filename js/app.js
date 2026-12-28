@@ -33,6 +33,7 @@
     todayISO,
     currentMonthISO,
     shiftMonth,
+    formatMonthLabel,
     formatDate,
     formatDateWithWeekday,
     formatDayMonth,
@@ -1616,6 +1617,8 @@
     renderCurrencyUI();
     applyDisplaySettingsUI();
     renderAbout();
+    const ym = CPL.state.budgetMonth || currentMonthISO();
+    $('exportMonthCsvBtn').textContent = `Month Balances (${formatMonthLabel(ym, true)})`;
     openDialog($('manageDialog'));
   }
 
@@ -2692,6 +2695,14 @@
       $('budgetMoreMenu').open = false;
       $('importBudgetCsvInput').click();
     });
+    $('budgetExportMonthCsvBtn').addEventListener('click', () => {
+      $('budgetMoreMenu').open = false;
+      CPL.csv.exportMonthBalancesCSV();
+    });
+    $('budgetImportMonthCsvBtn').addEventListener('click', () => {
+      $('budgetMoreMenu').open = false;
+      $('importMonthCsvInput').click();
+    });
     document.addEventListener('click', (e) => {
       const menu = $('budgetMoreMenu');
       if (menu?.open && !menu.contains?.(e.target)) menu.open = false;
@@ -2953,6 +2964,7 @@
 
     $('exportCsvBtn').addEventListener('click', () => CPL.csv.exportTransactionsCSV(getSortedTransactions()));
     $('exportBudgetCsvBtn').addEventListener('click', () => CPL.csv.exportBudgetsCSV());
+    $('exportMonthCsvBtn').addEventListener('click', () => CPL.csv.exportMonthBalancesCSV());
     $('exportJsonBtn').addEventListener('click', CPL.csv.exportJSON);
     $('chooseImportBtn').addEventListener('click', () => $('importJsonInput').click());
     $('importJsonInput').addEventListener('change', CPL.csv.handleJsonImportSelected);
@@ -2960,6 +2972,8 @@
     $('importCsvInput').addEventListener('change', CPL.csv.handleCsvImportSelected);
     $('chooseBudgetCsvImportBtn').addEventListener('click', () => $('importBudgetCsvInput').click());
     $('importBudgetCsvInput').addEventListener('change', CPL.csv.handleBudgetCsvImportSelected);
+    $('chooseMonthCsvImportBtn').addEventListener('click', () => $('importMonthCsvInput').click());
+    $('importMonthCsvInput').addEventListener('change', CPL.csv.handleMonthCsvImportSelected);
     $('importSkipDuplicatesToggle').addEventListener('change', CPL.csv.syncCsvImportActionUI);
     $('importMergeBtn').addEventListener('click', () => CPL.csv.applyImport('merge'));
     $('importReplaceBtn').addEventListener('click', () => CPL.csv.applyImport('replace'));

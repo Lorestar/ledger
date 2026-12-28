@@ -87,51 +87,75 @@
     showToast(`Exported ${rows.length} transaction${rows.length === 1 ? '' : 's'} to CSV`);
   }
 
-  function buildBudgetsCSV(ym) {
-    const targetYm = ym || CPL.state.budgetMonth || currentMonthISO();
-    const snap = CPL.budget.computeBudgetSnapshot(targetYm);
+  function buildBudgetsCSV() {
+    const { state, db } = CPL;
     const headers = [
-      'Month', 'Category', 'Sub-category', 'Budget Item', 'Account',
-      'Allocation Type', 'Frequency', 'Allocation Value', 'Allocated Monthly',
-      '% of Income', 'End of Last Month', 'Month Activity', 'Live Balance',
+      'Category', 'Sub-category', 'Budget Item', 'Account',
+      'Allocation Type', 'Frequency', 'Allocation Value',
       'Goal Date', 'Goal Amount', 'Goal Monthly Spend', 'Highlighted', 'Description'
     ];
     const lines = [headers.join(',')];
+    for (const cat of state.categories) {
+      for (const sub of db.getSubcategoriesForCat(cat.id)) {
+        for (const bud of db.getBudgetsForSub(sub.id)) {
+          const allocType = bud.allocType || 'fixed';
+          const allocPeriod = bud.allocPeriod || 'month';
+          const rawValue = allocType === 'fixed' ? centsToFixed(bud.allocCents || 0) : String(bud.allocPct || 0);
+          lines.push(
+            [
+              csvEscape(cat.name, { safeText: true }),
+              csvEscape(sub.name, { safeText: true }),
+              csvEscape(bud.name, { safeText: true }),
+              csvEscape(db.getAccountName(bud.accountId), { safeText: true }),
+              csvEscape(allocType),
+              csvEscape(allocType === 'fixed' ? allocPeriod : ''),
+              csvEscape(rawValue),
+              csvEscape(bud.goalDate || ''),
+              csvEscape(bud.goalAmountCents ? centsToFixed(bud.goalAmountCents) : ''),
+              csvEscape(bud.goalMonthlySpendCents ? centsToFixed(bud.goalMonthlySpendCents) : ''),
+              csvEscape(bud.highlighted ? 'yes' : ''),
+              csvEscape(bud.description, { safeText: true })
+            ].join(',')
+          );
+        }
+      }
+    }
+    return UTF8_BOM + lines.join('\r\n');
+  }
+
+  function exportBudgetsCSV() {
+    const count = CPL.state.budgets.length;
+    triggerDownload(`clear-path-budgets-${todayISO()}.csv`, buildBudgetsCSV(), 'text/csv;charset=utf-8');
+    showToast(`Exported ${count} budget item${count === 1 ? '' : 's'} to CSV`);
+  }
+
+  function buildMonthBalancesCSV(ym) {
+    const targetYm = ym || CPL.state.budgetMonth || currentMonthISO();
+    const snap = CPL.budget.computeBudgetSnapshot(targetYm);
+    const headers = [
+      'Month',
+      'Budget Item',
+      'End of Last Month',
+      'Start of This Month (if End of Last Month empty)'
+    ];
+    const lines = [headers.join(',')];
     for (const b of snap.buckets) {
-      const pctStr = snap.manualIncomeCents > 0
-        ? `${((b.monthlyAllocCents / snap.manualIncomeCents) * 100).toFixed(1)}%`
-        : '';
-      const rawValue = b.allocType === 'fixed' ? centsToFixed(b.allocCentsRaw) : String(b.allocPct);
       lines.push(
         [
           csvEscape(targetYm),
-          csvEscape(b.catName, { safeText: true }),
-          csvEscape(b.subName, { safeText: true }),
           csvEscape(b.itemName, { safeText: true }),
-          csvEscape(b.accountName, { safeText: true }),
-          csvEscape(b.allocType),
-          csvEscape(b.allocType === 'fixed' ? b.allocPeriod : ''),
-          csvEscape(rawValue),
-          csvEscape(centsToFixed(b.monthlyAllocCents)),
-          csvEscape(pctStr),
           csvEscape(centsToFixed(b.prevCents)),
-          csvEscape(centsToFixed(b.activityCents)),
-          csvEscape(centsToFixed(b.liveCents)),
-          csvEscape(b.goalDate || ''),
-          csvEscape(b.goalAmountCents ? centsToFixed(b.goalAmountCents) : ''),
-          csvEscape(b.goalMonthlySpendCents ? centsToFixed(b.goalMonthlySpendCents) : ''),
-          csvEscape(b.highlighted ? 'yes' : ''),
-          csvEscape(b.description, { safeText: true })
+          csvEscape(centsToFixed(b.availableCents))
         ].join(',')
       );
     }
     return UTF8_BOM + lines.join('\r\n');
   }
 
-  function exportBudgetsCSV(ym) {
+  function exportMonthBalancesCSV(ym) {
     const targetYm = ym || CPL.state.budgetMonth || currentMonthISO();
-    triggerDownload(`clear-path-budgets-${targetYm}.csv`, buildBudgetsCSV(targetYm), 'text/csv;charset=utf-8');
-    showToast(`Exported ${targetYm} budgets to CSV`);
+    triggerDownload(`clear-path-month-${targetYm}.csv`, buildMonthBalancesCSV(targetYm), 'text/csv;charset=utf-8');
+    showToast(`Exported ${targetYm} month balances to CSV`);
   }
 
   function exportJSON() {
@@ -381,8 +405,8 @@
   }
 
   /*
-    Parses a Budgets CSV (either Clear Path Ledger's own Budgets CSV export or a
-    hand-edited spreadsheet with Category, Sub-category, Budget Item, and values).
+    Parses a month-independent Budgets CSV (Category, Sub-category, unique Budget Item,
+    Account, Allocation Type, Frequency, Allocation Value, Goal fields, Highlighted, Description).
     Budget Item names are globally unique across all categories/sub-categories (last row wins).
   */
   function parseBudgetsCSV(text) {
@@ -393,7 +417,6 @@
     const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
 
     const col = {
-      month: findCol(['month', 'ym']),
       category: findCol(['category', 'group']),
       subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
       budgetItem: findCol(['budget item', 'budget', 'item', 'name']),
@@ -401,8 +424,6 @@
       allocType: findCol(['allocation type', 'alloc type', 'mode', 'type']),
       allocPeriod: findCol(['frequency', 'period', 'alloc period']),
       allocValue: findCol(['allocation value', 'alloc value', 'value', 'amount', 'budget amount']),
-      allocMonthlyFallback: findCol(['allocated monthly', 'monthly', 'monthly budget']),
-      prevBalance: findCol(['end of last month', 'last mo end', 'last month', 'prev balance', 'carryover', 'starting balance']),
       goalDate: findCol(['goal date', 'due date', 'target date']),
       goalAmount: findCol(['goal amount', 'goal amt', 'goal', 'target amount']),
       goalSpend: findCol(['goal monthly spend', 'monthly spend', 'expected spend', 'spend']),
@@ -429,11 +450,10 @@
 
     const byKey = new Map();
     let skipped = 0;
-    let targetYm = '';
 
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
-      const get = (idx) => (idx >= 0 && idx < r.length ? r[idx] : '');
+      const get = (cIdx) => (cIdx >= 0 && cIdx < r.length ? r[cIdx] : '');
 
       const catName = cleanCsvText(get(col.category));
       const subName = cleanCsvText(get(col.subcategory)) || 'General';
@@ -443,23 +463,14 @@
         continue;
       }
 
-      const rawYm = cleanCsvText(get(col.month));
-      if (!targetYm && /^\d{4}-\d{2}$/.test(rawYm)) targetYm = rawYm;
-
       const allocType = col.allocType !== -1 ? parseAllocType(get(col.allocType)) : 'fixed';
       const allocPeriod = col.allocPeriod !== -1 ? parseAllocPeriod(get(col.allocPeriod)) : 'month';
 
-      const rawAllocCell = col.allocValue !== -1 && get(col.allocValue).trim() !== ''
-        ? get(col.allocValue)
-        : (col.allocMonthlyFallback !== -1 ? get(col.allocMonthlyFallback) : '0');
+      const rawAllocCell = col.allocValue !== -1 ? get(col.allocValue) : '0';
       const parsedAllocNum = parseMoneyCell(rawAllocCell);
       const safeAllocNum = Number.isFinite(parsedAllocNum) ? Math.max(0, parsedAllocNum) : 0;
       const allocCents = allocType === 'fixed' ? toCents(safeAllocNum) : 0;
       const allocPct = allocType === 'fixed' ? 0 : Math.round(safeAllocNum * 100) / 100;
-
-      const hasPrevCol = col.prevBalance !== -1 && get(col.prevBalance).trim() !== '';
-      const parsedPrev = hasPrevCol ? parseMoneyCell(get(col.prevBalance)) : NaN;
-      const prevCents = Number.isFinite(parsedPrev) ? toCents(parsedPrev) : null;
 
       const goalDate = col.goalDate !== -1 ? (parseFlexibleDate(get(col.goalDate)) || '') : '';
       const parsedGoalAmt = col.goalAmount !== -1 ? parseMoneyCell(get(col.goalAmount)) : NaN;
@@ -481,7 +492,6 @@
         allocPeriod,
         allocCents,
         allocPct,
-        prevCents,
         goalDate,
         goalAmountCents,
         goalMonthlySpendCents,
@@ -508,8 +518,7 @@
       account: col.account !== -1,
       allocType: col.allocType !== -1,
       allocPeriod: col.allocPeriod !== -1,
-      allocValue: col.allocValue !== -1 || col.allocMonthlyFallback !== -1,
-      prevBalance: col.prevBalance !== -1,
+      allocValue: col.allocValue !== -1,
       goalDate: col.goalDate !== -1,
       goalAmount: col.goalAmount !== -1,
       goalSpend: col.goalSpend !== -1,
@@ -520,7 +529,6 @@
     return {
       rows: parsedRows,
       presentCols,
-      targetYm: targetYm || state.budgetMonth || currentMonthISO(),
       updatedCount,
       addedCount,
       skipped
@@ -529,10 +537,10 @@
 
   function applyBudgetCsvImport(parsed, mode) {
     const { state, db } = CPL;
-    const { rows, targetYm } = parsed;
+    const { rows } = parsed;
     const present = parsed.presentCols || {
       account: true, allocType: true, allocPeriod: true, allocValue: true,
-      prevBalance: true, goalDate: true, goalAmount: true, goalSpend: true,
+      goalDate: true, goalAmount: true, goalSpend: true,
       highlighted: true, description: true
     };
     const isReplace = mode === 'replace';
@@ -550,18 +558,6 @@
     const keptCatIds = new Set(nextCats.map((c) => c.id));
     const keptSubIds = new Set(nextSubs.map((s) => s.id));
     const keptBudIds = new Set(nextBuds.map((b) => b.id));
-
-    let monthRec = state.months.find((m) => m.ym === targetYm);
-    let monthTouched = false;
-    const ensureMonth = () => {
-      if (!monthRec) {
-        monthRec = { ym: targetYm, incomeCents: null, prevBalancesCents: {} };
-        state.months.push(monthRec);
-      }
-      if (!monthRec.prevBalancesCents) monthRec.prevBalancesCents = {};
-      monthTouched = true;
-      return monthRec;
-    };
 
     const resolveOrCreateAccount = (name) => {
       if (!name) return db.getDefaultAccountId();
@@ -603,7 +599,6 @@
       // 3. Budget Item (globally unique by name; updates its Category/Sub-category assignment if moved)
       const bKey = row.itemName.toLowerCase();
       let bud = budByLower.get(bKey);
-      const prevVal = row.prevCents !== null ? row.prevCents : (bud ? bud.defaultPrevCents : 0);
 
       if (!bud) {
         const accountId = resolveOrCreateAccount(row.accountName);
@@ -617,7 +612,7 @@
           allocPeriod: row.allocPeriod,
           allocCents: row.allocCents,
           allocPct: row.allocPct,
-          defaultPrevCents: prevVal,
+          defaultPrevCents: 0,
           goalDate: row.goalDate,
           goalAmountCents: row.goalAmountCents,
           goalMonthlySpendCents: row.goalMonthlySpendCents,
@@ -639,7 +634,6 @@
           bud.allocCents = effType === 'fixed' ? (row.allocType === 'fixed' ? row.allocCents : toCents(row.allocPct)) : 0;
           bud.allocPct = effType === 'fixed' ? 0 : (row.allocType === 'fixed' ? Math.round(row.allocCents) / 100 : row.allocPct);
         }
-        if (isReplace || row.prevCents !== null) bud.defaultPrevCents = prevVal;
         if (isReplace || present.goalDate) bud.goalDate = row.goalDate;
         if (isReplace || present.goalAmount) bud.goalAmountCents = row.goalAmountCents;
         if (isReplace || present.goalSpend) bud.goalMonthlySpendCents = row.goalMonthlySpendCents;
@@ -651,10 +645,6 @@
         bud.sortOrder = nextBuds.length;
         nextBuds.push(bud);
         keptBudIds.add(bud.id);
-      }
-
-      if (row.prevCents !== null) {
-        ensureMonth().prevBalancesCents[bud.id] = row.prevCents;
       }
     }
 
@@ -700,8 +690,174 @@
     }
 
     return mode === 'replace'
-      ? `Replaced budgets with ${rows.length} CSV item${rows.length === 1 ? '' : 's'}${monthTouched ? ` (${targetYm})` : ''}`
+      ? `Replaced budgets with ${rows.length} CSV item${rows.length === 1 ? '' : 's'}`
       : `Updated ${parsed.updatedCount} & added ${parsed.addedCount} budget item${rows.length === 1 ? '' : 's'}`;
+  }
+
+  /*
+    Parses a Month Balances CSV:
+      Month, Budget Item, End of Last Month, Start of This Month (if End of Last Month empty)
+    - Uses End of Last Month whenever non-empty (including explicit 0 / 0.00).
+    - If End of Last Month is blank and Start of This Month is filled, computes
+      End of Last Month = Start of This Month - Allocated Monthly for that month
+      (relying on budgets and that month's Monthly Income already being set in the app).
+    - Supports single or multiple months in one file; skips unknown Budget Item names.
+  */
+  function parseMonthCell(raw) {
+    const s = cleanCsvText(raw);
+    if (!s) return null;
+    if (/^\d{4}-\d{2}$/.test(s)) return s;
+    const iso = parseFlexibleDate(s);
+    return iso ? iso.slice(0, 7) : null;
+  }
+
+  function parseMonthBalancesCSV(text) {
+    const rows = parseCSVRows(text);
+    if (rows.length < 2) throw new Error('CSV must include a header row and at least one month balance row');
+
+    const normHeaders = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+    const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
+
+    const col = {
+      month: findCol(['month', 'ym']),
+      budgetItem: findCol(['budget item', 'budget', 'item', 'name']),
+      prevBalance: findCol(['end of last month', 'last mo end', 'last month', 'prev balance', 'carryover']),
+      startBalance: findCol([
+        'start of this month (if end of last month empty)',
+        'start of this month',
+        'start of month',
+        'start balance',
+        'starting balance'
+      ])
+    };
+
+    if (col.month === -1) throw new Error('Could not find a Month column in the Month Balances CSV');
+    if (col.budgetItem === -1) throw new Error('Could not find a Budget Item column in the Month Balances CSV');
+    if (col.prevBalance === -1 && col.startBalance === -1) {
+      throw new Error('Could not find an End of Last Month or Start of This Month column');
+    }
+
+    const { db } = CPL;
+    const snapCache = new Map();
+    const getSnap = (ym) => {
+      if (!snapCache.has(ym)) snapCache.set(ym, CPL.budget.computeBudgetSnapshot(ym));
+      return snapCache.get(ym);
+    };
+
+    const byKey = new Map();
+    let skipped = 0;
+    let unknownCount = 0;
+    const unknownNames = [];
+
+    for (let i = 1; i < rows.length; i++) {
+      const r = rows[i];
+      const get = (cIdx) => (cIdx >= 0 && cIdx < r.length ? r[cIdx] : '');
+
+      const ym = parseMonthCell(get(col.month));
+      const itemName = cleanCsvText(get(col.budgetItem));
+      if (!ym || !itemName) {
+        skipped++;
+        continue;
+      }
+
+      const bud = db.getBudgetByName(itemName);
+      if (!bud) {
+        unknownCount++;
+        if (unknownNames.length < 5 && !unknownNames.includes(itemName)) unknownNames.push(itemName);
+        continue;
+      }
+
+      const rawPrev = col.prevBalance !== -1 ? cleanCsvText(get(col.prevBalance)) : '';
+      const rawStart = col.startBalance !== -1 ? cleanCsvText(get(col.startBalance)) : '';
+
+      let prevCents = null;
+      let derivedFromStart = false;
+      if (rawPrev !== '') {
+        const parsedPrev = parseMoneyCell(rawPrev);
+        if (!Number.isFinite(parsedPrev)) {
+          skipped++;
+          continue;
+        }
+        prevCents = toCents(parsedPrev);
+      } else if (rawStart !== '') {
+        const parsedStart = parseMoneyCell(rawStart);
+        if (!Number.isFinite(parsedStart)) {
+          skipped++;
+          continue;
+        }
+        const snap = getSnap(ym);
+        const monthlyAllocCents = snap.bucketsById?.get(bud.id)?.monthlyAllocCents || 0;
+        prevCents = toCents(parsedStart) - monthlyAllocCents;
+        derivedFromStart = true;
+      } else {
+        skipped++;
+        continue;
+      }
+
+      byKey.set(`${ym}::${bud.id}`, {
+        ym,
+        budgetId: bud.id,
+        budgetName: bud.name,
+        prevCents,
+        derivedFromStart
+      });
+    }
+
+    const entries = Array.from(byKey.values());
+    if (!entries.length) {
+      if (unknownCount > 0) {
+        throw new Error(`No matching Budget Items found (${unknownCount} unknown — import Budgets CSV first)`);
+      }
+      throw new Error('No valid month balance rows found in CSV');
+    }
+
+    const months = Array.from(new Set(entries.map((e) => e.ym))).sort();
+    const derivedFromStartCount = entries.filter((e) => e.derivedFromStart).length;
+
+    return {
+      entries,
+      months,
+      derivedFromStartCount,
+      unknownCount,
+      unknownNames,
+      skipped
+    };
+  }
+
+  // Updates ONLY months[ym].prevBalancesCents (never overwrites budget.defaultPrevCents or other months)
+  function applyMonthBalancesCsvImport(parsed, mode) {
+    const { state } = CPL;
+    const { entries, months } = parsed;
+    const monthByYm = new Map(state.months.map((m) => [m.ym, m]));
+
+    const ensureMonthRec = (ym) => {
+      let m = monthByYm.get(ym);
+      if (!m) {
+        m = { ym, incomeCents: null, prevBalancesCents: {} };
+        state.months.push(m);
+        monthByYm.set(ym, m);
+      }
+      if (!m.prevBalancesCents || typeof m.prevBalancesCents !== 'object') {
+        m.prevBalancesCents = {};
+      }
+      return m;
+    };
+
+    if (mode === 'replace') {
+      for (const ym of months) {
+        ensureMonthRec(ym).prevBalancesCents = {};
+      }
+    }
+
+    for (const entry of entries) {
+      ensureMonthRec(entry.ym).prevBalancesCents[entry.budgetId] = entry.prevCents;
+    }
+
+    state.settings.budgetsCustomized = true;
+    const monthLabel = months.length === 1 ? months[0] : `${months.length} months`;
+    return mode === 'replace'
+      ? `Replaced ${monthLabel} balances (${entries.length} item${entries.length === 1 ? '' : 's'})`
+      : `Updated ${entries.length} balance${entries.length === 1 ? '' : 's'} for ${monthLabel}`;
   }
 
   // -------------------------------------------------------------------------
@@ -887,14 +1043,53 @@
           ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
           : '';
         $('importPreviewText').textContent =
-          `Budgets CSV ready (${parsed.targetYm}): ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote}${encodingNote} Your transactions, accounts & settings are preserved.`;
+          `Budgets CSV ready: ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote}${encodingNote} Your transactions, month balances, accounts & settings are preserved.`;
         $('importMergeBtn').textContent = 'Update & add budgets';
         $('importReplaceBtn').textContent = 'Replace all budgets';
         const box = $('importModeBox');
         box.hidden = false;
-        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
       } catch (err) {
         showToast(err?.message || 'Could not read Budgets CSV file');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  }
+
+  function handleMonthCsvImportSelected(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const rawText = String(reader.result);
+        const parsed = parseMonthBalancesCSV(rawText);
+        if (!$('manageDialog').open) {
+          CPL.app.openManageModal('data');
+        }
+        resetImportDupUI();
+        CPL.state.pendingImport = { kind: 'month-csv', data: parsed };
+        const monthList = parsed.months.join(', ');
+        const startNote = parsed.derivedFromStartCount > 0
+          ? ` ${parsed.derivedFromStartCount} calculated from Start of This Month.`
+          : '';
+        const unknownNote = parsed.unknownCount > 0
+          ? ` ${parsed.unknownCount} skipped (unknown budget item${parsed.unknownNames.length ? `: ${parsed.unknownNames.join(', ')}` : ''}).`
+          : '';
+        const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+        const encodingNote = rawText.includes('\uFFFD')
+          ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
+          : '';
+        $('importPreviewText').textContent =
+          `Month Balances CSV ready (${monthList}): ${parsed.entries.length} balance${parsed.entries.length === 1 ? '' : 's'}.${startNote}${unknownNote}${skippedNote}${encodingNote} Only updates End of Last Month carryovers for the listed month${parsed.months.length === 1 ? '' : 's'}.`;
+        $('importMergeBtn').textContent = 'Update month balances';
+        $('importReplaceBtn').textContent = parsed.months.length === 1 ? `Replace ${parsed.months[0]} balances` : 'Replace listed months';
+        const box = $('importModeBox');
+        box.hidden = false;
+        box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      } catch (err) {
+        showToast(err?.message || 'Could not read Month Balances CSV file');
       }
     };
     reader.readAsText(file);
@@ -937,6 +1132,8 @@
     let toastMsg = '';
     if (pending.kind === 'budget-csv') {
       toastMsg = applyBudgetCsvImport(pending.data, mode);
+    } else if (pending.kind === 'month-csv') {
+      toastMsg = applyMonthBalancesCsvImport(pending.data, mode);
     } else if (pending.kind === 'csv') {
       const { transactions: importedTxs, newAccounts } = pending.data;
       if (mode === 'replace') {
@@ -1027,22 +1224,27 @@
   CPL.csv = {
     buildTransactionsCSV,
     buildBudgetsCSV,
+    buildMonthBalancesCSV,
     exportTransactionsCSV,
     exportBudgetsCSV,
+    exportMonthBalancesCSV,
     exportJSON,
     parseCSVRows,
     parseFlexibleDate,
     parseMoneyCell,
     parseTransactionsCSV,
     parseBudgetsCSV,
+    parseMonthBalancesCSV,
     txDuplicateKey,
     detectCsvDuplicates,
     syncCsvImportActionUI,
     resetImportDupUI,
     applyBudgetCsvImport,
+    applyMonthBalancesCsvImport,
     handleJsonImportSelected,
     handleCsvImportSelected,
     handleBudgetCsvImportSelected,
+    handleMonthCsvImportSelected,
     applyImport
   };
 })();

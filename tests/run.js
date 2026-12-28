@@ -1225,6 +1225,85 @@ async function run() {
   assert.ok(elements.rawAccountsTableBody.innerHTML.includes('>ZET<'), 'Raw Data accounts table should display Short column');
   console.log('✓ Settings Accounts layout & Account short-form pill toggle passed');
 
+  // 4r. Month-independent Budgets CSV (no calculated/monthly columns) & separate Month Balances CSV
+  const budCsvOut = CPL.csv.buildBudgetsCSV();
+  assert.ok(budCsvOut.startsWith('\uFEFF'), 'Budgets CSV must start with UTF-8 BOM');
+  const budCsvHeader = budCsvOut.slice(1).split('\r\n')[0];
+  assert.strictEqual(
+    budCsvHeader,
+    'Category,Sub-category,Budget Item,Account,Allocation Type,Frequency,Allocation Value,Goal Date,Goal Amount,Goal Monthly Spend,Highlighted,Description',
+    'Budgets CSV header must exclude Month, Allocated Monthly, % of Income, End of Last Month, Month Activity, and Live Balance'
+  );
+  assert.ok(html.includes('How CSV Export &amp; Import Works'), 'Settings Backup & Data must explain CSV behavior clearly');
+
+  // Set up a fixed budget item ($100/mo) and a % of income item (10% of $5,000 = $500/mo) with distinct defaultPrevCents
+  const fixedBud = CPL.db.getBudgetByName('Groceries');
+  fixedBud.allocType = 'fixed';
+  fixedBud.allocPeriod = 'month';
+  fixedBud.allocCents = 10000;
+  fixedBud.defaultPrevCents = 777;
+  const pctBud = CPL.db.getBudgetByName('Emergency Fund');
+  pctBud.allocType = 'pct_income';
+  pctBud.allocPct = 10;
+  pctBud.allocCents = 0;
+  pctBud.defaultPrevCents = 888;
+  CPL.state.months = [
+    { ym: '2026-11', incomeCents: 500000, prevBalancesCents: { [fixedBud.id]: 1234 } },
+    { ym: '2026-12', incomeCents: 500000, prevBalancesCents: { [fixedBud.id]: 2500, [pctBud.id]: 10000 } }
+  ];
+  CPL.db.rebuildIndexes();
+
+  // Export Month Balances CSV for 2026-12 -> populates BOTH End of Last Month and Start of This Month
+  const monthCsvOut = CPL.csv.buildMonthBalancesCSV('2026-12');
+  assert.ok(monthCsvOut.startsWith('\uFEFF'), 'Month Balances CSV must start with UTF-8 BOM');
+  const monthLines = monthCsvOut.slice(1).split('\r\n');
+  assert.strictEqual(
+    monthLines[0],
+    'Month,Budget Item,End of Last Month,Start of This Month (if End of Last Month empty)'
+  );
+  // Groceries: prev = $25.00, alloc = $100.00 -> start = $125.00
+  assert.ok(monthLines.some((l) => l === '2026-12,Groceries,25.00,125.00'), 'Expected populated prev & start for fixed budget');
+  // Emergency Fund: prev = $100.00, 10% of $5000 = $500.00 -> start = $600.00
+  assert.ok(monthLines.some((l) => l === '2026-12,Emergency Fund,100.00,600.00'), 'Expected populated prev & start for pct_income budget');
+
+  // Import Month Balances CSV testing:
+  // 1) Explicit 0.00 in End of Last Month wins over Start of This Month (0 is NOT treated as empty)
+  // 2) Blank End of Last Month derives from Start of This Month using month's income (for % of income too!)
+  // 3) Unknown budget item is skipped & reported
+  const monthCsvIn = [
+    'Month,Budget Item,End of Last Month,Start of This Month (if End of Last Month empty)',
+    '2026-12,Groceries,0.00,999.00',
+    '2026-12,Emergency Fund,,750.00',
+    '2026-12,Does Not Exist,50.00,'
+  ].join('\n');
+  CPL.csv.handleMonthCsvImportSelected({ target: { files: [{ text: monthCsvIn }], value: 'month.csv' } });
+  assert.strictEqual(elements.importModeBox.hidden, false);
+  assert.ok(elements.importPreviewText.textContent.includes('1 calculated from Start of This Month'));
+  assert.ok(elements.importPreviewText.textContent.includes('1 skipped (unknown budget item: Does Not Exist)'));
+
+  await CPL.csv.applyImport('merge');
+  const decRec = CPL.state.months.find((m) => m.ym === '2026-12');
+  const novRec = CPL.state.months.find((m) => m.ym === '2026-11');
+  assert.strictEqual(decRec.prevBalancesCents[fixedBud.id], 0, 'Explicit 0.00 End of Last Month must be respected (not overwritten by Start)');
+  assert.strictEqual(decRec.prevBalancesCents[pctBud.id], 25000, 'Blank End of Last Month must derive Start ($750) - Alloc ($500) = $250');
+  assert.strictEqual(fixedBud.defaultPrevCents, 777, 'Month CSV import must NOT overwrite defaultPrevCents');
+  assert.strictEqual(pctBud.defaultPrevCents, 888, 'Month CSV import must NOT overwrite defaultPrevCents');
+  assert.strictEqual(novRec.prevBalancesCents[fixedBud.id], 1234, 'Other months must remain untouched');
+
+  // Replace mode replaces only listed month's prevBalancesCents while preserving incomeCents & other months
+  const replaceMoCsv = [
+    'Month,Budget Item,End of Last Month,Start of This Month (if End of Last Month empty)',
+    '2026-12,Groceries,,320.00'
+  ].join('\n');
+  const parsedReplaceMo = CPL.csv.parseMonthBalancesCSV(replaceMoCsv);
+  CPL.csv.applyMonthBalancesCsvImport(parsedReplaceMo, 'replace');
+  CPL.db.rebuildIndexes();
+  assert.strictEqual(decRec.incomeCents, 500000, 'Month replace must preserve month incomeCents');
+  assert.strictEqual(decRec.prevBalancesCents[fixedBud.id], 22000, 'Derived $320 - $100 = $220');
+  assert.strictEqual(pctBud.id in decRec.prevBalancesCents, false, 'Omitted item cleared in replaced month');
+  assert.strictEqual(novRec.prevBalancesCents[fixedBud.id], 1234, 'Other months unaffected by replace');
+  console.log('✓ Month-independent Budgets CSV & separate Month Balances CSV passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

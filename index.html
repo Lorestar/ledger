@@ -356,10 +356,12 @@
           </select>
           <button type="button" id="budgetCollapseAllBtn" class="btn btn-xs">Collapse all</button>
           <details id="budgetMoreMenu" class="more-menu">
-            <summary class="btn btn-xs more-menu-trigger" aria-label="More budget actions" title="Import or export Budgets CSV">⋯</summary>
+            <summary class="btn btn-xs more-menu-trigger" aria-label="More budget actions" title="Import or export Budgets &amp; Month Balances CSV">⋯</summary>
             <div class="more-menu-panel" role="menu">
               <button type="button" id="budgetImportCsvBtn" class="more-menu-item" role="menuitem">Import Budgets CSV</button>
               <button type="button" id="budgetExportCsvBtn" class="more-menu-item" role="menuitem">Export Budgets CSV</button>
+              <button type="button" id="budgetImportMonthCsvBtn" class="more-menu-item" role="menuitem">Import Month CSV</button>
+              <button type="button" id="budgetExportMonthCsvBtn" class="more-menu-item" role="menuitem">Export Month CSV</button>
             </div>
           </details>
         </div>
@@ -966,7 +968,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.19.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.20.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -983,25 +985,27 @@
       <div id="tabData" class="tab-panel" hidden>
         <div class="settings-section">
           <h3>Export Data</h3>
-          <p>Download your transactions or budgets for spreadsheet editing (CSV), or a complete backup including everything (JSON).</p>
+          <p>Download CSVs for spreadsheet editing, or a complete JSON backup including everything.</p>
           <div class="backup-actions">
             <button type="button" id="exportCsvBtn" class="btn">Transactions CSV</button>
             <button type="button" id="exportBudgetCsvBtn" class="btn">Budgets CSV</button>
+            <button type="button" id="exportMonthCsvBtn" class="btn">Month Balances CSV</button>
             <button type="button" id="exportJsonBtn" class="btn btn-primary">JSON Backup</button>
           </div>
         </div>
 
         <div class="settings-section">
           <h3>Import Data (JSON or CSV)</h3>
-          <p>Restore a full JSON backup, import transactions from a CSV, or bulk-update your budgets from an edited Budgets CSV.</p>
-          <p class="hint-text">Transactions CSV: Date, Signed Amount (+ income / - expense), Description, Vendor, Bank Account, Covered By Account, Covered Date, Budget Item (auto-fills Category &amp; Sub-category), Transfer Only, Highlighted, Notes. Budgets CSV: Category, Sub-category, Budget Item (unique), Account, Allocation Type, Frequency, Allocation Value, End of Last Month, Goal fields, Highlighted, Description.</p>
+          <p>Restore a full JSON backup, or import Transactions, Budgets, or Month Balances from CSV.</p>
           <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
           <input id="importCsvInput" type="file" accept=".csv,text/csv" hidden />
           <input id="importBudgetCsvInput" type="file" accept=".csv,text/csv" hidden />
+          <input id="importMonthCsvInput" type="file" accept=".csv,text/csv" hidden />
           <div class="backup-actions">
             <button type="button" id="chooseImportBtn" class="btn">JSON Backup</button>
             <button type="button" id="chooseCsvImportBtn" class="btn">Transactions CSV</button>
             <button type="button" id="chooseBudgetCsvImportBtn" class="btn">Budgets CSV</button>
+            <button type="button" id="chooseMonthCsvImportBtn" class="btn">Month Balances CSV</button>
           </div>
           <div id="importModeBox" class="import-mode-box" hidden>
             <div id="importPreviewText"></div>
@@ -1020,6 +1024,18 @@
               <button type="button" id="importReplaceBtn" class="btn btn-danger btn-sm">Replace all data</button>
               <button type="button" id="importCancelBtn" class="btn btn-ghost btn-sm">Cancel</button>
             </div>
+          </div>
+          <div class="csv-help-box">
+            <h4>How CSV Export &amp; Import Works</h4>
+            <ul class="csv-help-list">
+              <li><strong>Budgets CSV (month-independent):</strong> Defines your unique <em>Budget Item</em> names, their <em>Category</em> &amp; <em>Sub-category</em>, <em>Account</em>, allocation rules, goals, flags &amp; descriptions (calculated and month-specific columns are excluded). Moving a Budget Item to a new Category/Sub-category updates linked transactions automatically.</li>
+              <li><strong>Month Balances CSV (selected budget month):</strong> Exports <code>Month</code>, <code>Budget Item</code>, <code>End of Last Month</code>, and <code>Start of This Month (if End of Last Month empty)</code>. On import:
+                <em>End of Last Month</em> is used whenever non-empty (including <code>0</code>); clear it to blank if you want <em>Start of This Month</em> to calculate <code>End of Last Month = Start − Allocated Monthly</code>.
+                For <strong>% of income / remainder</strong> items, set that month's <strong>Monthly Income</strong> (and import Budgets CSV) in the app first.
+                Updates only each listed month's carryovers (never alters other months or default carryovers); unknown Budget Items are skipped.</li>
+              <li><strong>Transactions CSV:</strong> Uses <code>Signed Amount</code> (<code>+</code> income, <code>-</code> expense) and unique <code>Budget Item</code> (auto-fills Category &amp; Sub-category). Import <strong>Budgets CSV first</strong> when restoring into a fresh app.</li>
+              <li><strong>Excel &amp; Emojis:</strong> Exported CSVs include a UTF-8 BOM so Excel displays emojis properly; keep the format as <strong>CSV UTF-8</strong> when saving from Excel.</li>
+            </ul>
           </div>
         </div>
 

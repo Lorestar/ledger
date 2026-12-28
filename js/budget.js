@@ -810,8 +810,13 @@
 
   function renderBudgetSummary(snap) {
     const ym = snap.ym;
+    const monthLbl = formatMonthLabel(ym, true);
     syncBudgetMonthPickerUI(ym);
     $('budgetThisMonthBtn').hidden = ym === currentMonthISO();
+    const budgetExportMoBtn = $('budgetExportMonthCsvBtn');
+    if (budgetExportMoBtn) budgetExportMoBtn.textContent = `Export Month CSV (${monthLbl})`;
+    const settingsExportMoBtn = $('exportMonthCsvBtn');
+    if (settingsExportMoBtn) settingsExportMoBtn.textContent = `Month Balances (${monthLbl})`;
     updateRolloverButtonUI();
     $('budgetIncomeCurrency').textContent = CPL.state.settings.currency || '$';
 
