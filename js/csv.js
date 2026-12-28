@@ -3,11 +3,12 @@
   CLEAR PATH LEDGER — CSV & JSON Export / Import (js/csv.js)
   ============================================================================
   - Zero-dependency RFC 4180 CSV parser & formula-safe CSV exporter.
-  - Supports both Clear Path Ledger's own CSV exports AND bank statement CSVs
-    (DD/MM/YYYY or YYYY-MM-DD, Amount / Signed Amount / Debit & Credit).
-  - Smart relational matching: maps CSV account/category/sub-category/budget
-    names (case-insensitive) directly to relational IDs, and auto-creates any
-    new Bank Account names encountered in the CSV.
+  - Transactions CSV uses Signed Amount (+ income, - expense) and globally
+    unique Budget Item names (Category & Sub-category are derived automatically
+    from the Budgets hierarchy, avoiding redundant/mutually exclusive columns).
+  - Smart relational matching: maps CSV account and unique budget item names
+    (case-insensitive) directly to relational IDs, and auto-creates any new
+    Bank Account names encountered in the CSV.
   - JSON Backup (Schema v2): full lossless snapshot of all 7 relational tables.
   ============================================================================
 */
@@ -49,12 +50,12 @@
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   }
 
-  function exportTransactionsCSV(rows) {
+  function buildTransactionsCSV(rows) {
     const { db } = CPL;
     const headers = [
-      'Date', 'Type', 'Amount', 'Signed Amount', 'Description', 'Vendor',
+      'Date', 'Signed Amount', 'Description', 'Vendor',
       'Bank Account', 'Covered By Account', 'Covered Date',
-      'Category', 'Sub-category', 'Budget Item', 'Transfer Only', 'Highlighted', 'Notes'
+      'Budget Item', 'Transfer Only', 'Highlighted', 'Notes'
     ];
     const lines = [headers.join(',')];
     for (const t of rows) {
@@ -62,16 +63,12 @@
       lines.push(
         [
           csvEscape(t.date),
-          csvEscape(t.type),
-          csvEscape(centsToFixed(t.amountCents)),
           csvEscape(centsToFixed(signedCents)),
           csvEscape(t.description, { safeText: true }),
           csvEscape(t.vendor, { safeText: true }),
           csvEscape(db.getAccountName(t.accountId), { safeText: true }),
           csvEscape(db.getAccountName(t.coveredByAccountId), { safeText: true }),
           csvEscape(t.coveredDate || ''),
-          csvEscape(db.getCategoryName(t.categoryId), { safeText: true }),
-          csvEscape(db.getSubcategoryName(t.subcategoryId), { safeText: true }),
           csvEscape(db.getBudgetName(t.budgetId), { safeText: true }),
           csvEscape(t.transferOnly ? 'yes' : ''),
           csvEscape(t.highlighted ? 'yes' : ''),
@@ -79,7 +76,11 @@
         ].join(',')
       );
     }
-    triggerDownload(`clear-path-transactions-${todayISO()}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
+    return lines.join('\r\n');
+  }
+
+  function exportTransactionsCSV(rows) {
+    triggerDownload(`clear-path-transactions-${todayISO()}.csv`, buildTransactionsCSV(rows), 'text/csv;charset=utf-8');
     showToast(`Exported ${rows.length} transaction${rows.length === 1 ? '' : 's'} to CSV`);
   }
 
@@ -257,18 +258,12 @@
     const col = {
       id: findCol(['id', 'transaction id', 'tx id']),
       date: findCol(['date', 'transaction date', 'trans date', 'posted date', 'value date']),
-      type: findCol(['type', 'transaction type', 'dr/cr', 'debit/credit']),
       signedAmount: findCol(['signed amount', 'net amount', 'net']),
-      amount: findCol(['amount', 'value', 'total']),
-      debit: findCol(['debit', 'withdrawal', 'outflow', 'spent', 'money out']),
-      credit: findCol(['credit', 'deposit', 'inflow', 'received', 'money in']),
       description: findCol(['description', 'details', 'narrative', 'memo', 'particulars', 'transaction', 'title']),
       vendor: findCol(['vendor', 'merchant', 'payee', 'store', 'counterparty']),
       account: findCol(['bank account', 'account', 'account name', 'card']),
       coveredByAccount: findCol(['covered by account', 'covered by', 'covered account', 'covered from']),
       coveredDate: findCol(['covered date', 'covered on', 'cover date']),
-      category: findCol(['category', 'group']),
-      subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
       budgetItem: findCol(['budget item', 'budget', 'item']),
       transferOnly: findCol(['transfer only', 'transfer_only', 'transfer', 'is transfer']),
       highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
@@ -276,22 +271,13 @@
     };
 
     if (col.date === -1) throw new Error('Could not find a Date column in the CSV header');
-    if (col.amount === -1 && col.signedAmount === -1 && col.debit === -1 && col.credit === -1) {
-      throw new Error('Could not find an Amount, Signed Amount, or Debit/Credit column');
-    }
+    if (col.signedAmount === -1) throw new Error('Could not find a Signed Amount column in the CSV header');
 
-    // Build case-insensitive name -> ID lookup tables for instant relational resolution
-    const { state, db } = CPL;
+    // Build case-insensitive name -> record/ID lookup tables (Budget Item names are globally unique)
+    const { state, idx, db } = CPL;
     const accIdByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a.id]));
     const newAccounts = [];
-
-    const catIdByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c.id]));
-    const subIdByKey = new Map(
-      state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s.id])
-    );
-    const budIdByKey = new Map(
-      state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b.id])
-    );
+    const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
 
     const resolveOrCreateAccountId = (name, { allowEmpty = false } = {}) => {
       if (!name) return allowEmpty ? '' : db.getDefaultAccountId();
@@ -318,53 +304,20 @@
 
     for (let i = 1; i < rows.length; i++) {
       const r = rows[i];
-      const get = (idx) => (idx >= 0 && idx < r.length ? r[idx] : '');
+      const get = (cIdx) => (cIdx >= 0 && cIdx < r.length ? r[cIdx] : '');
       const date = parseFlexibleDate(get(col.date));
       if (!date) {
         skipped++;
         continue;
       }
 
-      let type = 'expense';
-      let amount = NaN;
-      const rawType = cleanCsvText(get(col.type)).toLowerCase();
-      const hasExplicitType = col.type !== -1 && rawType !== '';
-
-      if (col.debit !== -1 || col.credit !== -1) {
-        const debitVal = parseMoneyCell(get(col.debit));
-        const creditVal = parseMoneyCell(get(col.credit));
-        if (Number.isFinite(creditVal) && Math.abs(creditVal) > 0) {
-          type = 'income';
-          amount = Math.abs(creditVal);
-        } else if (Number.isFinite(debitVal) && Math.abs(debitVal) > 0) {
-          type = 'expense';
-          amount = Math.abs(debitVal);
-        }
-      }
-
-      if (!Number.isFinite(amount)) {
-        const signedVal = col.signedAmount !== -1 ? parseMoneyCell(get(col.signedAmount)) : NaN;
-        const amtVal = col.amount !== -1 ? parseMoneyCell(get(col.amount)) : NaN;
-
-        if (hasExplicitType && Number.isFinite(amtVal)) {
-          type = ['income', 'credit', 'cr', 'deposit', 'in'].includes(rawType) ? 'income' : 'expense';
-          amount = Math.abs(amtVal);
-        } else if (Number.isFinite(signedVal)) {
-          type = signedVal >= 0 ? 'income' : 'expense';
-          amount = Math.abs(signedVal);
-        } else if (Number.isFinite(amtVal)) {
-          type = hasExplicitType
-            ? (['income', 'credit', 'cr', 'deposit', 'in'].includes(rawType) ? 'income' : 'expense')
-            : (amtVal >= 0 ? 'income' : 'expense');
-          amount = Math.abs(amtVal);
-        }
-      }
-
-      const amountCents = toCents(amount);
-      if (!Number.isFinite(amount) || amountCents <= 0) {
+      const signedVal = parseMoneyCell(get(col.signedAmount));
+      const amountCents = Number.isFinite(signedVal) ? toCents(Math.abs(signedVal)) : 0;
+      if (!Number.isFinite(signedVal) || amountCents <= 0) {
         skipped++;
         continue;
       }
+      const type = signedVal >= 0 ? 'income' : 'expense';
 
       const accountId = resolveOrCreateAccountId(cleanCsvText(get(col.account)));
       const coveredByAccountId = col.coveredByAccount !== -1
@@ -373,13 +326,14 @@
       const coveredDate = col.coveredDate !== -1
         ? (parseFlexibleDate(get(col.coveredDate)) || '')
         : '';
-      const catName = cleanCsvText(get(col.category));
-      const subName = cleanCsvText(get(col.subcategory));
-      const budName = cleanCsvText(get(col.budgetItem));
 
-      const categoryId = catName ? (catIdByLower.get(catName.toLowerCase()) || '') : '';
-      const subcategoryId = categoryId && subName ? (subIdByKey.get(`${categoryId}:${subName.toLowerCase()}`) || '') : '';
-      const budgetId = subcategoryId && budName ? (budIdByKey.get(`${subcategoryId}:${budName.toLowerCase()}`) || '') : '';
+      const budName = col.budgetItem !== -1 ? cleanCsvText(get(col.budgetItem)) : '';
+      const matchedBud = budName ? (budByLower.get(budName.toLowerCase()) || null) : null;
+      const budgetId = matchedBud ? matchedBud.id : '';
+      const matchedSub = matchedBud ? idx.subcategoriesById.get(matchedBud.subcategoryId) : null;
+      const subcategoryId = matchedSub ? matchedSub.id : '';
+      const categoryId = matchedSub ? matchedSub.categoryId : '';
+
       const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
       const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
       const rawTransfer = cleanCsvText(get(col.transferOnly)).toLowerCase();
@@ -420,7 +374,7 @@
   /*
     Parses a Budgets CSV (either Clear Path Ledger's own Budgets CSV export or a
     hand-edited spreadsheet with Category, Sub-category, Budget Item, and values).
-    Deduplicates identical (Category, Sub-category, Budget Item) rows (last row wins).
+    Budget Item names are globally unique across all categories/sub-categories (last row wins).
   */
   function parseBudgetsCSV(text) {
     const rows = parseCSVRows(text);
@@ -507,7 +461,8 @@
       const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
       const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
 
-      const key = `${catName.toLowerCase()}::${subName.toLowerCase()}::${itemName.toLowerCase()}`;
+      // Budget Item names are globally unique across all categories/sub-categories (last row wins)
+      const key = itemName.toLowerCase();
       byKey.set(key, {
         catName,
         subName,
@@ -529,19 +484,14 @@
     const parsedRows = Array.from(byKey.values());
     if (!parsedRows.length) throw new Error('No valid budget rows found in CSV');
 
-    // Compute preview stats (how many match existing items vs brand-new items)
+    // Compute preview stats by globally unique Budget Item name
     const { state } = CPL;
-    const catByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c]));
-    const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
-    const budByKey = new Map(state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b]));
+    const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
 
     let updatedCount = 0;
     let addedCount = 0;
     for (const row of parsedRows) {
-      const cat = catByLower.get(row.catName.toLowerCase());
-      const sub = cat ? subByKey.get(`${cat.id}:${row.subName.toLowerCase()}`) : null;
-      const bud = sub ? budByKey.get(`${sub.id}:${row.itemName.toLowerCase()}`) : null;
-      if (bud) updatedCount++;
+      if (budByLower.has(row.itemName.toLowerCase())) updatedCount++;
       else addedCount++;
     }
 
@@ -582,7 +532,7 @@
     const accByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a]));
     const catByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c]));
     const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
-    const budByKey = new Map(state.budgets.map((b) => [`${b.subcategoryId}:${b.name.toLowerCase()}`, b]));
+    const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
 
     const nextCats = isReplace ? [] : [...state.categories];
     const nextSubs = isReplace ? [] : [...state.subcategories];
@@ -641,9 +591,9 @@
         keptSubIds.add(sub.id);
       }
 
-      // 3. Budget Item
-      const bKey = `${sub.id}:${row.itemName.toLowerCase()}`;
-      let bud = budByKey.get(bKey);
+      // 3. Budget Item (globally unique by name; updates its Category/Sub-category assignment if moved)
+      const bKey = row.itemName.toLowerCase();
+      let bud = budByLower.get(bKey);
       const prevVal = row.prevCents !== null ? row.prevCents : (bud ? bud.defaultPrevCents : 0);
 
       if (!bud) {
@@ -665,9 +615,10 @@
           highlighted: row.highlighted,
           sortOrder: nextBuds.length
         };
-        budByKey.set(bKey, bud);
+        budByLower.set(bKey, bud);
       } else {
         bud.name = row.itemName;
+        bud.subcategoryId = sub.id;
         if (isReplace || present.account) {
           bud.accountId = row.accountName ? resolveOrCreateAccount(row.accountName) : (isReplace ? db.getDefaultAccountId() : bud.accountId);
         }
@@ -702,6 +653,20 @@
     state.subcategories = nextSubs;
     state.budgets = nextBuds;
     state.settings.budgetsCustomized = true;
+
+    // Keep linked transactions' Category & Sub-category in sync with their unique Budget Item
+    const nextBudById = new Map(nextBuds.map((b) => [b.id, b]));
+    const nextSubById = new Map(nextSubs.map((s) => [s.id, s]));
+    for (const t of state.transactions) {
+      if (t.budgetId && nextBudById.has(t.budgetId)) {
+        const linkedBud = nextBudById.get(t.budgetId);
+        const linkedSub = nextSubById.get(linkedBud.subcategoryId);
+        if (linkedSub) {
+          t.subcategoryId = linkedSub.id;
+          t.categoryId = linkedSub.categoryId;
+        }
+      }
+    }
 
     // On replace, cleanly detach any transactions & monthly carryovers referencing removed items
     if (mode === 'replace') {
@@ -1043,6 +1008,7 @@
   }
 
   CPL.csv = {
+    buildTransactionsCSV,
     exportTransactionsCSV,
     exportBudgetsCSV,
     exportJSON,

@@ -384,7 +384,7 @@ async function run() {
   assert.strictEqual(dupResFresh.unique.length, 2);
 
   // Optional ID column in CSV is parsed and matched by detectCsvDuplicates even if description changed
-  const idCsv = 'ID,Date,Description,Amount\ntx_c1,2026-12-25,Renamed Coffee,-5.50\ntx_fresh_id,2026-12-25,Brand New,-7.00';
+  const idCsv = 'ID,Date,Description,Signed Amount\ntx_c1,2026-12-25,Renamed Coffee,-5.50\ntx_fresh_id,2026-12-25,Brand New,-7.00';
   const parsedWithIds = CPL.csv.parseTransactionsCSV(idCsv);
   assert.strictEqual(parsedWithIds.transactions[0].id, 'tx_c1');
   assert.strictEqual(parsedWithIds.transactions[1].id, 'tx_fresh_id');
@@ -394,7 +394,7 @@ async function run() {
 
   // Regression: handleCsvImportSelected renders duplicate preview safely via escapeHtml (no ReferenceError)
   const txCsvWithDup = [
-    'Date,Description,Amount,Account',
+    'Date,Description,Signed Amount,Bank Account',
     '2026-12-24,Mower service,-120.00,OnlyDupAccount',
     '2026-12-26,Fresh Groceries,-45.25,FreshAccount'
   ].join('\n');
@@ -485,7 +485,7 @@ async function run() {
   CPL.db.rebuildIndexes();
 
   const coveredCsv = [
-    'Date,Description,Amount,Bank Account,Covered By Account,Covered Date',
+    'Date,Description,Signed Amount,Bank Account,Covered By Account,Covered Date',
     `2026-12-25,Car Service,-350.00,${expensesAcc.name},${savingsAcc.name},2026-12-27`,
     `2026-12-26,Gym,-40.00,${expensesAcc.name},${savingsAcc.name},`
   ].join('\n');
@@ -1022,6 +1022,102 @@ async function run() {
   assert.strictEqual(elements.txSubcategory.value, sub2.id);
   CPL.utils.closeDialog(elements.txDialog);
   console.log('✓ Searchable Budget Item autocomplete & Category/Sub-category auto-fill passed');
+
+  // 4p. Streamlined Transactions CSV (no Type/Amount/Category/Sub-category) & globally unique Budget Item names
+  const exportRows = [
+    CPL.db.sanitizeTransaction({
+      id: 'tx_exp_1', date: '2026-12-20', type: 'expense', amountCents: 15000,
+      description: 'Renewal', vendor: 'Insurer', accountId: cAcc1.id,
+      coveredByAccountId: cAcc2.id, coveredDate: '2026-12-21',
+      categoryId: cat2.id, subcategoryId: sub2.id, budgetId: autoBud.id,
+      transferOnly: false, highlighted: true, notes: 'Annual policy'
+    }),
+    CPL.db.sanitizeTransaction({
+      id: 'tx_exp_2', date: '2026-12-22', type: 'income', amountCents: 250000,
+      description: 'Payday', vendor: 'Employer', accountId: cAcc1.id,
+      categoryId: '', subcategoryId: '', budgetId: '',
+      transferOnly: false, highlighted: false, notes: ''
+    })
+  ];
+  const csvOut = CPL.csv.buildTransactionsCSV(exportRows);
+  const csvOutLines = csvOut.split('\r\n');
+  assert.strictEqual(
+    csvOutLines[0],
+    'Date,Signed Amount,Description,Vendor,Bank Account,Covered By Account,Covered Date,Budget Item,Transfer Only,Highlighted,Notes',
+    'Transactions CSV header must exclude Type, Amount, Category, and Sub-category'
+  );
+  assert.ok(csvOutLines[1].includes('-150.00'), 'Expense must export as negative Signed Amount');
+  assert.ok(csvOutLines[1].includes('Car Insurance'), 'Export must include unique Budget Item name');
+  assert.ok(csvOutLines[2].includes('2500.00'), 'Income must export as positive Signed Amount');
+
+  // Round-trip import: Signed Amount determines type & amount; unique Budget Item auto-fills Category & Sub-category
+  const rtParsed = CPL.csv.parseTransactionsCSV(csvOut);
+  assert.strictEqual(rtParsed.transactions.length, 2);
+  assert.strictEqual(rtParsed.transactions[0].type, 'expense');
+  assert.strictEqual(rtParsed.transactions[0].amountCents, 15000);
+  assert.strictEqual(rtParsed.transactions[0].budgetId, autoBud.id);
+  assert.strictEqual(rtParsed.transactions[0].subcategoryId, sub2.id, 'Budget Item must auto-fill Sub-category on CSV import');
+  assert.strictEqual(rtParsed.transactions[0].categoryId, cat2.id, 'Budget Item must auto-fill Category on CSV import');
+  assert.strictEqual(rtParsed.transactions[1].type, 'income');
+  assert.strictEqual(rtParsed.transactions[1].amountCents, 250000);
+  assert.strictEqual(rtParsed.transactions[1].budgetId, '');
+  assert.strictEqual(rtParsed.transactions[1].categoryId, '');
+
+  // Legacy Amount/Type-only CSV without Signed Amount must fail cleanly
+  assert.throws(
+    () => CPL.csv.parseTransactionsCSV('Date,Type,Amount,Description\n2026-12-20,expense,25.00,Old format'),
+    /Signed Amount/i,
+    'CSV without Signed Amount column should be rejected'
+  );
+
+  // Global Budget Item uniqueness: adding a duplicate Budget Item name in a DIFFERENT category/sub-category is rejected
+  const budCountBefore = CPL.state.budgets.length;
+  CPL.budget.openBudgetItemModal({ mode: 'add-item', catId: sortCat.id, subId: sortSub.id });
+  elements.budgetItemName.value = 'car insurance'; // Already exists under cat2 > sub2!
+  elements.budgetItemSubcategory.value = sortSub.id;
+  elements.budgetAllocValue.value = '50';
+  makeEl('toast').textContent = '';
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  assert.strictEqual(CPL.state.budgets.length, budCountBefore, 'Duplicate budget item across categories must be blocked');
+  assert.ok(makeEl('toast').textContent.includes('must be unique'), 'Toast must explain budget item names must be unique');
+  CPL.utils.closeDialog(elements.budgetDialog);
+
+  // Editing an existing budget item to match another budget item in a different category is also blocked
+  CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
+  elements.budgetItemName.value = 'Car Insurance';
+  makeEl('toast').textContent = '';
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  assert.strictEqual(CPL.idx.budgetsById.get('bud_sort_z').name, 'Groceries', 'Renaming to duplicate budget item across categories must be blocked');
+  assert.ok(makeEl('toast').textContent.includes('must be unique'));
+  CPL.utils.closeDialog(elements.budgetDialog);
+
+  // Budgets CSV: deduplicates globally by Budget Item name (last row wins) & moving an existing item updates linked txns' Category & Sub-category
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({
+      id: 'tx_move_csv', date: '2026-12-20', type: 'expense', amountCents: 15000,
+      description: 'Renewal', accountId: cAcc1.id, categoryId: cat2.id, subcategoryId: sub2.id, budgetId: autoBud.id
+    })
+  ];
+  CPL.db.rebuildIndexes();
+  const moveBudCsv = [
+    'Category,Sub-category,Budget Item,Allocation Value',
+    'TempCat,TempSub,Car Insurance,100',
+    'Bills,Policies,Car Insurance,180'
+  ].join('\n');
+  const parsedMoveBud = CPL.csv.parseBudgetsCSV(moveBudCsv);
+  assert.strictEqual(parsedMoveBud.rows.length, 1, 'Duplicate Budget Item across categories in CSV must deduplicate globally');
+  assert.strictEqual(parsedMoveBud.rows[0].catName, 'Bills');
+  assert.strictEqual(parsedMoveBud.updatedCount, 1, 'Existing unique Budget Item moved to new Category must count as update');
+  CPL.csv.applyBudgetCsvImport(parsedMoveBud, 'merge');
+  CPL.db.rebuildIndexes();
+  const movedBud = CPL.db.getBudgetByName('car insurance');
+  assert.ok(movedBud);
+  assert.strictEqual(movedBud.id, autoBud.id, 'Moving unique Budget Item via Budgets CSV must preserve relational ID');
+  assert.strictEqual(CPL.db.getSubcategoryName(movedBud.subcategoryId), 'Policies');
+  const linkedMovedTx = CPL.idx.txById.get('tx_move_csv');
+  assert.strictEqual(linkedMovedTx.subcategoryId, movedBud.subcategoryId, 'Linked tx Sub-category must sync with moved Budget Item');
+  assert.strictEqual(CPL.db.getCategoryName(linkedMovedTx.categoryId), 'Bills', 'Linked tx Category must sync with moved Budget Item');
+  console.log('✓ Streamlined Transactions CSV (Signed Amount + unique Budget Item) & global Budget Item uniqueness passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }

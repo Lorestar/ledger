@@ -1579,7 +1579,10 @@
       let bud;
       const movedTxs = [];
       if (ctx.mode === 'add-item') {
-        if (hasDup(siblings)) return showToast('Budget item already exists in this sub-category');
+        if (hasDup(state.budgets)) {
+          showToast(`Budget item "${name}" already exists (names must be unique)`);
+          return $('budgetItemName').focus();
+        }
         bud = {
           id: generateId('bud'),
           subcategoryId: targetSubId,
@@ -1601,7 +1604,10 @@
       } else {
         bud = idx.budgetsById.get(ctx.budgetId);
         if (!bud) return;
-        if (hasDup(siblings, bud.id)) return showToast('Budget item already exists in that sub-category');
+        if (hasDup(state.budgets, bud.id)) {
+          showToast(`Budget item "${name}" already exists (names must be unique)`);
+          return $('budgetItemName').focus();
+        }
         const movedSub = bud.subcategoryId !== targetSubId;
         Object.assign(bud, {
           name, description, accountId, allocType, allocPeriod, allocCents, allocPct,

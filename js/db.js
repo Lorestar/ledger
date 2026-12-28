@@ -98,6 +98,7 @@
     categoriesById: new Map(),
     subcategoriesById: new Map(),
     budgetsById: new Map(),
+    budgetsByNameLower: new Map(),
     monthsByYm: new Map(),
     txById: new Map(),
     subsByCatId: new Map(),
@@ -117,6 +118,11 @@
     idx.categoriesById = new Map(state.categories.map((c) => [c.id, c]));
     idx.subcategoriesById = new Map(state.subcategories.map((s) => [s.id, s]));
     idx.budgetsById = new Map(state.budgets.map((b) => [b.id, b]));
+    idx.budgetsByNameLower = new Map();
+    for (const b of state.budgets) {
+      const k = String(b.name || '').trim().toLowerCase();
+      if (k && !idx.budgetsByNameLower.has(k)) idx.budgetsByNameLower.set(k, b);
+    }
     idx.monthsByYm = new Map(state.months.map((m) => [m.ym, m]));
     idx.txById = new Map(state.transactions.map((t) => [t.id, t]));
 
@@ -149,6 +155,7 @@
   const getCategoryName = (id) => idx.categoriesById.get(id)?.name || '';
   const getSubcategoryName = (id) => idx.subcategoriesById.get(id)?.name || '';
   const getBudgetName = (id) => idx.budgetsById.get(id)?.name || '';
+  const getBudgetByName = (name) => idx.budgetsByNameLower.get(String(name || '').trim().toLowerCase()) || null;
 
   function getSubcategoriesForCat(categoryId) {
     return idx.subsByCatId.get(categoryId) || [];
@@ -666,6 +673,7 @@
     getCategoryName,
     getSubcategoryName,
     getBudgetName,
+    getBudgetByName,
     getSubcategoriesForCat,
     getBudgetsForSub,
     getDefaultAccountId

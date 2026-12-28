@@ -948,7 +948,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.17.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.18.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -975,8 +975,8 @@
 
         <div class="settings-section">
           <h3>Import Data (JSON or CSV)</h3>
-          <p>Restore a full JSON backup, import transactions from a bank statement or CSV, or bulk-update your budgets from an edited Budgets CSV.</p>
-          <p class="hint-text">Transactions CSV: Date, Description, Amount (or Debit &amp; Credit), plus optional fields. Budgets CSV: Category, Sub-category, Budget Item, Account, Allocation Type, Frequency, Allocation Value, End of Last Month, Goal fields, Highlighted, Description.</p>
+          <p>Restore a full JSON backup, import transactions from a CSV, or bulk-update your budgets from an edited Budgets CSV.</p>
+          <p class="hint-text">Transactions CSV: Date, Signed Amount (+ income / - expense), Description, Vendor, Bank Account, Covered By Account, Covered Date, Budget Item (auto-fills Category &amp; Sub-category), Transfer Only, Highlighted, Notes. Budgets CSV: Category, Sub-category, Budget Item (unique), Account, Allocation Type, Frequency, Allocation Value, End of Last Month, Goal fields, Highlighted, Description.</p>
           <input id="importJsonInput" type="file" accept=".json,application/json" hidden />
           <input id="importCsvInput" type="file" accept=".csv,text/csv" hidden />
           <input id="importBudgetCsvInput" type="file" accept=".csv,text/csv" hidden />
