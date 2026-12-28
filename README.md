@@ -1,4 +1,4 @@
-# Clear Path Ledger (`v2.21.0`)
+# Clear Path Ledger (`v2.21.1`)
 
 A lightweight, offline-first, light-mode personal finance and 3-level budget web app built with **100% vanilla HTML, CSS, and JavaScript** — zero dependencies, zero build tools, works on Android, desktop browsers, GitHub Pages, a local NAS, or double-clicked directly from disk (`file://`).
 
@@ -24,7 +24,7 @@ A lightweight, offline-first, light-mode personal finance and 3-level budget web
 | `js/budget.js` | Memoized 3-level two-pass budget engine (`bucketsById` `Map`), goal planner, 3-month spend history, rollover, SVG Donut + Bar chart, and targeted list/chart rendering |
 | `js/csv.js` | RFC 4180 CSV parser & formula-safe exporter (Transactions, Budgets & Month Balances CSVs) plus Schema v2 JSON backup import/export |
 | `js/app.js` | Memoized search/filtering, active filter chips, weekday-grouped pagination, multi-select bulk edit, Raw Data section rendering, and unified event delegation |
-| `sw.js` | Service Worker (`ledger-v50`) for full offline PWA support |
+| `sw.js` | Service Worker (`ledger-v51`) for full offline PWA support |
 | `manifest.json` & `icon.svg` | PWA metadata and Clear Path Ledger icon |
 | `tests/run.js` | Zero-dependency Node verification suite (syntax, DOM-ID integrity, CSS audit, and unit tests) |
 | `scripts/bundle.js` | Zero-dependency bundler that generates a single-file standalone HTML preview |

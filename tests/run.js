@@ -1416,6 +1416,105 @@ async function run() {
   CPL.utils.closeDialog(elements.txDialog);
   console.log('✓ Budget-item-scoped Transaction Description autofill passed');
 
+  // 4t. v2.21.1 Review Fixes: month-scoped prev balance, strict sanitizers, CSV ID dedup, JSON unique merge, Collapse All sync & a11y
+  // 1) Editing End of Last Month in Budget modal updates ONLY the viewed month (never overwrites defaultPrevCents or other months)
+  CPL.state.budgetMonth = '2026-12';
+  fixedBud.defaultPrevCents = 777;
+  const novBefore = CPL.idx.monthsByYm.get('2026-11').prevBalancesCents[fixedBud.id];
+  CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: fixedBud.id });
+  elements.budgetPrevBalance.value = '450.00';
+  CPL.budget.updateBudgetAllocPreview('prev');
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  assert.strictEqual(CPL.idx.monthsByYm.get('2026-12').prevBalancesCents[fixedBud.id], 45000, 'Viewed month prev balance should update to $450');
+  assert.strictEqual(fixedBud.defaultPrevCents, 777, 'Editing End of Last Month must NOT overwrite defaultPrevCents');
+  assert.strictEqual(CPL.idx.monthsByYm.get('2026-11').prevBalancesCents[fixedBud.id], novBefore, 'Other months must remain untouched');
+  CPL.utils.closeDialog(elements.budgetDialog);
+
+  // 2) Strict sanitizers: reject invalid months (00 / 13), empty-string numbers, null txs, and unknown settings keys
+  assert.strictEqual(CPL.db.sanitizeMonth({ ym: '2026-00', incomeCents: 100 }), null);
+  assert.strictEqual(CPL.db.sanitizeMonth({ ym: '2026-13', incomeCents: 100 }), null);
+  const cleanMo = CPL.db.sanitizeMonth({ ym: '2026-10', incomeCents: '', prevBalancesCents: { b1: '', b2: null, b3: 500 } });
+  assert.strictEqual(cleanMo.incomeCents, null, 'Empty string incomeCents must become null, not 0');
+  assert.deepStrictEqual({ ...cleanMo.prevBalancesCents }, { b3: 500 }, 'Blank/null prevBalancesCents entries must be ignored');
+  assert.strictEqual(CPL.db.sanitizeTransaction(null), null, 'sanitizeTransaction must safely return null for non-objects');
+  const cleanSet = CPL.db.sanitizeSettings({ budgetViewMode: 'bogus', budgetSort: 'hack', currency: '  AUD  ', strayKey: 99 });
+  assert.strictEqual(cleanSet.budgetViewMode, 'standard');
+  assert.strictEqual(cleanSet.budgetSort, 'manual');
+  assert.strictEqual(cleanSet.currency, 'AUD');
+  assert.strictEqual('strayKey' in cleanSet, false, 'sanitizeSettings must strip unknown keys');
+
+  // 3) Transactions CSV: intra-CSV duplicate IDs + merge with Skip Duplicates OFF must never create duplicate IDs; unknown budget warns in preview
+  const existingTxId = CPL.state.transactions[0].id;
+  const dupIdCsv = [
+    'ID,Date,Signed Amount,Description,Budget Item',
+    `${existingTxId},2026-12-27,-12.50,Re-imported item,Unknown Bucket XYZ`,
+    `${existingTxId},2026-12-27,-14.00,Second same ID row,Groceries`
+  ].join('\n');
+  CPL.csv.handleCsvImportSelected({ target: { files: [{ text: dupIdCsv }], value: 'dups.csv' } });
+  assert.ok(elements.importPreviewText.textContent.includes('unknown Budget Item'), 'Transactions CSV preview should warn on unknown Budget Item');
+  assert.ok(elements.importPreviewText.textContent.includes('Unknown Bucket XYZ'));
+  elements.importSkipDuplicatesToggle.checked = false;
+  await CPL.csv.applyImport('merge');
+  const uniqueTxIds = new Set(CPL.state.transactions.map((t) => t.id));
+  assert.strictEqual(uniqueTxIds.size, CPL.state.transactions.length, 'All transactions must have unique IDs after CSV merge');
+
+  // 4) JSON merge enforces unique Budget Item names and remaps linked tx/month IDs; null tx entries are ignored
+  const foreignJson = JSON.stringify({
+    schemaVersion: 2,
+    accounts: [],
+    categories: [],
+    subcategories: [],
+    budgets: [
+      { id: 'bud_foreign_groc', subcategoryId: sortSub.id, accountId: cAcc1.id, name: 'groceries', allocType: 'fixed', allocCents: 12000 }
+    ],
+    months: [{ ym: '2026-09', incomeCents: 400000, prevBalancesCents: { bud_foreign_groc: 3300 } }],
+    transactions: [
+      null,
+      { id: 'tx_foreign_1', date: '2026-09-15', type: 'expense', amountCents: 2500, description: 'Merged shop', accountId: cAcc1.id, budgetId: 'bud_foreign_groc' }
+    ]
+  });
+  CPL.csv.handleJsonImportSelected({ target: { files: [{ text: foreignJson }], value: 'merge.json' } });
+  await CPL.csv.applyImport('merge');
+  const grocMatches = CPL.state.budgets.filter((b) => b.name.trim().toLowerCase() === 'groceries');
+  assert.strictEqual(grocMatches.length, 1, 'JSON merge must keep Budget Item names globally unique');
+  assert.strictEqual(grocMatches[0].id, fixedBud.id, 'JSON merge must preserve existing canonical Budget Item ID');
+  assert.strictEqual(CPL.idx.txById.get('tx_foreign_1').budgetId, fixedBud.id, 'Merged tx must remap to canonical Budget Item ID');
+  assert.strictEqual(CPL.idx.monthsByYm.get('2026-09').prevBalancesCents[fixedBud.id], 3300, 'Merged month carryover must remap to canonical Budget Item ID');
+
+  // 5) Collapse All button stays synced with filtered visible categories
+  CPL.state.budgetCollapsedCatIds.clear();
+  CPL.idx.budgetsById.get(fixedBud.id).highlighted = true;
+  CPL.db.rebuildIndexes();
+  CPL.state.budgetOnlyHighlighted = true;
+  CPL.budget.renderBudgetList();
+  const visIds = CPL.budget.getVisibleBudgetGroupIds();
+  assert.ok(visIds.length >= 1 && visIds.length < CPL.state.categories.length, 'Expected filtered subset of visible categories');
+  visIds.forEach((id) => CPL.state.budgetCollapsedCatIds.add(id));
+  CPL.budget.renderBudgetList();
+  assert.strictEqual(elements.budgetCollapseAllBtn.textContent, 'Expand all');
+  for (const fn of elements.budgetCollapseAllBtn.listeners.click || []) fn({});
+  assert.strictEqual(visIds.some((id) => CPL.state.budgetCollapsedCatIds.has(id)), false, 'Clicking Expand all must expand visible filtered categories');
+  CPL.state.budgetOnlyHighlighted = false;
+
+  // 6) Default pre-selected account in Add Transaction & Add Budget modals respects Account Sort order
+  await CPL.app.setAccountSort('alpha');
+  const topAlphaAcc = CPL.db.getOrderedAccounts()[0];
+  CPL.app.openTxModal();
+  assert.strictEqual(elements.txAccount.value, topAlphaAcc.id, 'New tx modal should default to top account in active sort order');
+  CPL.utils.closeDialog(elements.txDialog);
+  CPL.budget.openBudgetItemModal({ mode: 'add-item', catId: sortCat.id, subId: sortSub.id });
+  assert.strictEqual(elements.budgetItemAccount.value, topAlphaAcc.id, 'New budget modal should default to top account in active sort order');
+  CPL.utils.closeDialog(elements.budgetDialog);
+
+  // 7) Memoized getAccountTint, CSS cleanup, a11y attributes & sw.js navigation guard
+  assert.strictEqual(CPL.utils.getAccountTint('#2563eb'), CPL.utils.getAccountTint('2563EB'), 'getAccountTint should return memoized object');
+  assert.ok(!css.includes('--shadow-sm'), 'Unused --shadow-sm token should be removed from styles.css');
+  assert.ok(!css.includes('.manage-item-name'), 'Unused .manage-item-name selector should be removed from styles.css');
+  assert.ok(html.includes('id="settingsShowNotesToggle" type="checkbox" aria-label='), 'Settings switches must have aria-label');
+  const swSrc = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  assert.ok(swSrc.includes('if (isNav) return caches.match(\'./index.html\')'), 'sw.js must restrict index.html fallback to navigation requests');
+  console.log('✓ v2.21.1 review fixes, month-only prev balance, sanitizers, CSV/JSON dedup & a11y passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

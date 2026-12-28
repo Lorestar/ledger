@@ -31,11 +31,11 @@
     formatMoneyCents,
     formatIncomePct,
     escapeHtml,
+    compareAlpha,
     accountTintStyleAttr,
     generateId,
     currentMonthISO,
     shiftMonth,
-    formatDate,
     formatMonthLabel,
     monthDateBounds,
     setSelectOptions,
@@ -376,11 +376,9 @@
         overBudget: b.monthlyAllocCents > 0 && entry.spentCents > b.monthlyAllocCents
       }));
 
-      if (b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0) {
-        totalPrevCents += b.prevCents;
-        totalActivityCents += b.activityCents;
-        totalLiveCents += b.liveCents;
-      }
+      totalPrevCents += b.prevCents;
+      totalActivityCents += b.activityCents;
+      totalLiveCents += b.liveCents;
 
       const accKey = b.accountId || '__unassigned__';
       let accAgg = accountMap.get(accKey);
@@ -441,10 +439,10 @@
 
     const accountTotals = Array.from(accountMap.values());
     if (accSort === 'alpha') {
-      accountTotals.sort((a, b) => alphaCmp(a.accountName, b.accountName));
+      accountTotals.sort((a, b) => compareAlpha(a.accountName, b.accountName));
     } else if (accSort === 'amount') {
       accountTotals.sort(
-        (a, b) => b.allocCents - a.allocCents || b.liveCents - a.liveCents || alphaCmp(a.accountName, b.accountName)
+        (a, b) => b.allocCents - a.allocCents || b.liveCents - a.liveCents || compareAlpha(a.accountName, b.accountName)
       );
     }
 
@@ -557,9 +555,6 @@
     return { cents, saved };
   }
 
-  const alphaCmp = (a, b) =>
-    String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
-
   function getBudgetSortMode() {
     const m = CPL.state.settings.budgetSort;
     return m === 'alpha' || m === 'amount' ? m : 'manual';
@@ -576,9 +571,9 @@
     if (sortMode === 'manual') return list;
     const copy = [...list];
     if (sortMode === 'alpha') {
-      copy.sort((a, b) => alphaCmp(getLabel(a), getLabel(b)));
+      copy.sort((a, b) => compareAlpha(getLabel(a), getLabel(b)));
     } else if (sortMode === 'amount') {
-      copy.sort((a, b) => getAmount(b) - getAmount(a) || alphaCmp(getLabel(a), getLabel(b)));
+      copy.sort((a, b) => getAmount(b) - getAmount(a) || compareAlpha(getLabel(a), getLabel(b)));
     }
     return copy;
   }
@@ -602,7 +597,9 @@
     const mode = CPL.state.budgetChartMode || 'category';
     const sortMode = getBudgetSortMode();
     document.querySelectorAll('#budgetChartModeControl .seg-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.chartMode === mode);
+      const active = btn.dataset.chartMode === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
 
     let rawSlices = [];
@@ -826,7 +823,7 @@
     }
 
     $('budgetActualIncomeText').textContent =
-      `Actual income in ${formatMonthLabel(ym, true)}: ${formatMoneyCents(snap.actualIncomeCents)}`;
+      `Actual income in ${monthLbl}: ${formatMoneyCents(snap.actualIncomeCents)}`;
     $('budgetUseActualBtn').hidden =
       snap.actualIncomeCents <= 0 || snap.actualIncomeCents === snap.manualIncomeCents;
 
@@ -862,13 +859,32 @@
     }
     if (snap.uncategorizedTxCount > 0) {
       warnings.push(
-        `${snap.uncategorizedTxCount} expense${snap.uncategorizedTxCount === 1 ? '' : 's'} in ${formatMonthLabel(ym, true)} (${formatMoneyCents(snap.uncategorizedActivityCents)}) not assigned to any budget item.`
+        `${snap.uncategorizedTxCount} expense${snap.uncategorizedTxCount === 1 ? '' : 's'} in ${monthLbl} (${formatMoneyCents(snap.uncategorizedActivityCents)}) not assigned to any budget item.`
       );
     }
 
     const warnBox = $('budgetWarnings');
     warnBox.hidden = !warnings.length;
     warnBox.innerHTML = warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join('');
+  }
+
+  function isActiveBudgetBucket(b) {
+    return b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null || b.highlighted;
+  }
+
+  function matchesBudgetBucketFilter(b) {
+    const { budgetHideZero, budgetOnlyHighlighted } = CPL.state;
+    return (!budgetOnlyHighlighted || b.highlighted) && (!budgetHideZero || isActiveBudgetBucket(b));
+  }
+
+  function getVisibleBudgetGroupIds(snapArg = null) {
+    const { state } = CPL;
+    const snap = snapArg || computeBudgetSnapshot(state.budgetMonth || currentMonthISO());
+    const hasFilter = Boolean(state.budgetHideZero) || Boolean(state.budgetOnlyHighlighted);
+    const groups = hasFilter
+      ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(matchesBudgetBucketFilter)))
+      : snap.groups;
+    return groups.map((g) => g.catId);
   }
 
   function renderBudgetList(snapArg = null) {
@@ -911,11 +927,9 @@
       return;
     }
 
-    const isActiveBucket = (b) => b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null || b.highlighted;
-    const matchesBucketFilter = (b) => (!onlyHighlighted || b.highlighted) && (!hideZero || isActiveBucket(b));
     const hasFilter = hideZero || onlyHighlighted;
     const filteredGroups = hasFilter
-      ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(matchesBucketFilter)))
+      ? snap.groups.filter((g) => g.subgroups.some((sg) => sg.items.some(matchesBudgetBucketFilter)))
       : snap.groups;
     const visibleGroups = sortBudgetByMode(filteredGroups, sortMode, (g) => g.cat.name, (g) => g.allocCents);
 
@@ -954,7 +968,7 @@
         return `<span class="budget-goal-pill is-mini tabular${pillCls}">${escapeHtml(text)}</span>`;
       }
       if (g.isMet) {
-        text = g.hasDate ? `Funded · ${formatDate(g.goalDate)}` : 'Goal funded';
+        text = g.hasDate ? `Funded · ${formatMonthLabel(g.goalYm, true)}` : 'Goal funded';
       } else if (g.hasDate && g.hasAmount) {
         const diffTxt = formatMoneyCents(g.diffCents, { showSign: true });
         const moTxt = Number.isFinite(g.monthsDiff)
@@ -1055,7 +1069,7 @@
     };
 
     const renderSubgroup = (sg) => {
-      const filteredItems = hasFilter ? sg.items.filter(matchesBucketFilter) : sg.items;
+      const filteredItems = hasFilter ? sg.items.filter(matchesBudgetBucketFilter) : sg.items;
       if (hasFilter && !filteredItems.length) return '';
       const visibleItems = sortBudgetByMode(filteredItems, sortMode, (b) => b.itemName, (b) => b.monthlyAllocCents);
       const subLiveCls = sg.liveCents < 0 ? 'expense-txt' : sg.liveCents > 0 ? 'income-txt' : 'text-muted';
@@ -1429,7 +1443,7 @@
 
       const accountOptions = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
       setSelectOptions($('budgetItemAccount'), accountOptions, {
-        value: bud?.accountId || CPL.db.getDefaultAccountId()
+        value: bud?.accountId || accountOptions[0]?.value || CPL.db.getDefaultAccountId()
       });
       const allocType = bud?.allocType || 'fixed';
       $('budgetAllocType').value = allocType;
@@ -1600,7 +1614,7 @@
           allocPeriod,
           allocCents,
           allocPct,
-          defaultPrevCents: prevCents,
+          defaultPrevCents: 0,
           goalDate,
           goalAmountCents,
           goalMonthlySpendCents,
@@ -1618,7 +1632,7 @@
         const movedSub = bud.subcategoryId !== targetSubId;
         Object.assign(bud, {
           name, description, accountId, allocType, allocPeriod, allocCents, allocPct,
-          defaultPrevCents: prevCents, goalDate, goalAmountCents, goalMonthlySpendCents, highlighted
+          goalDate, goalAmountCents, goalMonthlySpendCents, highlighted
         });
         if (movedSub) {
           bud.subcategoryId = targetSubId;
@@ -1798,6 +1812,7 @@
 
   CPL.budget = {
     getBudgetViewMode,
+    getVisibleBudgetGroupIds,
     computeBudgetGoal,
     computeBudgetSnapshot,
     formatAllocBadge,

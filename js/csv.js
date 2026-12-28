@@ -21,10 +21,12 @@
     $,
     toCents,
     centsToFixed,
+    formatMoneyCents,
     escapeHtml,
     generateId,
     todayISO,
     currentMonthISO,
+    isValidYearMonth,
     showToast
   } = CPL.utils;
 
@@ -236,6 +238,29 @@
     return /^'[=+\-@\t\r]/.test(s) ? s.slice(1) : s;
   }
 
+  function createAccountResolver(targetNewList = null) {
+    const { state, db } = CPL;
+    const accIdByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a.id]));
+    const newAccounts = targetNewList || [];
+    const resolve = (name, { allowEmpty = false } = {}) => {
+      if (!name) return allowEmpty ? '' : db.getDefaultAccountId();
+      const key = name.toLowerCase();
+      if (accIdByLower.has(key)) return accIdByLower.get(key);
+      const created = {
+        id: generateId('acc'),
+        name,
+        shortName: '',
+        color: '',
+        sortOrder: state.accounts.length + (targetNewList ? 0 : newAccounts.length)
+      };
+      if (targetNewList) targetNewList.push(created);
+      else newAccounts.push(created);
+      accIdByLower.set(key, created.id);
+      return created.id;
+    };
+    return { resolve, newAccounts };
+  }
+
   // Supports ISO (YYYY-MM-DD) and AU/international bank dates (DD/MM/YYYY, DD-MM-YYYY), rejecting impossible calendar dates
   function formatValidISO(y, mo, d) {
     if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
@@ -307,30 +332,16 @@
 
     // Build case-insensitive name -> record/ID lookup tables (Budget Item names are globally unique)
     const { state, idx, db } = CPL;
-    const accIdByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a.id]));
-    const newAccounts = [];
+    const { resolve: resolveOrCreateAccountId, newAccounts } = createAccountResolver();
     const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
 
-    const resolveOrCreateAccountId = (name, { allowEmpty = false } = {}) => {
-      if (!name) return allowEmpty ? '' : db.getDefaultAccountId();
-      const key = name.toLowerCase();
-      if (accIdByLower.has(key)) return accIdByLower.get(key);
-      const created = {
-        id: generateId('acc'),
-        name,
-        shortName: '',
-        color: '',
-        sortOrder: state.accounts.length + newAccounts.length
-      };
-      newAccounts.push(created);
-      accIdByLower.set(key, created.id);
-      return created.id;
-    };
-
     const transactions = [];
+    const seenIds = new Set();
     let skipped = 0;
     let incomeCount = 0;
     let expenseCount = 0;
+    let unknownBudgetCount = 0;
+    const unknownBudgetNames = [];
     let minDate = '';
     let maxDate = '';
     const now = Date.now();
@@ -362,6 +373,10 @@
 
       const budName = col.budgetItem !== -1 ? cleanCsvText(get(col.budgetItem)) : '';
       const matchedBud = budName ? (budByLower.get(budName.toLowerCase()) || null) : null;
+      if (budName && !matchedBud) {
+        unknownBudgetCount++;
+        if (unknownBudgetNames.length < 5 && !unknownBudgetNames.includes(budName)) unknownBudgetNames.push(budName);
+      }
       const budgetId = matchedBud ? matchedBud.id : '';
       const matchedSub = matchedBud ? idx.subcategoriesById.get(matchedBud.subcategoryId) : null;
       const subcategoryId = matchedSub ? matchedSub.id : '';
@@ -373,8 +388,11 @@
       const transferOnly = ['yes', 'true', '1', 'y', 'transfer'].includes(rawTransfer);
 
       const rawId = col.id !== -1 ? cleanCsvText(get(col.id)) : '';
+      const txId = rawId && !seenIds.has(rawId) ? rawId : generateId('tx');
+      seenIds.add(txId);
+
       const tx = db.sanitizeTransaction({
-        id: rawId || generateId('tx'),
+        id: txId,
         date,
         type,
         amountCents,
@@ -401,7 +419,7 @@
     }
 
     if (!transactions.length) throw new Error('No valid transaction rows found in CSV');
-    return { transactions, newAccounts, skipped, incomeCount, expenseCount, minDate, maxDate };
+    return { transactions, newAccounts, skipped, unknownBudgetCount, unknownBudgetNames, incomeCount, expenseCount, minDate, maxDate };
   }
 
   /*
@@ -490,6 +508,7 @@
         accountName: cleanCsvText(get(col.account)),
         allocType,
         allocPeriod,
+        rawAllocNum: safeAllocNum,
         allocCents,
         allocPct,
         goalDate,
@@ -546,7 +565,7 @@
     const isReplace = mode === 'replace';
 
     // Lookups of existing records by lowercase name so we PRESERVE relational IDs (keeping txns linked!)
-    const accByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a]));
+    const { resolve: resolveOrCreateAccount } = createAccountResolver(state.accounts);
     const catByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c]));
     const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
     const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
@@ -558,16 +577,6 @@
     const keptCatIds = new Set(nextCats.map((c) => c.id));
     const keptSubIds = new Set(nextSubs.map((s) => s.id));
     const keptBudIds = new Set(nextBuds.map((b) => b.id));
-
-    const resolveOrCreateAccount = (name) => {
-      if (!name) return db.getDefaultAccountId();
-      const key = name.toLowerCase();
-      if (accByLower.has(key)) return accByLower.get(key).id;
-      const created = { id: generateId('acc'), name, shortName: '', color: '', sortOrder: state.accounts.length };
-      state.accounts.push(created);
-      accByLower.set(key, created);
-      return created.id;
-    };
 
     for (const row of rows) {
       // 1. Category
@@ -631,8 +640,11 @@
         if (isReplace || present.allocValue) {
           // If the CSV omitted Allocation Type on merge, respect the existing budget's allocType
           const effType = (isReplace || present.allocType) ? row.allocType : bud.allocType;
-          bud.allocCents = effType === 'fixed' ? (row.allocType === 'fixed' ? row.allocCents : toCents(row.allocPct)) : 0;
-          bud.allocPct = effType === 'fixed' ? 0 : (row.allocType === 'fixed' ? Math.round(row.allocCents) / 100 : row.allocPct);
+          const rawNum = Number.isFinite(row.rawAllocNum)
+            ? row.rawAllocNum
+            : (row.allocType === 'fixed' ? row.allocCents / 100 : row.allocPct);
+          bud.allocCents = effType === 'fixed' ? toCents(rawNum) : 0;
+          bud.allocPct = effType === 'fixed' ? 0 : Math.round(rawNum * 100) / 100;
         }
         if (isReplace || present.goalDate) bud.goalDate = row.goalDate;
         if (isReplace || present.goalAmount) bud.goalAmountCents = row.goalAmountCents;
@@ -653,23 +665,17 @@
     state.budgets = nextBuds;
     state.settings.budgetsCustomized = true;
 
-    // Keep linked transactions' Category & Sub-category in sync with their unique Budget Item
+    // Single pass over transactions: keep moved budget items' Category/Sub-category in sync & detach removed items on replace
     const nextBudById = new Map(nextBuds.map((b) => [b.id, b]));
     const nextSubById = new Map(nextSubs.map((s) => [s.id, s]));
     for (const t of state.transactions) {
       if (t.budgetId && nextBudById.has(t.budgetId)) {
-        const linkedBud = nextBudById.get(t.budgetId);
-        const linkedSub = nextSubById.get(linkedBud.subcategoryId);
+        const linkedSub = nextSubById.get(nextBudById.get(t.budgetId).subcategoryId);
         if (linkedSub) {
           t.subcategoryId = linkedSub.id;
           t.categoryId = linkedSub.categoryId;
         }
-      }
-    }
-
-    // On replace, cleanly detach any transactions & monthly carryovers referencing removed items
-    if (mode === 'replace') {
-      for (const t of state.transactions) {
+      } else if (isReplace) {
         if (t.categoryId && !keptCatIds.has(t.categoryId)) {
           t.categoryId = '';
           t.subcategoryId = '';
@@ -681,6 +687,10 @@
           t.budgetId = '';
         }
       }
+    }
+
+    // On replace, scrub removed budgetIds from monthly carryovers
+    if (isReplace) {
       for (const m of state.months) {
         if (!m.prevBalancesCents) continue;
         for (const bid of Object.keys(m.prevBalancesCents)) {
@@ -689,7 +699,7 @@
       }
     }
 
-    return mode === 'replace'
+    return isReplace
       ? `Replaced budgets with ${rows.length} CSV item${rows.length === 1 ? '' : 's'}`
       : `Updated ${parsed.updatedCount} & added ${parsed.addedCount} budget item${rows.length === 1 ? '' : 's'}`;
   }
@@ -706,7 +716,7 @@
   function parseMonthCell(raw) {
     const s = cleanCsvText(raw);
     if (!s) return null;
-    if (/^\d{4}-\d{2}$/.test(s)) return s;
+    if (isValidYearMonth(s)) return s;
     const iso = parseFlexibleDate(s);
     return iso ? iso.slice(0, 7) : null;
   }
@@ -945,155 +955,132 @@
     }
   }
 
-  function handleJsonImportSelected(e) {
+  function utf8EncodingNote(rawText) {
+    return rawText.includes('\uFFFD')
+      ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
+      : '';
+  }
+
+  function showImportPreviewBox() {
+    const box = $('importModeBox');
+    box.hidden = false;
+    box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function readTextFileInput(e, onText, fallbackErr) {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result));
-        if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || !Array.isArray(parsed.transactions)) {
-          throw new Error(`Expected Clear Path Ledger v2 JSON backup (schemaVersion: ${SCHEMA_VERSION})`);
-        }
-        resetImportDupUI();
-        CPL.state.pendingImport = { kind: 'json', data: parsed };
-        const accCount = Array.isArray(parsed.accounts) ? parsed.accounts.length : 0;
-        const budCount = Array.isArray(parsed.budgets) ? parsed.budgets.length : 0;
-        $('importPreviewText').textContent =
-          `JSON ready: ${parsed.transactions.length} transactions, ${accCount} accounts, and ${budCount} budgets.`;
-        $('importMergeBtn').textContent = 'Merge with existing';
-        $('importReplaceBtn').textContent = 'Replace all data';
-        $('importModeBox').hidden = false;
+        onText(String(reader.result));
       } catch (err) {
-        showToast(err?.message || 'Could not read JSON backup file');
+        showToast(err?.message || fallbackErr);
       }
     };
     reader.readAsText(file);
     e.target.value = '';
+  }
+
+  function handleJsonImportSelected(e) {
+    readTextFileInput(e, (rawText) => {
+      const parsed = JSON.parse(rawText);
+      if (!parsed || parsed.schemaVersion !== SCHEMA_VERSION || !Array.isArray(parsed.transactions)) {
+        throw new Error(`Expected Clear Path Ledger v2 JSON backup (schemaVersion: ${SCHEMA_VERSION})`);
+      }
+      resetImportDupUI();
+      CPL.state.pendingImport = { kind: 'json', data: parsed };
+      const accCount = Array.isArray(parsed.accounts) ? parsed.accounts.length : 0;
+      const budCount = Array.isArray(parsed.budgets) ? parsed.budgets.length : 0;
+      $('importPreviewText').textContent =
+        `JSON ready: ${parsed.transactions.length} transactions, ${accCount} accounts, and ${budCount} budgets.`;
+      $('importMergeBtn').textContent = 'Merge with existing';
+      $('importReplaceBtn').textContent = 'Replace all data';
+      showImportPreviewBox();
+    }, 'Could not read JSON backup file');
   }
 
   function handleCsvImportSelected(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const rawText = String(reader.result);
-        const parsed = parseTransactionsCSV(rawText);
-        const { unique, duplicates } = detectCsvDuplicates(parsed.transactions, CPL.state.transactions);
-        parsed.unique = unique;
-        parsed.duplicates = duplicates;
-        CPL.state.pendingImport = { kind: 'csv', data: parsed };
+    readTextFileInput(e, (rawText) => {
+      const parsed = parseTransactionsCSV(rawText);
+      const { unique, duplicates } = detectCsvDuplicates(parsed.transactions, CPL.state.transactions);
+      parsed.unique = unique;
+      parsed.duplicates = duplicates;
+      CPL.state.pendingImport = { kind: 'csv', data: parsed };
 
-        const range = parsed.minDate && parsed.maxDate ? ` (${parsed.minDate} to ${parsed.maxDate})` : '';
-        const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
-        const encodingNote = rawText.includes('\uFFFD')
-          ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
-          : '';
-        $('importPreviewText').textContent =
-          `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote}${encodingNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
-        $('importReplaceBtn').textContent = 'Replace transactions';
+      const range = parsed.minDate && parsed.maxDate ? ` (${parsed.minDate} to ${parsed.maxDate})` : '';
+      const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+      const unknownBudNote = parsed.unknownBudgetCount > 0
+        ? ` ${parsed.unknownBudgetCount} row${parsed.unknownBudgetCount === 1 ? '' : 's'} had unknown Budget Item${parsed.unknownBudgetNames.length ? ` (${parsed.unknownBudgetNames.join(', ')})` : ''} and will import uncategorized.`
+        : '';
+      const encodingNote = utf8EncodingNote(rawText);
+      $('importPreviewText').textContent =
+        `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote}${unknownBudNote}${encodingNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
+      $('importReplaceBtn').textContent = 'Replace transactions';
 
-        const dupBox = $('importDupBox');
-        const skipToggle = $('importSkipDuplicatesToggle');
-        if (duplicates.length > 0 && dupBox) {
-          dupBox.hidden = false;
-          if (skipToggle) skipToggle.checked = true;
-          $('importDupSummary').textContent =
-            `Skip ${duplicates.length} likely duplicate${duplicates.length === 1 ? '' : 's'} (matching date, amount & description)`;
-          const sample = duplicates.slice(0, 10);
-          const extra = duplicates.length - sample.length;
-          const itemsHtml = sample
-            .map((t) => {
-              const title = t.description || t.vendor || 'Untitled';
-              const amt = CPL.utils.formatMoneyCents(t.amountCents, { type: t.type });
-              return `<li><span class="tabular">${escapeHtml(t.date)}</span> · <span>${escapeHtml(title)}</span> · <strong class="tabular">${escapeHtml(amt)}</strong></li>`;
-            })
-            .join('');
-          const moreLi = extra > 0 ? `<li class="text-muted">…and ${extra} more</li>` : '';
-          $('importDupList').innerHTML = itemsHtml + moreLi;
-        } else {
-          resetImportDupUI();
-        }
-        syncCsvImportActionUI();
-        $('importModeBox').hidden = false;
-      } catch (err) {
-        showToast(err?.message || 'Could not read CSV file');
+      const dupBox = $('importDupBox');
+      const skipToggle = $('importSkipDuplicatesToggle');
+      if (duplicates.length > 0 && dupBox) {
+        dupBox.hidden = false;
+        if (skipToggle) skipToggle.checked = true;
+        $('importDupSummary').textContent =
+          `Skip ${duplicates.length} likely duplicate${duplicates.length === 1 ? '' : 's'} (matching date, amount & description)`;
+        const sample = duplicates.slice(0, 10);
+        const extra = duplicates.length - sample.length;
+        const itemsHtml = sample
+          .map((t) => {
+            const title = t.description || t.vendor || 'Untitled';
+            const amt = formatMoneyCents(t.amountCents, { type: t.type });
+            return `<li><span class="tabular">${escapeHtml(t.date)}</span> · <span>${escapeHtml(title)}</span> · <strong class="tabular">${escapeHtml(amt)}</strong></li>`;
+          })
+          .join('');
+        const moreLi = extra > 0 ? `<li class="text-muted">…and ${extra} more</li>` : '';
+        $('importDupList').innerHTML = itemsHtml + moreLi;
+      } else {
+        resetImportDupUI();
       }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
+      syncCsvImportActionUI();
+      showImportPreviewBox();
+    }, 'Could not read CSV file');
   }
 
   function handleBudgetCsvImportSelected(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const rawText = String(reader.result);
-        const parsed = parseBudgetsCSV(rawText);
-        if (!$('manageDialog').open) {
-          CPL.app.openManageModal('data');
-        }
-        resetImportDupUI();
-        CPL.state.pendingImport = { kind: 'budget-csv', data: parsed };
-        const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
-        const encodingNote = rawText.includes('\uFFFD')
-          ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
-          : '';
-        $('importPreviewText').textContent =
-          `Budgets CSV ready: ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote}${encodingNote} Your transactions, month balances, accounts & settings are preserved.`;
-        $('importMergeBtn').textContent = 'Update & add budgets';
-        $('importReplaceBtn').textContent = 'Replace all budgets';
-        const box = $('importModeBox');
-        box.hidden = false;
-        box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-      } catch (err) {
-        showToast(err?.message || 'Could not read Budgets CSV file');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
+    readTextFileInput(e, (rawText) => {
+      const parsed = parseBudgetsCSV(rawText);
+      if (!$('manageDialog').open) CPL.app.openManageModal('data');
+      resetImportDupUI();
+      CPL.state.pendingImport = { kind: 'budget-csv', data: parsed };
+      const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+      const encodingNote = utf8EncodingNote(rawText);
+      $('importPreviewText').textContent =
+        `Budgets CSV ready: ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote}${encodingNote} Your transactions, month balances, accounts & settings are preserved.`;
+      $('importMergeBtn').textContent = 'Update & add budgets';
+      $('importReplaceBtn').textContent = 'Replace all budgets';
+      showImportPreviewBox();
+    }, 'Could not read Budgets CSV file');
   }
 
   function handleMonthCsvImportSelected(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const rawText = String(reader.result);
-        const parsed = parseMonthBalancesCSV(rawText);
-        if (!$('manageDialog').open) {
-          CPL.app.openManageModal('data');
-        }
-        resetImportDupUI();
-        CPL.state.pendingImport = { kind: 'month-csv', data: parsed };
-        const monthList = parsed.months.join(', ');
-        const startNote = parsed.derivedFromStartCount > 0
-          ? ` ${parsed.derivedFromStartCount} calculated from Start of This Month.`
-          : '';
-        const unknownNote = parsed.unknownCount > 0
-          ? ` ${parsed.unknownCount} skipped (unknown budget item${parsed.unknownNames.length ? `: ${parsed.unknownNames.join(', ')}` : ''}).`
-          : '';
-        const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
-        const encodingNote = rawText.includes('\uFFFD')
-          ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
-          : '';
-        $('importPreviewText').textContent =
-          `Month Balances CSV ready (${monthList}): ${parsed.entries.length} balance${parsed.entries.length === 1 ? '' : 's'}.${startNote}${unknownNote}${skippedNote}${encodingNote} Only updates End of Last Month carryovers for the listed month${parsed.months.length === 1 ? '' : 's'}.`;
-        $('importMergeBtn').textContent = 'Update month balances';
-        $('importReplaceBtn').textContent = parsed.months.length === 1 ? `Replace ${parsed.months[0]} balances` : 'Replace listed months';
-        const box = $('importModeBox');
-        box.hidden = false;
-        box.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-      } catch (err) {
-        showToast(err?.message || 'Could not read Month Balances CSV file');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
+    readTextFileInput(e, (rawText) => {
+      const parsed = parseMonthBalancesCSV(rawText);
+      if (!$('manageDialog').open) CPL.app.openManageModal('data');
+      resetImportDupUI();
+      CPL.state.pendingImport = { kind: 'month-csv', data: parsed };
+      const monthList = parsed.months.join(', ');
+      const startNote = parsed.derivedFromStartCount > 0
+        ? ` ${parsed.derivedFromStartCount} calculated from Start of This Month.`
+        : '';
+      const unknownNote = parsed.unknownCount > 0
+        ? ` ${parsed.unknownCount} skipped (unknown budget item${parsed.unknownNames.length ? `: ${parsed.unknownNames.join(', ')}` : ''}).`
+        : '';
+      const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+      const encodingNote = utf8EncodingNote(rawText);
+      $('importPreviewText').textContent =
+        `Month Balances CSV ready (${monthList}): ${parsed.entries.length} balance${parsed.entries.length === 1 ? '' : 's'}.${startNote}${unknownNote}${skippedNote}${encodingNote} Only updates End of Last Month carryovers for the listed month${parsed.months.length === 1 ? '' : 's'}.`;
+      $('importMergeBtn').textContent = 'Update month balances';
+      $('importReplaceBtn').textContent = parsed.months.length === 1 ? `Replace ${parsed.months[0]} balances` : 'Replace listed months';
+      showImportPreviewBox();
+    }, 'Could not read Month Balances CSV file');
   }
 
   function mergeById(baseList, incomingList, keyField = 'id') {
@@ -1102,6 +1089,38 @@
       if (item && item[keyField]) map.set(item[keyField], item);
     }
     return Array.from(map.values());
+  }
+
+  // Enforces global Budget Item name uniqueness during JSON merge, remapping colliding incoming IDs to the existing ID
+  function mergeBudgetsUniqueByName(baseList, incomingList) {
+    const byId = new Map(baseList.map((b) => [b.id, b]));
+    const idByNameLower = new Map();
+    for (const b of baseList) {
+      const k = String(b.name || '').trim().toLowerCase();
+      if (k && !idByNameLower.has(k)) idByNameLower.set(k, b.id);
+    }
+    const idRemap = new Map();
+
+    for (const inc of incomingList || []) {
+      if (!inc || !inc.id) continue;
+      const nameKey = String(inc.name || '').trim().toLowerCase();
+      const existingByNameId = nameKey ? idByNameLower.get(nameKey) : null;
+      if (existingByNameId && existingByNameId !== inc.id) {
+        idRemap.set(inc.id, existingByNameId);
+        byId.set(existingByNameId, { ...inc, id: existingByNameId });
+      } else {
+        const prev = byId.get(inc.id);
+        if (prev) {
+          const prevKey = String(prev.name || '').trim().toLowerCase();
+          if (prevKey && prevKey !== nameKey && idByNameLower.get(prevKey) === inc.id) {
+            idByNameLower.delete(prevKey);
+          }
+        }
+        byId.set(inc.id, inc);
+        if (nameKey) idByNameLower.set(nameKey, inc.id);
+      }
+    }
+    return { budgets: Array.from(byId.values()), idRemap };
   }
 
   function mergeMonths(baseList, incomingList) {
@@ -1130,31 +1149,76 @@
     if (!pending) return;
 
     let toastMsg = '';
+    let persistTask = null;
+
     if (pending.kind === 'budget-csv') {
       toastMsg = applyBudgetCsvImport(pending.data, mode);
     } else if (pending.kind === 'month-csv') {
       toastMsg = applyMonthBalancesCsvImport(pending.data, mode);
+      const touchedYms = new Set(pending.data.months);
+      persistTask = () => {
+        const touchedMonths = state.months.filter((m) => touchedYms.has(m.ym));
+        return db.runAtomic(['months', 'settings'], (tx) => {
+          const mStore = tx.objectStore('months');
+          for (const m of touchedMonths) mStore.put(m);
+          tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+        });
+      };
     } else if (pending.kind === 'csv') {
       const { transactions: importedTxs, newAccounts } = pending.data;
       if (mode === 'replace') {
         if (newAccounts.length) state.accounts.push(...newAccounts);
         state.transactions = importedTxs;
         toastMsg = `Replaced with ${importedTxs.length} CSV transaction${importedTxs.length === 1 ? '' : 's'}`;
+        persistTask = () =>
+          db.runAtomic(['transactions', 'accounts'], (tx) => {
+            const txStore = tx.objectStore('transactions');
+            txStore.clear();
+            for (const t of state.transactions) txStore.put(t);
+            const accStore = tx.objectStore('accounts');
+            for (const a of newAccounts) accStore.put(a);
+          });
       } else {
         const skipDups = Boolean($('importSkipDuplicatesToggle')?.checked);
         const { unique, duplicates } = detectCsvDuplicates(importedTxs, state.transactions);
-        const toAdd = skipDups ? unique : importedTxs;
+        const rawToAdd = skipDups ? unique : importedTxs;
         const skippedDups = skipDups ? duplicates.length : 0;
+
+        // Guarantee every appended transaction has a unique ID (prevents memory/IndexedDB desync when re-importing with IDs)
+        const usedTxIds = new Set(state.transactions.map((t) => t.id));
+        const toAdd = rawToAdd.map((t) => {
+          if (!usedTxIds.has(t.id)) {
+            usedTxIds.add(t.id);
+            return t;
+          }
+          const freshId = generateId('tx');
+          usedTxIds.add(freshId);
+          return { ...t, id: freshId };
+        });
+
+        let neededAccounts = [];
         if (newAccounts.length && toAdd.length) {
           const usedAccIds = new Set();
           for (const t of toAdd) {
             if (t.accountId) usedAccIds.add(t.accountId);
             if (t.coveredByAccountId) usedAccIds.add(t.coveredByAccountId);
           }
-          const neededAccounts = newAccounts.filter((a) => usedAccIds.has(a.id));
+          neededAccounts = newAccounts.filter((a) => usedAccIds.has(a.id));
           if (neededAccounts.length) state.accounts.push(...neededAccounts);
         }
         state.transactions = [...state.transactions, ...toAdd];
+        persistTask = () => {
+          if (!toAdd.length && !neededAccounts.length) return Promise.resolve(true);
+          const stores = neededAccounts.length ? ['transactions', 'accounts'] : ['transactions'];
+          return db.runAtomic(stores, (tx) => {
+            const txStore = tx.objectStore('transactions');
+            for (const t of toAdd) txStore.put(t);
+            if (neededAccounts.length) {
+              const accStore = tx.objectStore('accounts');
+              for (const a of neededAccounts) accStore.put(a);
+            }
+          });
+        };
         if (!toAdd.length && skippedDups > 0) {
           toastMsg = `No new transactions (${skippedDups} duplicate${skippedDups === 1 ? '' : 's'} skipped)`;
         } else if (skippedDups > 0) {
@@ -1178,7 +1242,7 @@
       }
 
       const importedBuds = (Array.isArray(d.budgets) ? d.budgets : []).map((b, i) => db.sanitizeBudget(b, i)).filter(Boolean);
-      const importedTxs = (Array.isArray(d.transactions) ? d.transactions : []).map(db.sanitizeTransaction);
+      const importedTxs = (Array.isArray(d.transactions) ? d.transactions : []).map(db.sanitizeTransaction).filter(Boolean);
 
       if (mode === 'replace') {
         state.categories = importedCats;
@@ -1196,9 +1260,24 @@
       } else {
         state.categories = mergeById(state.categories, importedCats);
         state.subcategories = mergeById(state.subcategories, importedSubs);
-        state.budgets = mergeById(state.budgets, importedBuds);
-        state.months = mergeMonths(state.months, importedMonths);
-        state.transactions = mergeById(state.transactions, importedTxs);
+        const { budgets: mergedBuds, idRemap } = mergeBudgetsUniqueByName(state.budgets, importedBuds);
+        state.budgets = mergedBuds;
+
+        const remappedMonths = idRemap.size
+          ? importedMonths.map((m) => {
+            const nextPrev = {};
+            for (const [bid, cents] of Object.entries(m.prevBalancesCents || {})) {
+              nextPrev[idRemap.get(bid) || bid] = cents;
+            }
+            return { ...m, prevBalancesCents: nextPrev };
+          })
+          : importedMonths;
+        const remappedTxs = idRemap.size
+          ? importedTxs.map((t) => (t.budgetId && idRemap.has(t.budgetId) ? { ...t, budgetId: idRemap.get(t.budgetId) } : t))
+          : importedTxs;
+
+        state.months = mergeMonths(state.months, remappedMonths);
+        state.transactions = mergeById(state.transactions, remappedTxs);
         if (d.settings && d.settings.vendorStyles && typeof d.settings.vendorStyles === 'object') {
           state.settings.vendorStyles = {
             ...db.sanitizeVendorStyles(d.settings.vendorStyles),
@@ -1213,7 +1292,7 @@
     }
 
     db.rebuildIndexes();
-    const saved = await db.replaceAll();
+    const saved = await (persistTask ? persistTask() : db.replaceAll());
     state.pendingImport = null;
     resetImportDupUI();
     $('importModeBox').hidden = true;

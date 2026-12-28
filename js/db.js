@@ -6,16 +6,18 @@
 
   Instead of nesting everything inside one blob and linking transactions by
   copied text names, all data lives in 7 flat, ID-indexed tables:
-    1. accounts       -> { id, name, sortOrder }
+    1. accounts       -> { id, name, shortName, color, sortOrder }
     2. categories     -> { id, name, description, sortOrder }
     3. subcategories  -> { id, categoryId, name, description, sortOrder }
     4. budgets        -> { id, subcategoryId, accountId, name, description,
                            allocType, allocPeriod, allocCents, allocPct,
-                           defaultPrevCents, sortOrder }
+                           defaultPrevCents, goalDate, goalAmountCents,
+                           goalMonthlySpendCents, highlighted, sortOrder }
     5. months         -> { ym, incomeCents, prevBalancesCents: { [budgetId]: cents } }
     6. transactions   -> { id, date, type, amountCents, description, vendor,
-                           accountId, categoryId, subcategoryId, budgetId,
-                           notes, createdAt, updatedAt }
+                           accountId, coveredByAccountId, coveredDate,
+                           categoryId, subcategoryId, budgetId, notes,
+                           highlighted, transferOnly, createdAt, updatedAt }
     7. settings       -> { key, value }
 
   WHY THIS DESIGN IS SO MUCH CLEANER & FASTER:
@@ -31,7 +33,16 @@
 
   const CPL = window.CPL;
   const { DB_NAME, DB_VERSION, LS_FALLBACK_KEY, DEFAULT_ACCOUNTS, DEFAULT_TREE, DEFAULT_VENDOR_STYLE, DEFAULT_SETTINGS } = CPL.config;
-  const { generateId, showToast, todayISO, normalizeVendorKey, normalizeHexInput, sanitizeHexColor } = CPL.utils;
+  const {
+    generateId,
+    showToast,
+    todayISO,
+    isValidYearMonth,
+    compareAlpha,
+    normalizeVendorKey,
+    normalizeHexInput,
+    sanitizeHexColor
+  } = CPL.utils;
 
   const STORES = ['accounts', 'categories', 'subcategories', 'budgets', 'months', 'transactions', 'settings'];
 
@@ -102,7 +113,13 @@
     monthsByYm: new Map(),
     txById: new Map(),
     subsByCatId: new Map(),
-    budgetsBySubId: new Map()
+    budgetsBySubId: new Map(),
+    // Pre-lowercased lookup maps avoid repeated .toLowerCase() allocations during search
+    accountNamesLower: new Map(),
+    accountShortsLower: new Map(),
+    categoryNamesLower: new Map(),
+    subcategoryNamesLower: new Map(),
+    budgetNamesLower: new Map()
   };
 
   const byOrder = (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || (a.name || '').localeCompare(b.name || '');
@@ -119,10 +136,17 @@
     idx.subcategoriesById = new Map(state.subcategories.map((s) => [s.id, s]));
     idx.budgetsById = new Map(state.budgets.map((b) => [b.id, b]));
     idx.budgetsByNameLower = new Map();
+    idx.budgetNamesLower = new Map();
     for (const b of state.budgets) {
       const k = String(b.name || '').trim().toLowerCase();
       if (k && !idx.budgetsByNameLower.has(k)) idx.budgetsByNameLower.set(k, b);
+      idx.budgetNamesLower.set(b.id, k);
     }
+    idx.accountNamesLower = new Map(state.accounts.map((a) => [a.id, String(a.name || '').toLowerCase()]));
+    idx.accountShortsLower = new Map(state.accounts.map((a) => [a.id, String(a.shortName || '').trim().toLowerCase()]));
+    idx.categoryNamesLower = new Map(state.categories.map((c) => [c.id, String(c.name || '').toLowerCase()]));
+    idx.subcategoryNamesLower = new Map(state.subcategories.map((s) => [s.id, String(s.name || '').toLowerCase()]));
+
     idx.monthsByYm = new Map(state.months.map((m) => [m.ym, m]));
     idx.txById = new Map(state.transactions.map((t) => [t.id, t]));
 
@@ -515,19 +539,23 @@
     };
   }
 
+  function isNumericValue(val) {
+    return val !== null && val !== undefined && val !== '' && typeof val !== 'boolean' && Number.isFinite(Number(val));
+  }
+
   function sanitizeMonth(raw) {
-    if (!raw || typeof raw !== 'object' || typeof raw.ym !== 'string' || !/^\d{4}-\d{2}$/.test(raw.ym)) {
+    if (!raw || typeof raw !== 'object' || !isValidYearMonth(raw.ym)) {
       return null;
     }
     const prevBalancesCents = {};
     if (raw.prevBalancesCents && typeof raw.prevBalancesCents === 'object') {
       for (const [bid, val] of Object.entries(raw.prevBalancesCents)) {
-        if (bid && Number.isFinite(Number(val))) prevBalancesCents[bid] = Math.round(Number(val));
+        if (bid && isNumericValue(val)) prevBalancesCents[bid] = Math.round(Number(val));
       }
     }
     return {
       ym: raw.ym,
-      incomeCents: raw.incomeCents !== null && raw.incomeCents !== undefined && Number.isFinite(Number(raw.incomeCents))
+      incomeCents: isNumericValue(raw.incomeCents)
         ? Math.max(0, Math.round(Number(raw.incomeCents)))
         : null,
       prevBalancesCents
@@ -535,6 +563,7 @@
   }
 
   function sanitizeTransaction(raw) {
+    if (!raw || typeof raw !== 'object') return null;
     const amountCents = Math.max(0, Math.round(Number(raw.amountCents) || 0));
     return {
       id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : generateId('tx'),
@@ -577,24 +606,32 @@
 
   function sanitizeSettings(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    const {
-      initialized: _init,
-      budgetCompact: _legacyCompact,
-      budgetShowDescriptions: _legacyDesc,
-      budgetShowDetails: _legacyDetails,
-      ...rest
-    } = src;
-    const merged = { ...DEFAULT_SETTINGS, ...rest };
-    merged.density = merged.density === 'compact' ? 'compact' : 'normal';
-    merged.accountSort = merged.accountSort === 'alpha' || merged.accountSort === 'amount' ? merged.accountSort : 'manual';
-    merged.useShortAccountNames = Boolean(merged.useShortAccountNames);
-    merged.budgetsCustomized = Boolean(merged.budgetsCustomized);
-    merged.vendorStyles = sanitizeVendorStyles(src.vendorStyles);
-    return merged;
+    const rawCurrency = typeof src.currency === 'string' ? src.currency.trim().slice(0, 5) : '';
+    const viewMode = ['minimal', 'standard', 'descriptions', 'details'].includes(src.budgetViewMode)
+      ? src.budgetViewMode
+      : src.budgetViewMode === 'compact'
+        ? 'minimal'
+        : DEFAULT_SETTINGS.budgetViewMode;
+    const budgetSort = src.budgetSort === 'alpha' || src.budgetSort === 'amount' ? src.budgetSort : 'manual';
+    const accountSort = src.accountSort === 'alpha' || src.accountSort === 'amount' ? src.accountSort : 'manual';
+    return {
+      currency: rawCurrency || DEFAULT_SETTINGS.currency,
+      density: src.density === 'compact' ? 'compact' : 'normal',
+      showNotes: src.showNotes !== undefined ? Boolean(src.showNotes) : DEFAULT_SETTINGS.showNotes,
+      txShowFullCategory: src.txShowFullCategory !== undefined ? Boolean(src.txShowFullCategory) : DEFAULT_SETTINGS.txShowFullCategory,
+      useShortAccountNames: src.useShortAccountNames !== undefined ? Boolean(src.useShortAccountNames) : DEFAULT_SETTINGS.useShortAccountNames,
+      searchAmounts: src.searchAmounts !== undefined ? Boolean(src.searchAmounts) : DEFAULT_SETTINGS.searchAmounts,
+      rawWrap: src.rawWrap !== undefined ? Boolean(src.rawWrap) : DEFAULT_SETTINGS.rawWrap,
+      budgetViewMode: viewMode,
+      budgetChartCollapsed: src.budgetChartCollapsed !== undefined ? Boolean(src.budgetChartCollapsed) : DEFAULT_SETTINGS.budgetChartCollapsed,
+      budgetAccountsCollapsed: src.budgetAccountsCollapsed !== undefined ? Boolean(src.budgetAccountsCollapsed) : DEFAULT_SETTINGS.budgetAccountsCollapsed,
+      budgetSort,
+      accountSort,
+      defaultIncomeCents: isNumericValue(src.defaultIncomeCents) ? Math.max(0, Math.round(Number(src.defaultIncomeCents))) : 0,
+      budgetsCustomized: Boolean(src.budgetsCustomized),
+      vendorStyles: sanitizeVendorStyles(src.vendorStyles)
+    };
   }
-
-  const alphaNameCmp = (a, b) =>
-    String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
 
   function getAccountSortMode() {
     const m = state.settings?.accountSort;
@@ -605,7 +642,7 @@
   function getOrderedAccounts() {
     const mode = getAccountSortMode();
     if (mode === 'alpha') {
-      return [...state.accounts].sort((a, b) => alphaNameCmp(a.name, b.name));
+      return [...state.accounts].sort((a, b) => compareAlpha(a.name, b.name));
     }
     if (mode === 'amount') {
       const totalsById = new Map();
@@ -619,7 +656,7 @@
       return [...state.accounts].sort((a, b) => {
         const ta = totalsById.get(a.id) || { alloc: 0, live: 0 };
         const tb = totalsById.get(b.id) || { alloc: 0, live: 0 };
-        return tb.alloc - ta.alloc || tb.live - ta.live || alphaNameCmp(a.name, b.name);
+        return tb.alloc - ta.alloc || tb.live - ta.live || compareAlpha(a.name, b.name);
       });
     }
     return [...state.accounts];

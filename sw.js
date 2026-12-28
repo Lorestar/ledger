@@ -9,7 +9,7 @@
  *     arrive immediately when online while staying fully usable offline.
  *   - Static assets (manifest, SVG icon) -> Cache-First with background refresh.
  */
-const CACHE_NAME = 'ledger-v50';
+const CACHE_NAME = 'ledger-v51';
 const ASSETS = [
   './',
   './index.html',
@@ -47,8 +47,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  const isNav = event.request.mode === 'navigate';
   const isAppCode =
-    event.request.mode === 'navigate' ||
+    isNav ||
     (event.request.headers.get('accept') || '').includes('text/html') ||
     /\.(html|css|js)$/i.test(url.pathname);
 
@@ -64,7 +65,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => cacheIfValid(event.request, response))
-        .catch(() => caches.match(event.request).then((c) => c || caches.match('./index.html')))
+        .catch(() =>
+          caches.match(event.request).then((c) => {
+            if (c) return c;
+            if (isNav) return caches.match('./index.html');
+            return new Response('', { status: 503, statusText: 'Offline' });
+          })
+        )
     );
     return;
   }
@@ -73,7 +80,7 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request).then((cached) => {
       const networkFetch = fetch(event.request)
         .then((response) => cacheIfValid(event.request, response))
-        .catch(() => cached);
+        .catch(() => cached || new Response('', { status: 503, statusText: 'Offline' }));
       return cached || networkFetch;
     })
   );

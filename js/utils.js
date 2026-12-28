@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.21.0';
+  const APP_VERSION = '2.21.1';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -322,6 +322,15 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
+  // Validates strict calendar 'YYYY-MM' (months 01..12 only)
+  function isValidYearMonth(ym) {
+    return typeof ym === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(ym);
+  }
+
+  function compareAlpha(a, b) {
+    return String(a || '').localeCompare(String(b || ''), undefined, { numeric: true, sensitivity: 'base' });
+  }
+
   function shiftMonth(ym, delta) {
     const [y, m] = ym.split('-').map(Number);
     const d = new Date(y, (m - 1) + delta, 1);
@@ -403,12 +412,34 @@
 
   const openModalDialogs = new Set();
   let modalLockedScrollY = 0;
-  let modalUnlockRafId = null;
+  let scrollRestoreRafId = null;
 
   function getPageScrollY() {
     if (openModalDialogs.size > 0) return modalLockedScrollY;
     if (typeof window.scrollY === 'number') return window.scrollY;
     return document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+  }
+
+  // Restores vertical scroll accurately even when content-visibility:auto groups sit above targetY
+  function restoreScrollPosition(targetY) {
+    if (scrollRestoreRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(scrollRestoreRafId);
+      scrollRestoreRafId = null;
+    }
+    const y = Math.max(0, Number(targetY) || 0);
+    const mainWrap = typeof document.querySelector === 'function' ? document.querySelector('.main-wrap') : null;
+    if (mainWrap) mainWrap.classList.toggle('is-restoring-scroll', y > 0);
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
+    if (mainWrap && y > 0) {
+      if (typeof requestAnimationFrame === 'function') {
+        scrollRestoreRafId = requestAnimationFrame(() => {
+          scrollRestoreRafId = null;
+          mainWrap.classList.remove('is-restoring-scroll');
+        });
+      } else {
+        mainWrap.classList.remove('is-restoring-scroll');
+      }
+    }
   }
 
   function lockBackgroundScroll() {
@@ -441,25 +472,7 @@
       body.style.top = '';
       body.style.paddingRight = '';
     }
-    if (restoreScroll && typeof window.scrollTo === 'function') {
-      const mainWrap = typeof document.querySelector === 'function' ? document.querySelector('.main-wrap') : null;
-      if (modalUnlockRafId !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(modalUnlockRafId);
-        modalUnlockRafId = null;
-      }
-      if (mainWrap && savedY > 0) mainWrap.classList.add('is-restoring-scroll');
-      window.scrollTo(0, savedY);
-      if (mainWrap && savedY > 0) {
-        if (typeof requestAnimationFrame === 'function') {
-          modalUnlockRafId = requestAnimationFrame(() => {
-            modalUnlockRafId = null;
-            mainWrap.classList.remove('is-restoring-scroll');
-          });
-        } else {
-          mainWrap.classList.remove('is-restoring-scroll');
-        }
-      }
-    }
+    if (restoreScroll) restoreScrollPosition(savedY);
   }
 
   function openDialog(dialogEl) {
@@ -546,10 +559,13 @@
     return normalizeHexInput(val, { allowShort: true }) || fallback;
   }
 
-  // Computes a subtle, high-legibility light pastel tint + soft border from any hex color
+  // Memoized pastel tint + soft border cache (accounts reuse only a few distinct hex colors)
+  const accountTintCache = new Map();
+
   function getAccountTint(hex) {
     const clean = normalizeHexInput(hex, { allowShort: true });
     if (!clean) return null;
+    if (accountTintCache.has(clean)) return accountTintCache.get(clean);
     const r = parseInt(clean.slice(1, 3), 16);
     const g = parseInt(clean.slice(3, 5), 16);
     const b = parseInt(clean.slice(5, 7), 16);
@@ -559,12 +575,15 @@
     // Keep normal/dark hues at a gentle 12% tint; nudge already-pale hues slightly so they remain visible
     const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     const bgWeight = luma > 0.75 ? 0.12 + ((luma - 0.75) / 0.25) * 0.45 : 0.12;
-    return {
+    const tint = {
       bg: mix(255, 255, 255, bgWeight),
       border: mix(226, 232, 240, 0.3),
       text: '#1e293b',
       accent: clean
     };
+    if (accountTintCache.size > 128) accountTintCache.clear();
+    accountTintCache.set(clean, tint);
+    return tint;
   }
 
   function accountTintStyleAttr(hex, { includeText = true, includeLeftAccent = false } = {}) {
@@ -604,6 +623,7 @@
     formatIncomePct,
     debounce,
     escapeHtml,
+    compareAlpha,
     normalizeVendorKey,
     getVendorInitial,
     normalizeHexInput,
@@ -613,6 +633,7 @@
     generateId,
     todayISO,
     currentMonthISO,
+    isValidYearMonth,
     shiftMonth,
     formatDate,
     formatDateWithWeekday,
@@ -623,6 +644,7 @@
     setSelectOptions,
     showToast,
     getPageScrollY,
+    restoreScrollPosition,
     openDialog,
     closeDialog,
     bindDialog,

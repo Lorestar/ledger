@@ -32,6 +32,7 @@
     generateId,
     todayISO,
     currentMonthISO,
+    isValidYearMonth,
     shiftMonth,
     formatMonthLabel,
     formatDate,
@@ -41,6 +42,7 @@
     setSelectOptions,
     showToast,
     getPageScrollY,
+    restoreScrollPosition,
     openDialog,
     closeDialog,
     bindDialog,
@@ -61,7 +63,7 @@
   let filteredTxCache = { key: '', value: null };
 
   function getFilteredTransactions() {
-    const { state, db } = CPL;
+    const { state, idx } = CPL;
     const {
       query,
       accountIds = [],
@@ -112,13 +114,13 @@
           (t.notes && t.notes.toLowerCase().includes(q)) ||
           (t.date && t.date.includes(q)) ||
           (t.coveredDate && (t.coveredDate.includes(q) || formatDayMonth(t.coveredDate).includes(q))) ||
-          db.getAccountName(t.accountId).toLowerCase().includes(q) ||
-          db.getAccountShortName(t.accountId).toLowerCase().includes(q) ||
-          db.getAccountName(t.coveredByAccountId).toLowerCase().includes(q) ||
-          db.getAccountShortName(t.coveredByAccountId).toLowerCase().includes(q) ||
-          db.getCategoryName(t.categoryId).toLowerCase().includes(q) ||
-          db.getSubcategoryName(t.subcategoryId).toLowerCase().includes(q) ||
-          db.getBudgetName(t.budgetId).toLowerCase().includes(q);
+          (idx.accountNamesLower.get(t.accountId) || '').includes(q) ||
+          (idx.accountShortsLower.get(t.accountId) || '').includes(q) ||
+          (idx.accountNamesLower.get(t.coveredByAccountId) || '').includes(q) ||
+          (idx.accountShortsLower.get(t.coveredByAccountId) || '').includes(q) ||
+          (idx.categoryNamesLower.get(t.categoryId) || '').includes(q) ||
+          (idx.subcategoryNamesLower.get(t.subcategoryId) || '').includes(q) ||
+          (idx.budgetNamesLower.get(t.budgetId) || '').includes(q);
         if (!hitText && !(includeAmounts && matchesAmountQuery(t, q, cleanNumQ))) continue;
       }
       out.push(t);
@@ -369,17 +371,25 @@
 
   function renderTransactions() {
     const { state, db } = CPL;
-    renderFilterAccountPills();
     const filtered = getFilteredTransactions();
     const showNotes = Boolean(state.settings.showNotes);
     const showFullCategory = Boolean(state.settings.txShowFullCategory);
 
-    // Exact integer-cents KPI sums across ALL matching transactions
+    // Single pass: compute exact integer-cents KPI sums + per-date totals across ALL matching transactions
     let incomeCents = 0;
     let expenseCents = 0;
+    const dayStats = new Map();
     for (const t of filtered) {
       if (t.type === 'income') incomeCents += t.amountCents;
       else expenseCents += t.amountCents;
+      const key = t.date || '';
+      let stat = dayStats.get(key);
+      if (!stat) {
+        stat = { count: 0, netCents: 0 };
+        dayStats.set(key, stat);
+      }
+      stat.count += 1;
+      stat.netCents += t.type === 'income' ? t.amountCents : -t.amountCents;
     }
     const netCents = incomeCents - expenseCents;
 
@@ -439,19 +449,6 @@
           </div>
         `;
       return;
-    }
-
-    // Pre-compute per-date totals across ALL filtered transactions (accurate even across pagination boundaries)
-    const dayStats = new Map();
-    for (const t of filtered) {
-      const key = t.date || '';
-      let stat = dayStats.get(key);
-      if (!stat) {
-        stat = { count: 0, netCents: 0 };
-        dayStats.set(key, stat);
-      }
-      stat.count += 1;
-      stat.netCents += t.type === 'income' ? t.amountCents : -t.amountCents;
     }
 
     // Progressive rendering: paint up to `txVisibleLimit` rows so 5,000+ imports stay silky on mobile.
@@ -861,12 +858,6 @@
     if ($('manageDialog').open) renderAbout();
   }
 
-  let restoreScrollRafId = null;
-
-  function scrollWindowToY(y) {
-    if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
-  }
-
   function switchView(viewName, { resetScroll = false } = {}) {
     const prevView = CPL.state.activeView;
     const isChangingView = prevView !== viewName;
@@ -888,14 +879,10 @@
     const targetY = resetScroll ? 0 : (CPL.state.viewScrollY[viewName] || 0);
     const shouldRestoreScroll = isChangingView || resetScroll;
 
-    if (restoreScrollRafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(restoreScrollRafId);
-      restoreScrollRafId = null;
-    }
     if (mainWrap) {
       mainWrap.classList.toggle('is-wide-view', viewName === 'data');
       // Temporarily allow full layout of content-visibility:auto groups so deep scroll restoration never clamps
-      mainWrap.classList.toggle('is-restoring-scroll', shouldRestoreScroll && targetY > 0);
+      if (shouldRestoreScroll && targetY > 0) mainWrap.classList.add('is-restoring-scroll');
     }
 
     $('viewWelcome').hidden = viewName !== 'welcome';
@@ -904,19 +891,7 @@
     $('viewData').hidden = viewName !== 'data';
     renderAll();
 
-    if (shouldRestoreScroll) {
-      scrollWindowToY(targetY);
-      if (mainWrap && targetY > 0) {
-        if (typeof requestAnimationFrame === 'function') {
-          restoreScrollRafId = requestAnimationFrame(() => {
-            restoreScrollRafId = null;
-            mainWrap.classList.remove('is-restoring-scroll');
-          });
-        } else {
-          mainWrap.classList.remove('is-restoring-scroll');
-        }
-      }
-    }
+    if (shouldRestoreScroll) restoreScrollPosition(targetY);
   }
 
   // -------------------------------------------------------------------------
@@ -1161,8 +1136,14 @@
   // -------------------------------------------------------------------------
   function setFormType(type) {
     CPL.state.formType = type;
-    $('typeExpenseBtn').classList.toggle('active-expense', type === 'expense');
-    $('typeIncomeBtn').classList.toggle('active-income', type === 'income');
+    const isExpense = type === 'expense';
+    const isIncome = type === 'income';
+    const expBtn = $('typeExpenseBtn');
+    const incBtn = $('typeIncomeBtn');
+    expBtn.classList.toggle('active-expense', isExpense);
+    expBtn.setAttribute('aria-pressed', String(isExpense));
+    incBtn.classList.toggle('active-income', isIncome);
+    incBtn.setAttribute('aria-pressed', String(isIncome));
   }
 
   function updateTxBudgetAccountHint() {
@@ -1403,19 +1384,10 @@
       syncTxBudgetComboInput();
       return;
     }
-    const q = raw.toLowerCase();
-    const exact = CPL.state.budgets.filter((b) => b.name.trim().toLowerCase() === q);
-    if (exact.length === 1) {
-      selectTxBudgetItem(exact[0].id, { closeMenu: false });
+    const matched = CPL.db.getBudgetByName(raw);
+    if (matched) {
+      selectTxBudgetItem(matched.id, { closeMenu: false });
       return;
-    }
-    if (exact.length > 1) {
-      const curSubId = $('txSubcategory').disabled ? '' : ($('txSubcategory').value || '');
-      const inSub = curSubId ? exact.find((b) => b.subcategoryId === curSubId) : null;
-      if (inSub) {
-        selectTxBudgetItem(inSub.id, { closeMenu: false });
-        return;
-      }
     }
     txBudgetComboDirty = false;
     syncTxBudgetComboInput();
@@ -1470,7 +1442,7 @@
 
   function populateFormSelects(accId = '', catId = '', subId = '', budgetId = '', coveredByAccId = '') {
     const accOpts = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
-    setSelectOptions($('txAccount'), accOpts, { value: accId || CPL.db.getDefaultAccountId() });
+    setSelectOptions($('txAccount'), accOpts, { value: accId || accOpts[0]?.value || CPL.db.getDefaultAccountId() });
     setSelectOptions($('txCoveredByAccount'), accOpts, { emptyLabel: 'None', value: coveredByAccId || '' });
 
     let resolvedCatId = catId;
@@ -1495,13 +1467,15 @@
   let txDescComboOpen = false;
   let txDescComboItems = [];
   let txDescComboActiveIdx = -1;
+  let txDescIndexCache = { key: '', list: [] };
 
-  function getTxDescSuggestions(budgetId, rawQuery = '') {
-    if (!budgetId) return [];
+  function getCachedBudgetDescriptions(budgetId) {
     const { state } = CPL;
     const editingId = state.editingTxId || '';
-    const byLower = new Map();
+    const cacheKey = `${budgetId}|${state.dataVersion}|${editingId}`;
+    if (txDescIndexCache.key === cacheKey) return txDescIndexCache.list;
 
+    const byLower = new Map();
     for (const t of state.transactions) {
       if (t.budgetId !== budgetId) continue;
       if (editingId && t.id === editingId) continue;
@@ -1523,38 +1497,42 @@
       }
     }
 
-    const q = String(rawQuery || '').trim().toLowerCase();
-    const list = Array.from(byLower.values());
+    const list = Array.from(byLower.values()).sort(
+      (a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate) || a.text.localeCompare(b.text)
+    );
+    txDescIndexCache = { key: cacheKey, list };
+    return list;
+  }
+
+  function getTxDescSuggestions(budgetId, rawQuery = '') {
+    if (!budgetId) return [];
+    const list = getCachedBudgetDescriptions(budgetId);
     if (!list.length) return [];
 
-    let matched;
-    if (!q) {
-      matched = list.sort(
-        (a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate) || a.text.localeCompare(b.text)
-      );
-    } else {
-      const tokens = q.split(/\s+/).filter(Boolean);
-      const ranked = [];
-      for (const item of list) {
-        if (!tokens.every((tok) => item.key.includes(tok))) continue;
-        let rank = 4;
-        if (item.key === q) rank = 0;
-        else if (item.key.startsWith(q)) rank = 1;
-        else if (item.key.split(/[\s\-/&]+/).some((w) => w.startsWith(q))) rank = 2;
-        else if (item.key.includes(q)) rank = 3;
-        ranked.push({ item, rank });
-      }
-      ranked.sort(
-        (a, b) =>
-          a.rank - b.rank ||
-          b.item.count - a.item.count ||
-          b.item.latestDate.localeCompare(a.item.latestDate) ||
-          a.item.text.localeCompare(b.item.text)
-      );
-      matched = ranked.map((r) => r.item);
-      // Hide dropdown once the user has already typed the sole exact match
-      if (matched.length === 1 && matched[0].key === q) return [];
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return list.slice(0, 12);
+
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const ranked = [];
+    for (const item of list) {
+      if (!tokens.every((tok) => item.key.includes(tok))) continue;
+      let rank = 4;
+      if (item.key === q) rank = 0;
+      else if (item.key.startsWith(q)) rank = 1;
+      else if (item.key.split(/[\s\-/&]+/).some((w) => w.startsWith(q))) rank = 2;
+      else if (item.key.includes(q)) rank = 3;
+      ranked.push({ item, rank });
     }
+    ranked.sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        b.item.count - a.item.count ||
+        b.item.latestDate.localeCompare(a.item.latestDate) ||
+        a.item.text.localeCompare(b.item.text)
+    );
+    const matched = ranked.map((r) => r.item);
+    // Hide dropdown once the user has already typed the sole exact match
+    if (matched.length === 1 && matched[0].key === q) return [];
 
     return matched.slice(0, 12);
   }
@@ -1672,7 +1650,7 @@
       $('txNotes').value = '';
       $('txHighlighted').checked = false;
       $('txTransferOnly').checked = false;
-      populateFormSelects(CPL.db.getDefaultAccountId(), '', '', '', '');
+      populateFormSelects('', '', '', '', '');
       $('deleteTxBtn').hidden = true;
     }
 
@@ -2870,14 +2848,14 @@
       B.renderBudgets();
     });
     $('budgetMonthPicker').addEventListener('change', (e) => {
-      if (!/^\d{4}-\d{2}$/.test(e.target.value)) return;
+      if (!isValidYearMonth(e.target.value)) return;
       CPL.state.budgetMonth = e.target.value;
       B.resetRolloverConfirm();
       B.renderBudgets();
     });
     const onFallbackMonthChange = () => {
       const ym = `${$('budgetYearSelect').value}-${$('budgetMonthSelect').value}`;
-      if (!/^\d{4}-\d{2}$/.test(ym)) return;
+      if (!isValidYearMonth(ym)) return;
       CPL.state.budgetMonth = ym;
       B.resetRolloverConfirm();
       B.renderBudgets();
@@ -2954,10 +2932,13 @@
     });
 
     $('budgetCollapseAllBtn').addEventListener('click', () => {
-      const ids = CPL.state.categories.map((c) => c.id);
+      const ids = B.getVisibleBudgetGroupIds();
       const allCollapsed = ids.length > 0 && ids.every((id) => CPL.state.budgetCollapsedCatIds.has(id));
-      if (allCollapsed) CPL.state.budgetCollapsedCatIds.clear();
-      else ids.forEach((id) => CPL.state.budgetCollapsedCatIds.add(id));
+      if (allCollapsed) {
+        ids.forEach((id) => CPL.state.budgetCollapsedCatIds.delete(id));
+      } else {
+        ids.forEach((id) => CPL.state.budgetCollapsedCatIds.add(id));
+      }
       B.renderBudgetList();
     });
 

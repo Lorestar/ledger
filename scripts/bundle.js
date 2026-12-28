@@ -40,7 +40,8 @@ for (const f of jsFiles) {
 }
 
 assert.ok(/<\/body>/i.test(html), 'Could not find </body> tag in index.html');
-html = html.replace(/<\/body>/i, () => `<script>\n${combinedJs}\n</script>\n</body>`);
+const safeCombinedJs = combinedJs.replace(/<\/script/gi, '<\\/script');
+html = html.replace(/<\/body>/i, () => `<script>\n${safeCombinedJs}\n</script>\n</body>`);
 
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 fs.writeFileSync(outPath, html, 'utf8');

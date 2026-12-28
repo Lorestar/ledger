@@ -306,9 +306,9 @@
             <h3>Budget Breakdown</h3>
           </button>
           <div id="budgetChartModeControl" class="segmented-3 budget-chart-toggle" role="group" aria-label="Group chart by">
-            <button type="button" class="seg-btn active" data-chart-mode="category">Category</button>
-            <button type="button" class="seg-btn" data-chart-mode="subcategory">Sub-category</button>
-            <button type="button" class="seg-btn" data-chart-mode="account">Account</button>
+            <button type="button" class="seg-btn active" data-chart-mode="category" aria-pressed="true">Category</button>
+            <button type="button" class="seg-btn" data-chart-mode="subcategory" aria-pressed="false">Sub-category</button>
+            <button type="button" class="seg-btn" data-chart-mode="account" aria-pressed="false">Account</button>
           </div>
         </div>
         <div id="budgetChartBody" class="budget-chart-body"></div>
@@ -551,8 +551,8 @@
     <form id="txForm" class="modal-form">
       <div class="modal-body">
         <div class="type-toggle" role="group" aria-label="Transaction type">
-          <button type="button" id="typeExpenseBtn" class="type-btn active-expense">Expense</button>
-          <button type="button" id="typeIncomeBtn" class="type-btn">Income</button>
+          <button type="button" id="typeExpenseBtn" class="type-btn active-expense" aria-pressed="true">Expense</button>
+          <button type="button" id="typeIncomeBtn" class="type-btn" aria-pressed="false">Income</button>
         </div>
 
         <div class="field">
@@ -927,7 +927,7 @@
               <p>Show each account's short form in Transactions pills, Covered-by X &gt; Y pills, and Budgets pills</p>
             </div>
             <label class="switch">
-              <input id="settingsUseShortAccountsToggle" type="checkbox" />
+              <input id="settingsUseShortAccountsToggle" type="checkbox" aria-label="Use short account names on pills" />
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -937,7 +937,7 @@
               <p>Display Category › Sub-category › Budget Item instead of Budget Item only</p>
             </div>
             <label class="switch">
-              <input id="settingsFullCatToggle" type="checkbox" />
+              <input id="settingsFullCatToggle" type="checkbox" aria-label="Show full category path" />
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -947,7 +947,7 @@
               <p>Display a preview of notes directly in the list</p>
             </div>
             <label class="switch">
-              <input id="settingsShowNotesToggle" type="checkbox" />
+              <input id="settingsShowNotesToggle" type="checkbox" aria-label="Show notes on transaction lines" />
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -957,7 +957,7 @@
               <p>Match transaction amounts when typing digits in the search bar</p>
             </div>
             <label class="switch">
-              <input id="settingsSearchAmountsToggle" type="checkbox" />
+              <input id="settingsSearchAmountsToggle" type="checkbox" aria-label="Include amounts in search" />
               <span class="switch-slider"></span>
             </label>
           </div>
@@ -983,7 +983,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.21.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.21.1</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

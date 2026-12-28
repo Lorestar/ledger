@@ -31,7 +31,6 @@
   --expense-bg: #fff1f2;
   --danger: #dc2626;
   --danger-hover: #b91c1c;
-  --shadow-sm: none;
   --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.12);
   --shadow-lg: 0 18px 40px rgba(17, 24, 39, 0.16);
   --radius-sm: 8px;
@@ -175,7 +174,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
-  box-shadow: var(--shadow-sm);
   min-width: 0;
 }
 .summary-label {
@@ -203,7 +201,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outli
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 10px;
-  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -881,7 +878,6 @@ dialog.modal::backdrop {
   flex-direction: column;
   gap: 2px;
 }
-.budget-combo-menu[hidden] { display: none; }
 .budget-combo-group-label {
   padding: 4px 8px 2px;
   font-size: 0.68rem;
@@ -1008,14 +1004,6 @@ dialog.modal::backdrop {
   background: var(--surface);
 }
 .manage-item:last-child { border-bottom: none; }
-.manage-item-name {
-  font-size: 0.9rem;
-  font-weight: 500;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .manage-item-actions { display: flex; gap: 4px; flex-shrink: 0; }
 
 .account-add-short-input {
@@ -1491,7 +1479,6 @@ dialog.modal::backdrop {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 22px 20px;
-  box-shadow: var(--shadow-sm);
 }
 .welcome-hero h2 { margin: 0 0 6px; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 .welcome-hero p { margin: 0 0 16px; color: var(--text-secondary); font-size: 0.92rem; max-width: 560px; }
@@ -1503,7 +1490,6 @@ dialog.modal::backdrop {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 14px 15px;
-  box-shadow: var(--shadow-sm);
 }
 .welcome-item h3 { margin: 0 0 5px; font-size: 0.9rem; font-weight: 700; }
 .welcome-item p { margin: 0; font-size: 0.82rem; color: var(--text-muted); line-height: 1.45; }
@@ -1523,7 +1509,6 @@ dialog.modal::backdrop {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 13px 16px;
-  box-shadow: var(--shadow-sm);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1552,7 +1537,6 @@ dialog.modal::backdrop {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
   overflow: hidden;
   min-width: 0;
 }
@@ -1651,7 +1635,6 @@ dialog.modal::backdrop {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
-  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2129,7 +2112,6 @@ body.density-compact .data-table td { padding: 4px 9px; font-size: 0.77rem; }
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 10px 14px;
-  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2209,7 +2191,6 @@ body.density-compact .budget-account-tile {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 11px 14px;
-  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2787,10 +2768,6 @@ body.density-compact .spend-month-val { font-size: 0.71rem; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.budget-month-fallback[hidden] {
-  display: none;
 }
 
 .budget-month-fallback .select {
