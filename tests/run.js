@@ -1552,6 +1552,39 @@ async function run() {
   mainWrap.querySelectorAll = origMainQsa;
   console.log('✓ Edit Transaction Save scroll stability (intrinsic height lock + rAF confirm) passed');
 
+  // 4v. Budgets tab 3-month spend history collapses to compact grey pill when all 3 months are $0
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.settings.currency = '$';
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({
+      id: 'tx_spend_non_zero', date: '2026-11-15', type: 'expense', amountCents: 4500,
+      description: 'Groceries run', accountId: cAcc1.id, budgetId: fixedBud.id
+    })
+  ];
+  CPL.db.rebuildIndexes();
+  CPL.state.settings.budgetViewMode = 'descriptions';
+  CPL.budget.renderBudgetList();
+  const listHtmlDesc = elements.budgetListContainer.innerHTML;
+  // Extract individual row chunks by budget-id
+  const grocRowIdx = listHtmlDesc.indexOf(`data-budget-id="${fixedBud.id}"`);
+  const pctRowIdx = listHtmlDesc.indexOf(`data-budget-id="${pctBud.id}"`);
+  assert.ok(grocRowIdx > -1 && pctRowIdx > -1);
+  const grocRowHtml = listHtmlDesc.slice(grocRowIdx, listHtmlDesc.indexOf('</button>', grocRowIdx));
+  const pctRowHtml = listHtmlDesc.slice(pctRowIdx, listHtmlDesc.indexOf('</button>', pctRowIdx));
+  assert.ok(grocRowHtml.includes('spend-month-grid'), 'Budget item with non-zero spend in any of the 3 months must show 3-column grid');
+  assert.ok(!grocRowHtml.includes('spend-zero-pill'), 'Budget item with non-zero spend must not show zero-spend pill');
+  assert.ok(pctRowHtml.includes('<span class="spend-zero-pill tabular">$0 last 2 months &amp; this month</span>'), 'All-$0 budget item must show compact grey pill');
+  assert.ok(!pctRowHtml.includes('spend-month-grid'), 'All-$0 budget item must not show 3-column grid');
+
+  // Also check Details mode & Minimal/Standard modes hide it cleanly
+  CPL.state.settings.budgetViewMode = 'details';
+  CPL.budget.renderBudgetList();
+  assert.ok(elements.budgetListContainer.innerHTML.includes('$0 last 2 months &amp; this month'), 'Details mode must also show zero-spend pill for all-$0 items');
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.budget.renderBudgetList();
+  assert.ok(!elements.budgetListContainer.innerHTML.includes('spend-zero-pill'), 'Standard mode must not show zero-spend pill');
+  console.log('✓ Budgets tab zero-spend compact grey pill passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

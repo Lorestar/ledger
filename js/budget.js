@@ -728,8 +728,12 @@
       .join('');
   }
 
-  function formatSpendHistoryHtml(history, label = '') {
+  function formatSpendHistoryHtml(history, label = '', { compactZero = false } = {}) {
     if (!history || !history.length) return '';
+    if (compactZero && history.every((h) => !h.spentCents)) {
+      const cur = CPL.state.settings.currency || '$';
+      return `<span class="spend-zero-pill tabular">${escapeHtml(`${cur}0 last 2 months & this month`)}</span>`;
+    }
     const anyOver = history.some((h) => h.overBudget);
     const labelHtml = label ? `<span class="budget-spend-history-label">${escapeHtml(label)}</span>` : '';
     const cols = history
@@ -1063,7 +1067,7 @@
               <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
             </div>
           ` : ''}
-          ${showDesc ? formatSpendHistoryHtml(b.spendHistory) : ''}
+          ${showDesc ? formatSpendHistoryHtml(b.spendHistory, '', { compactZero: true }) : ''}
         </button>
       `;
     };

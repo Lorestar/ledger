@@ -2636,6 +2636,27 @@ body.density-compact .budget-account-tile {
 }
 
 /* 3-Month Budget Spend History (Oldest -> Latest, 3 columns x 2 rows + % mini bar) */
+.spend-zero-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+body.density-compact .spend-zero-pill {
+  margin-top: 1px;
+  padding: 0 6px;
+  font-size: 0.65rem;
+}
+
 .budget-spend-history {
   display: flex;
   flex-direction: column;
