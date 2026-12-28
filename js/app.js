@@ -2728,11 +2728,6 @@
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => switchView(btn.dataset.view));
     });
-    $('welcomeAddBtn').addEventListener('click', () => {
-      switchView('transactions');
-      openTxModal();
-    });
-    $('welcomeGoTxBtn').addEventListener('click', () => switchView('transactions'));
     $('welcomeGoBudgetsBtn').addEventListener('click', () => switchView('budgets'));
     $('welcomeGoDataBtn').addEventListener('click', () => switchView('data'));
     $('dataExportCsvBtn').addEventListener('click', () =>
