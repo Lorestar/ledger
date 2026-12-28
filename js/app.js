@@ -1378,6 +1378,7 @@
   function selectTxBudgetItem(budgetId, { closeMenu = true } = {}) {
     const { idx } = CPL;
     const bud = budgetId ? idx.budgetsById.get(budgetId) : null;
+    closeTxDescCombo();
     if (!bud) {
       $('txBudgetItem').value = '';
       txBudgetComboDirty = false;
@@ -1491,6 +1492,146 @@
     populateFormSubcategorySelect(chosenCat, resolvedSubId, budgetId);
   }
 
+  let txDescComboOpen = false;
+  let txDescComboItems = [];
+  let txDescComboActiveIdx = -1;
+
+  function getTxDescSuggestions(budgetId, rawQuery = '') {
+    if (!budgetId) return [];
+    const { state } = CPL;
+    const editingId = state.editingTxId || '';
+    const byLower = new Map();
+
+    for (const t of state.transactions) {
+      if (t.budgetId !== budgetId) continue;
+      if (editingId && t.id === editingId) continue;
+      const desc = String(t.description || '').trim();
+      if (!desc) continue;
+      const key = desc.toLowerCase();
+      const dateStr = t.date || '';
+      const created = Number(t.createdAt) || 0;
+      const rec = byLower.get(key);
+      if (!rec) {
+        byLower.set(key, { key, text: desc, count: 1, latestDate: dateStr, latestCreated: created });
+      } else {
+        rec.count++;
+        if (dateStr > rec.latestDate || (dateStr === rec.latestDate && created >= rec.latestCreated)) {
+          rec.text = desc;
+          rec.latestDate = dateStr;
+          rec.latestCreated = created;
+        }
+      }
+    }
+
+    const q = String(rawQuery || '').trim().toLowerCase();
+    const list = Array.from(byLower.values());
+    if (!list.length) return [];
+
+    let matched;
+    if (!q) {
+      matched = list.sort(
+        (a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate) || a.text.localeCompare(b.text)
+      );
+    } else {
+      const tokens = q.split(/\s+/).filter(Boolean);
+      const ranked = [];
+      for (const item of list) {
+        if (!tokens.every((tok) => item.key.includes(tok))) continue;
+        let rank = 4;
+        if (item.key === q) rank = 0;
+        else if (item.key.startsWith(q)) rank = 1;
+        else if (item.key.split(/[\s\-/&]+/).some((w) => w.startsWith(q))) rank = 2;
+        else if (item.key.includes(q)) rank = 3;
+        ranked.push({ item, rank });
+      }
+      ranked.sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          b.item.count - a.item.count ||
+          b.item.latestDate.localeCompare(a.item.latestDate) ||
+          a.item.text.localeCompare(b.item.text)
+      );
+      matched = ranked.map((r) => r.item);
+      // Hide dropdown once the user has already typed the sole exact match
+      if (matched.length === 1 && matched[0].key === q) return [];
+    }
+
+    return matched.slice(0, 12);
+  }
+
+  function updateTxDescComboActiveUI() {
+    const menu = $('txDescMenu');
+    if (!menu) return;
+    menu.querySelectorAll('button[data-desc-idx]').forEach((btn) => {
+      const active = Number(btn.dataset.descIdx) === txDescComboActiveIdx;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+      if (active && typeof btn.scrollIntoView === 'function') btn.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function closeTxDescCombo() {
+    txDescComboOpen = false;
+    txDescComboItems = [];
+    txDescComboActiveIdx = -1;
+    const menu = $('txDescMenu');
+    if (menu) {
+      menu.hidden = true;
+      menu.innerHTML = '';
+    }
+    const inputEl = $('txDescription');
+    if (inputEl) inputEl.setAttribute('aria-expanded', 'false');
+  }
+
+  function openTxDescCombo(rawQuery = undefined) {
+    const budgetId = $('txBudgetItem').value || '';
+    const inputEl = $('txDescription');
+    const q = rawQuery !== undefined ? rawQuery : (inputEl?.value || '');
+    const items = getTxDescSuggestions(budgetId, q);
+    if (!items.length) {
+      closeTxDescCombo();
+      return;
+    }
+
+    txDescComboOpen = true;
+    txDescComboItems = items;
+    txDescComboActiveIdx = -1;
+
+    const budName = CPL.db.getBudgetName(budgetId);
+    const headerHtml = budName
+      ? `<div class="budget-combo-group-label">From ${escapeHtml(budName)}</div>`
+      : '';
+    const rowsHtml = items
+      .map((item, idx) => {
+        const countHtml = item.count > 1
+          ? `<span class="budget-combo-option-acc tabular">${item.count}×</span>`
+          : '';
+        return `
+          <button
+            type="button"
+            class="budget-combo-option"
+            role="option"
+            aria-selected="false"
+            data-desc="${escapeHtml(item.text)}"
+            data-desc-idx="${idx}"
+          >
+            <span class="budget-combo-option-main">
+              <span class="budget-combo-option-name">${escapeHtml(item.text)}</span>
+            </span>
+            ${countHtml}
+          </button>
+        `;
+      })
+      .join('');
+
+    const menu = $('txDescMenu');
+    if (menu) {
+      menu.innerHTML = headerHtml + rowsHtml;
+      menu.hidden = false;
+    }
+    if (inputEl) inputEl.setAttribute('aria-expanded', 'true');
+  }
+
   function resetDeleteConfirm() {
     CPL.state.confirmingTxDelete = false;
     const delBtn = $('deleteTxBtn');
@@ -1503,6 +1644,7 @@
     $('formCurrencyPrefix').textContent = CPL.state.settings.currency || '$';
     resetDeleteConfirm();
     closeTxBudgetCombo({ commit: false });
+    closeTxDescCombo();
 
     if (tx) {
       CPL.state.editingTxId = tx.id;
@@ -1548,6 +1690,7 @@
     }
 
     closeTxBudgetCombo({ commit: true });
+    closeTxDescCombo();
 
     const existing = state.editingTxId ? idx.txById.get(state.editingTxId) : null;
     const rec = {
@@ -2378,6 +2521,7 @@
   function bindTransactionEvents() {
     bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], () => {
       closeTxBudgetCombo({ commit: false });
+      closeTxDescCombo();
       resetDeleteConfirm();
     });
     bindDialog($('bulkDialog'), ['closeBulkModalBtn', 'cancelBulkBtn']);
@@ -2386,10 +2530,12 @@
     $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
     $('txCategory').addEventListener('change', (e) => {
       closeTxBudgetCombo({ commit: false });
+      closeTxDescCombo();
       populateFormSubcategorySelect(e.target.value, '', '');
     });
     $('txSubcategory').addEventListener('change', (e) => {
       closeTxBudgetCombo({ commit: false });
+      closeTxDescCombo();
       populateFormBudgetItemSelect(e.target.value, '');
     });
     $('txAccount').addEventListener('change', updateTxBudgetAccountHint);
@@ -2472,6 +2618,7 @@
     $('txBudgetItemClearBtn').addEventListener('click', () => {
       $('txBudgetItem').value = '';
       txBudgetComboDirty = false;
+      closeTxDescCombo();
       syncTxBudgetComboInput();
       budgetSearch.focus({ preventScroll: true });
       openTxBudgetCombo({ useInputValue: false });
@@ -2491,9 +2638,72 @@
         closeTxBudgetCombo({ commit: true });
       }
     });
+
+    const descInput = $('txDescription');
+    const descMenu = $('txDescMenu');
+    const descCombo = $('txDescCombo');
+
+    descInput.addEventListener('focus', () => {
+      openTxDescCombo();
+    });
+    descInput.addEventListener('click', () => {
+      if (!txDescComboOpen) openTxDescCombo();
+    });
+    descInput.addEventListener('input', (e) => {
+      openTxDescCombo(e.target.value);
+    });
+    descInput.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        if (!txDescComboOpen) openTxDescCombo();
+        if (txDescComboItems.length) {
+          e.preventDefault();
+          txDescComboActiveIdx = (txDescComboActiveIdx + 1) % txDescComboItems.length;
+          updateTxDescComboActiveUI();
+        }
+      } else if (e.key === 'ArrowUp') {
+        if (!txDescComboOpen) openTxDescCombo();
+        if (txDescComboItems.length) {
+          e.preventDefault();
+          txDescComboActiveIdx = txDescComboActiveIdx <= 0 ? txDescComboItems.length - 1 : txDescComboActiveIdx - 1;
+          updateTxDescComboActiveUI();
+        }
+      } else if (e.key === 'Enter') {
+        if (txDescComboOpen && txDescComboActiveIdx >= 0 && txDescComboItems[txDescComboActiveIdx]) {
+          e.preventDefault();
+          descInput.value = txDescComboItems[txDescComboActiveIdx].text;
+          closeTxDescCombo();
+        }
+      } else if (e.key === 'Escape') {
+        if (txDescComboOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeTxDescCombo();
+        }
+      } else if (e.key === 'Tab') {
+        if (txDescComboOpen) closeTxDescCombo();
+      }
+    });
+    descMenu.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.budget-combo-option')) e.preventDefault();
+    });
+    descMenu.addEventListener('click', (e) => {
+      const opt = e.target.closest('button[data-desc]');
+      if (!opt) return;
+      descInput.value = opt.dataset.desc;
+      closeTxDescCombo();
+    });
+    descCombo.addEventListener('focusout', (e) => {
+      if (txDescComboOpen && e.relatedTarget && !descCombo.contains(e.relatedTarget)) {
+        closeTxDescCombo();
+      }
+    });
+
     $('txDialog').addEventListener('pointerdown', (e) => {
       if (txBudgetComboOpen && !budgetCombo.contains(e.target)) {
         closeTxBudgetCombo({ commit: true });
+      }
+      if (txDescComboOpen && !descCombo.contains(e.target)) {
+        closeTxDescCombo();
       }
     });
 
@@ -3050,6 +3260,7 @@
     renderManageVendors,
     openTxModal,
     selectTxBudgetItem,
+    getTxDescSuggestions,
     updateTxBudgetAccountHint,
     renderAll,
     switchView,

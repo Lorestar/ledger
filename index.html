@@ -574,7 +574,22 @@
           </div>
           <div class="field full">
             <label for="txDescription">Description</label>
-            <input id="txDescription" type="text" class="input" placeholder="e.g. Weekly groceries" required autocomplete="off" />
+            <div id="txDescCombo" class="budget-combo">
+              <input
+                id="txDescription"
+                type="text"
+                class="input"
+                placeholder="e.g. Weekly groceries"
+                required
+                autocomplete="off"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="txDescMenu"
+                aria-haspopup="listbox"
+              />
+              <div id="txDescMenu" class="budget-combo-menu" role="listbox" hidden></div>
+            </div>
           </div>
           <div class="field full">
             <label for="txVendor">Vendor</label>
@@ -968,7 +983,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.20.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.21.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

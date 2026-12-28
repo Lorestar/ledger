@@ -1304,6 +1304,118 @@ async function run() {
   assert.strictEqual(novRec.prevBalancesCents[fixedBud.id], 1234, 'Other months unaffected by replace');
   console.log('✓ Month-independent Budgets CSV & separate Month Balances CSV passed');
 
+  // 4s. Budget-item-scoped Transaction Description autofill
+  CPL.state.transactions = [
+    CPL.db.sanitizeTransaction({
+      id: 'tx_desc_1', date: '2026-12-10', type: 'expense', amountCents: 6500,
+      description: 'weekly shop', accountId: cAcc1.id, budgetId: fixedBud.id, createdAt: 1000
+    }),
+    CPL.db.sanitizeTransaction({
+      id: 'tx_desc_2', date: '2026-12-20', type: 'expense', amountCents: 7200,
+      description: 'Weekly shop', accountId: cAcc1.id, budgetId: fixedBud.id, createdAt: 2000
+    }),
+    CPL.db.sanitizeTransaction({
+      id: 'tx_desc_3', date: '2026-12-22', type: 'expense', amountCents: 1850,
+      description: 'Fruit & veg', accountId: cAcc1.id, budgetId: fixedBud.id, createdAt: 3000
+    }),
+    CPL.db.sanitizeTransaction({
+      id: 'tx_desc_other', date: '2026-12-25', type: 'expense', amountCents: 12000,
+      description: 'Hospital visit', accountId: cAcc2.id, budgetId: pctBud.id, createdAt: 4000
+    })
+  ];
+  CPL.db.rebuildIndexes();
+
+  // Direct suggestion helper checks: case-insensitive dedup keeps latest casing, counts frequency, scopes to budget item
+  CPL.state.editingTxId = null;
+  const grocSugs = CPL.app.getTxDescSuggestions(fixedBud.id, '');
+  assert.strictEqual(grocSugs.length, 2, 'Groceries should have 2 unique descriptions');
+  assert.strictEqual(grocSugs[0].text, 'Weekly shop', 'Most frequent description should rank first with latest casing');
+  assert.strictEqual(grocSugs[0].count, 2);
+  assert.strictEqual(grocSugs[1].text, 'Fruit & veg');
+  assert.strictEqual(grocSugs[1].count, 1);
+
+  // Blank Add Transaction modal with no Budget Item selected -> focusing/typing keeps description menu hidden
+  CPL.app.openTxModal();
+  assert.strictEqual(elements.txBudgetItem.value, '');
+  assert.strictEqual(elements.txDescMenu.hidden, true);
+  for (const fn of elements.txDescription.listeners.focus || []) fn({ target: elements.txDescription });
+  assert.strictEqual(elements.txDescMenu.hidden, true, 'Description menu must stay hidden when no Budget Item is selected');
+
+  // Select Groceries -> focusing Description opens menu scoped to Groceries only
+  CPL.app.selectTxBudgetItem(fixedBud.id);
+  for (const fn of elements.txDescription.listeners.focus || []) fn({ target: elements.txDescription });
+  assert.strictEqual(elements.txDescMenu.hidden, false, 'Focusing Description with a selected Budget Item should show suggestions');
+  assert.ok(elements.txDescMenu.innerHTML.includes('From Groceries'), 'Menu should show budget item header');
+  assert.ok(elements.txDescMenu.innerHTML.includes('Weekly shop') && elements.txDescMenu.innerHTML.includes('2×'));
+  assert.ok(elements.txDescMenu.innerHTML.includes('Fruit &amp; veg'));
+  assert.ok(!elements.txDescMenu.innerHTML.includes('Hospital visit'), 'Must not suggest descriptions from other budget items');
+
+  // Typing "fru" filters to "Fruit & veg" only
+  elements.txDescription.value = 'fru';
+  for (const fn of elements.txDescription.listeners.input || []) fn({ target: elements.txDescription });
+  assert.strictEqual(elements.txDescMenu.hidden, false);
+  assert.ok(elements.txDescMenu.innerHTML.includes('Fruit &amp; veg'));
+  assert.ok(!elements.txDescMenu.innerHTML.includes('Weekly shop'));
+
+  // Clicking suggestion fills Description and closes menu
+  const descOptTarget = { dataset: { desc: 'Fruit & veg' }, closest: (sel) => (sel === 'button[data-desc]' ? descOptTarget : null) };
+  for (const fn of elements.txDescMenu.listeners.click || []) fn({ target: descOptTarget });
+  assert.strictEqual(elements.txDescription.value, 'Fruit & veg');
+  assert.strictEqual(elements.txDescMenu.hidden, true, 'Menu should close after clicking a suggestion');
+
+  // Typing a sole exact match hides menu automatically
+  elements.txDescription.value = 'Weekly shop';
+  for (const fn of elements.txDescription.listeners.input || []) fn({ target: elements.txDescription });
+  assert.strictEqual(elements.txDescMenu.hidden, true, 'Menu should hide when user has already typed the sole exact match');
+
+  // Pressing Enter while menu is open WITHOUT arrow highlight does NOT hijack custom typed text
+  elements.txDescription.value = 'week';
+  for (const fn of elements.txDescription.listeners.input || []) fn({ target: elements.txDescription });
+  assert.strictEqual(elements.txDescMenu.hidden, false);
+  let descEnterNoArrowPrevented = false;
+  for (const fn of elements.txDescription.listeners.keydown || []) {
+    fn({ key: 'Enter', preventDefault() { descEnterNoArrowPrevented = true; }, stopPropagation() {} });
+  }
+  assert.strictEqual(descEnterNoArrowPrevented, false, 'Enter without arrow highlight must not hijack custom description');
+  assert.strictEqual(elements.txDescription.value, 'week');
+
+  // ArrowDown highlights first option and Enter fills it
+  let descArrowPrevented = false;
+  let descEnterWithArrowPrevented = false;
+  for (const fn of elements.txDescription.listeners.keydown || []) {
+    fn({ key: 'ArrowDown', preventDefault() { descArrowPrevented = true; }, stopPropagation() {} });
+  }
+  assert.strictEqual(descArrowPrevented, true);
+  for (const fn of elements.txDescription.listeners.keydown || []) {
+    fn({ key: 'Enter', preventDefault() { descEnterWithArrowPrevented = true; }, stopPropagation() {} });
+  }
+  assert.strictEqual(descEnterWithArrowPrevented, true, 'Enter after ArrowDown should accept highlighted suggestion');
+  assert.strictEqual(elements.txDescription.value, 'Weekly shop');
+  assert.strictEqual(elements.txDescMenu.hidden, true);
+
+  // Escape closes description menu without closing txDialog
+  elements.txDescription.value = '';
+  for (const fn of elements.txDescription.listeners.input || []) fn({ target: elements.txDescription });
+  assert.strictEqual(elements.txDescMenu.hidden, false);
+  let descEscPrevented = false;
+  let descEscStopped = false;
+  for (const fn of elements.txDescription.listeners.keydown || []) {
+    fn({ key: 'Escape', preventDefault() { descEscPrevented = true; }, stopPropagation() { descEscStopped = true; } });
+  }
+  assert.strictEqual(descEscPrevented, true);
+  assert.strictEqual(descEscStopped, true);
+  assert.strictEqual(elements.txDescMenu.hidden, true);
+  assert.strictEqual(elements.txDialog.open, true, 'txDialog must stay open when Escape closes description menu');
+  CPL.utils.closeDialog(elements.txDialog);
+
+  // Editing an existing transaction excludes its own unique description (only suggests from other transactions)
+  CPL.app.openTxModal(CPL.idx.txById.get('tx_desc_3'));
+  const editSugs = CPL.app.getTxDescSuggestions(fixedBud.id, '');
+  assert.strictEqual(editSugs.length, 1, 'Editing tx should exclude its own unique description');
+  assert.strictEqual(editSugs[0].text, 'Weekly shop');
+  CPL.utils.closeDialog(elements.txDialog);
+  console.log('✓ Budget-item-scoped Transaction Description autofill passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 
