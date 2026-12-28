@@ -823,6 +823,146 @@ dialog.modal::backdrop {
   border-color: #fcd34d;
   color: #92400e;
 }
+
+/* Searchable Budget Item Autocomplete Combobox (Transaction Modal) */
+.budget-combo {
+  position: relative;
+}
+.budget-combo-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.budget-combo-input {
+  width: 100%;
+  padding-right: 54px;
+}
+.budget-combo-clear,
+.budget-combo-toggle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 28px;
+  border-radius: 6px;
+  padding: 0;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.budget-combo-clear { right: 28px; font-size: 0.74rem; }
+.budget-combo-toggle { right: 4px; font-size: 0.85rem; }
+.budget-combo-clear:hover,
+.budget-combo-toggle:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+.budget-combo-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 25;
+  max-height: 230px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.budget-combo-menu[hidden] { display: none; }
+.budget-combo-group-label {
+  padding: 4px 8px 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+.budget-combo-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  border-radius: 6px;
+  padding: 7px 9px;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text);
+  transition: background-color 0.1s ease;
+}
+.budget-combo-option:hover,
+.budget-combo-option.is-active {
+  background: var(--primary-soft);
+}
+.budget-combo-option.is-selected {
+  background: #f0fdfa;
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.budget-combo-option.is-selected.is-active,
+.budget-combo-option.is-selected:hover {
+  background: #ccfbf1;
+}
+.budget-combo-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.budget-combo-option-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.budget-combo-option-path {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.budget-combo-option-acc {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.budget-combo-empty {
+  padding: 10px;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
 .hint-text { margin: 0; font-size: 0.8rem; color: var(--text-muted); }
 
 /* Manage Tabs */

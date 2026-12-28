@@ -588,10 +588,29 @@
           </div>
           <div class="field full">
             <div class="field-label-row">
-              <label for="txBudgetItem">Budget Item</label>
+              <label for="txBudgetItemSearch">Budget Item</label>
               <span id="txBudgetAccountHint" class="field-account-badge" hidden></span>
             </div>
-            <select id="txBudgetItem" class="select"></select>
+            <div id="txBudgetCombo" class="budget-combo">
+              <input id="txBudgetItem" type="hidden" value="" />
+              <div class="budget-combo-input-wrap">
+                <input
+                  id="txBudgetItemSearch"
+                  type="text"
+                  class="input budget-combo-input"
+                  placeholder="Type to search or pick a budget item..."
+                  autocomplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="txBudgetItemMenu"
+                  aria-haspopup="listbox"
+                />
+                <button type="button" id="txBudgetItemClearBtn" class="budget-combo-clear" aria-label="Clear budget item" title="Clear budget item" hidden>✕</button>
+                <button type="button" id="txBudgetItemToggleBtn" class="budget-combo-toggle" aria-label="Show budget items" tabindex="-1">▾</button>
+              </div>
+              <div id="txBudgetItemMenu" class="budget-combo-menu" role="listbox" hidden></div>
+            </div>
           </div>
           <div class="field">
             <label for="txCoveredByAccount">Covered by Account (optional)</label>
@@ -929,7 +948,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.16.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.17.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

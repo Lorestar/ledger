@@ -1,10 +1,10 @@
-# Clear Path Ledger (`v2.16.0`)
+# Clear Path Ledger (`v2.17.0`)
 
 A lightweight, offline-first, light-mode personal finance and 3-level budget web app built with **100% vanilla HTML, CSS, and JavaScript** — zero dependencies, zero build tools, works on Android, desktop browsers, GitHub Pages, a local NAS, or double-clicked directly from disk (`file://`).
 
 ## Key Features
 
-- **Transactions**: Weekday-grouped date headers with multi-item day subtotals, customizable left-side vendor circle icons (border, background & letter colors editable via color picker or hex code in Settings → Vendors), budget-item-only display with a `Full path` toggle (`Category › Sub-category › Budget Item`), optional covered-by account & date tracking (`DD/MM X > Y`), multi-account filtering with an `Include covered by` toggle, live budget-item allocated-account badge in the Edit Transaction dialog, dismissible active filter chips, yellow `⚑ Highlight` flags, `⇄ Transfer only` tagging, bulk edit/delete, and `/` (search) + `n` (new transaction) desktop shortcuts.
+- **Transactions**: Weekday-grouped date headers with multi-item day subtotals, customizable left-side vendor circle icons (border, background & letter colors editable via color picker or hex code in Settings → Vendors), budget-item-only display with a `Full path` toggle (`Category › Sub-category › Budget Item`), optional covered-by account & date tracking (`DD/MM X > Y`), multi-account filtering with an `Include covered by` toggle, searchable **Budget Item autocomplete** in Add/Edit Transaction (type to filter and select any budget item to auto-fill its Category, Sub-category & allocated-account badge), dismissible active filter chips, yellow `⚑ Highlight` flags, `⇄ Transfer only` tagging, bulk edit/delete, and `/` (search) + `n` (new transaction) desktop shortcuts.
 - **3-Level Budgets**: `Category → Sub-category → Budget Item` two-pass engine supporting Fixed (weekly `×365.25÷84`, monthly, yearly `÷12`), `% of income`, and `% of remainder` allocations, formula inputs (`120+45.50`), month-to-month rollover, moving items between sub-categories, Goal & Bill Planner (anchored to start of month → start of goal month), 3-column chronological spend history with per-month % mini bars (shown in both `Desc` and `Details`, excluding transfer-only items), Manual / A–Z / Amount sorting for both budgets and accounts, collapsible Breakdown Chart & single-line Account Totals (with optional per-account colors reflected everywhere accounts appear), and a 4-level Detail toggle (`Minimal · Standard · Desc · Details`).
 - **Raw Data**: Read-only inspector for all 7 relational tables with `Single line | Wrap` toggle, wider text columns, and a clean 10-row cap with a `Show all` toggle per section.
 - **Portable & Private**: Full JSON backup/restore (with schema sanitizers), Transactions CSV (with multiset duplicate detection & preview) & Budgets CSV import/export (Merge or Replace), per-account ordering (Manual / A–Z / Amount) and colors in Settings → Accounts, and global Spacing & Density (`Compact · Normal`, default `Normal`).
@@ -20,7 +20,7 @@ A lightweight, offline-first, light-mode personal finance and 3-level budget web
 | `js/budget.js` | Memoized 3-level two-pass budget engine (`bucketsById` `Map`), goal planner, 3-month spend history, rollover, SVG Donut + Bar chart, and targeted list/chart rendering |
 | `js/csv.js` | RFC 4180 CSV parser & formula-safe exporter (Transactions with duplicate detection & Budgets CSV) plus Schema v2 JSON backup import/export |
 | `js/app.js` | Memoized search/filtering, active filter chips, weekday-grouped pagination, multi-select bulk edit, Raw Data section rendering, and unified event delegation |
-| `sw.js` | Service Worker (`ledger-v44`) for full offline PWA support |
+| `sw.js` | Service Worker (`ledger-v45`) for full offline PWA support |
 | `manifest.json` & `icon.svg` | PWA metadata and Clear Path Ledger icon |
 | `tests/run.js` | Zero-dependency Node verification suite (syntax, DOM-ID integrity, CSS audit, and unit tests) |
 | `scripts/bundle.js` | Zero-dependency bundler that generates a single-file standalone HTML preview |

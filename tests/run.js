@@ -911,6 +911,118 @@ async function run() {
   assert.ok(!detailsHtml.includes('budget-progress'), 'Legacy current-month progress bar must not render in Details');
   console.log('✓ Global account ordering & 3-column spend history bars (Desc + Details) passed');
 
+  // 4o. Searchable Budget Item autocomplete & Category/Sub-category auto-fill in Add/Edit Transaction modal
+  const cat2 = CPL.state.categories[1] || CPL.db.sanitizeCategory({ id: 'cat_auto_2', name: 'Transport', sortOrder: 9 });
+  if (!CPL.idx.categoriesById.has(cat2.id)) CPL.state.categories.push(cat2);
+  let sub2 = CPL.db.getSubcategoriesForCat(cat2.id)[0];
+  if (!sub2) {
+    sub2 = CPL.db.sanitizeSubcategory({ id: 'sub_auto_2', categoryId: cat2.id, name: 'Vehicle', sortOrder: 0 });
+    CPL.state.subcategories.push(sub2);
+  }
+  const autoBud = CPL.db.sanitizeBudget({
+    id: 'bud_auto_ins',
+    subcategoryId: sub2.id,
+    name: 'Car Insurance',
+    accountId: cAcc2.id,
+    allocCents: 15000,
+    sortOrder: 0
+  });
+  CPL.state.budgets.push(autoBud);
+  CPL.db.rebuildIndexes();
+
+  // Open blank Add Transaction modal -> Category is Uncategorized, yet Budget Item search is enabled
+  CPL.app.openTxModal();
+  assert.strictEqual(elements.txCategory.value, '');
+  assert.strictEqual(elements.txSubcategory.disabled, true);
+  assert.strictEqual(elements.txBudgetItemSearch.disabled, false, 'Budget Item search must be enabled even when Category is Uncategorized');
+  assert.strictEqual(elements.txBudgetItem.value, '');
+  assert.strictEqual(elements.txBudgetItemClearBtn.hidden, true);
+  assert.strictEqual(elements.txBudgetItemMenu.hidden, true);
+
+  // Type partial text "car ins" -> opens dropdown showing Car Insurance with Category › Sub-category path & account pill
+  elements.txBudgetItemSearch.value = 'car ins';
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) {
+    fn({ target: elements.txBudgetItemSearch });
+  }
+  assert.strictEqual(elements.txBudgetItemMenu.hidden, false, 'Typing should open budget autocomplete menu');
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes('Car Insurance'));
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes(`${CPL.utils.escapeHtml(cat2.name)} › ${CPL.utils.escapeHtml(sub2.name)}`));
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes(CPL.utils.escapeHtml(cAcc2.name)));
+  assert.ok(!elements.txBudgetItemMenu.innerHTML.includes('Groceries'), 'Non-matching items should be filtered out');
+
+  // Press Enter -> selects top match and auto-fills Category, Sub-category, Budget Item, and Account badge
+  let enterPrevented = false;
+  for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) {
+    fn({ key: 'Enter', preventDefault() { enterPrevented = true; }, stopPropagation() {} });
+  }
+  assert.strictEqual(enterPrevented, true, 'Enter should select option instead of submitting form');
+  assert.strictEqual(elements.txBudgetItem.value, autoBud.id);
+  assert.strictEqual(elements.txBudgetItemSearch.value, 'Car Insurance');
+  assert.strictEqual(elements.txCategory.value, cat2.id, 'Selecting budget item must auto-fill Category');
+  assert.strictEqual(elements.txSubcategory.disabled, false, 'Selecting budget item must enable Sub-category');
+  assert.strictEqual(elements.txSubcategory.value, sub2.id, 'Selecting budget item must auto-fill Sub-category');
+  assert.strictEqual(elements.txBudgetItemClearBtn.hidden, false);
+  assert.strictEqual(elements.txBudgetItemMenu.hidden, true, 'Menu should close after selection');
+  assert.strictEqual(elements.txBudgetAccountHint.hidden, false);
+  assert.strictEqual(elements.txBudgetAccountHint.textContent, `Account: ${cAcc2.name}`);
+
+  // Type partial match for item in another category ("groc") and click option -> switches Category & Sub-category too
+  elements.txBudgetItemSearch.value = 'groc';
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) {
+    fn({ target: elements.txBudgetItemSearch });
+  }
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes('bud_sort_z'));
+  const optClickTarget = { dataset: { budgetId: 'bud_sort_z' }, closest: (sel) => (sel === 'button[data-budget-id]' ? optClickTarget : null) };
+  for (const fn of elements.txBudgetItemMenu.listeners.click || []) {
+    fn({ target: optClickTarget });
+  }
+  assert.strictEqual(elements.txBudgetItem.value, 'bud_sort_z');
+  assert.strictEqual(elements.txBudgetItemSearch.value, 'Groceries');
+  assert.strictEqual(elements.txCategory.value, sortCat.id, 'Switching budget item must update Category');
+  assert.strictEqual(elements.txSubcategory.value, sortSub.id, 'Switching budget item must update Sub-category');
+  assert.strictEqual(elements.txBudgetAccountHint.textContent, `Account: ${cAcc1.name}`);
+
+  // Typing gibberish then pressing Escape closes menu (without closing dialog) and restores selected budget item name
+  elements.txBudgetItemSearch.value = 'zzzz-no-match';
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) {
+    fn({ target: elements.txBudgetItemSearch });
+  }
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes('No matching budget items'));
+  let escPrevented = false;
+  let escStopped = false;
+  for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) {
+    fn({ key: 'Escape', preventDefault() { escPrevented = true; }, stopPropagation() { escStopped = true; } });
+  }
+  assert.strictEqual(escPrevented, true, 'Escape should prevent closing txDialog when menu is open');
+  assert.strictEqual(escStopped, true);
+  assert.strictEqual(elements.txBudgetItemMenu.hidden, true);
+  assert.strictEqual(elements.txDialog.open, true, 'txDialog must remain open when Escape closes autocomplete menu');
+  assert.strictEqual(elements.txBudgetItemSearch.value, 'Groceries', 'Unmatched typed text must revert to selected item');
+
+  // Clear button clears budget item & hides account badge while keeping Category/Sub-category intact
+  for (const fn of elements.txBudgetItemClearBtn.listeners.click || []) {
+    fn({});
+  }
+  assert.strictEqual(elements.txBudgetItem.value, '');
+  assert.strictEqual(elements.txBudgetItemSearch.value, '');
+  assert.strictEqual(elements.txBudgetAccountHint.hidden, true);
+  assert.strictEqual(elements.txCategory.value, sortCat.id, 'Clearing budget item keeps Category');
+  assert.strictEqual(elements.txSubcategory.value, sortSub.id, 'Clearing budget item keeps Sub-category');
+
+  // Exact typed name committed on Tab -> selects item & autofills Category + Sub-category
+  elements.txBudgetItemSearch.value = 'car insurance';
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) {
+    fn({ target: elements.txBudgetItemSearch });
+  }
+  for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) {
+    fn({ key: 'Tab', preventDefault() {}, stopPropagation() {} });
+  }
+  assert.strictEqual(elements.txBudgetItem.value, autoBud.id);
+  assert.strictEqual(elements.txCategory.value, cat2.id);
+  assert.strictEqual(elements.txSubcategory.value, sub2.id);
+  CPL.utils.closeDialog(elements.txDialog);
+  console.log('✓ Searchable Budget Item autocomplete & Category/Sub-category auto-fill passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

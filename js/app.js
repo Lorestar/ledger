@@ -1156,7 +1156,7 @@
     const hintEl = $('txBudgetAccountHint');
     if (!hintEl) return;
     const { idx, db } = CPL;
-    const budgetId = $('txBudgetItem').disabled ? '' : $('txBudgetItem').value;
+    const budgetId = $('txBudgetItem').value || '';
     const bud = budgetId ? idx.budgetsById.get(budgetId) : null;
     const accName = bud?.accountId ? db.getAccountName(bud.accountId) : '';
 
@@ -1186,21 +1186,255 @@
     hintEl.hidden = false;
   }
 
-  function populateFormBudgetItemSelect(subId, selectedBudgetId = '') {
-    const el = $('txBudgetItem');
-    const items = subId ? CPL.db.getBudgetsForSub(subId) : [];
-    if (!subId || !items.length) {
-      setSelectOptions(el, [], { emptyLabel: subId ? 'No budget items' : 'None' });
-      el.disabled = true;
-      updateTxBudgetAccountHint();
+  let txBudgetComboOpen = false;
+  let txBudgetComboDirty = false;
+  let txBudgetComboItems = [];
+  let txBudgetComboActiveIdx = -1;
+
+  function getAllTxBudgetComboEntries() {
+    const { state, db } = CPL;
+    const entries = [];
+    for (const cat of state.categories) {
+      for (const sub of db.getSubcategoriesForCat(cat.id)) {
+        for (const bud of db.getBudgetsForSub(sub.id)) {
+          entries.push({
+            id: bud.id,
+            name: bud.name,
+            catId: cat.id,
+            catName: cat.name,
+            subId: sub.id,
+            subName: sub.name,
+            accountId: bud.accountId || '',
+            accountName: bud.accountId ? db.getAccountName(bud.accountId) : '',
+            accountColor: bud.accountId ? db.getAccountColor(bud.accountId) : ''
+          });
+        }
+      }
+    }
+    return entries;
+  }
+
+  function syncTxBudgetComboInput() {
+    const budgetId = $('txBudgetItem').value || '';
+    const bud = budgetId ? CPL.idx.budgetsById.get(budgetId) : null;
+    const hasAnyBudgets = CPL.state.budgets.length > 0;
+    const searchEl = $('txBudgetItemSearch');
+    if (searchEl) {
+      searchEl.disabled = !hasAnyBudgets;
+      searchEl.placeholder = hasAnyBudgets ? 'Type to search or pick a budget item...' : 'No budget items yet';
+      searchEl.value = bud ? bud.name : '';
+    }
+    const clearBtn = $('txBudgetItemClearBtn');
+    if (clearBtn) clearBtn.hidden = !bud;
+    const toggleBtn = $('txBudgetItemToggleBtn');
+    if (toggleBtn) toggleBtn.disabled = !hasAnyBudgets;
+    updateTxBudgetAccountHint();
+  }
+
+  function getFilteredTxBudgetComboSections(rawQuery) {
+    const { db } = CPL;
+    const all = getAllTxBudgetComboEntries();
+    const curCatId = $('txCategory').value || '';
+    const curSubId = $('txSubcategory').disabled ? '' : ($('txSubcategory').value || '');
+    const q = String(rawQuery || '').trim().toLowerCase();
+
+    if (!q) {
+      if (curSubId) {
+        const primary = all.filter((e) => e.subId === curSubId);
+        const rest = all.filter((e) => e.subId !== curSubId);
+        if (primary.length && rest.length) {
+          return [
+            { label: `In ${db.getSubcategoryName(curSubId) || 'Sub-category'}`, items: primary },
+            { label: 'All other budget items', items: rest }
+          ];
+        }
+      } else if (curCatId) {
+        const primary = all.filter((e) => e.catId === curCatId);
+        const rest = all.filter((e) => e.catId !== curCatId);
+        if (primary.length && rest.length) {
+          return [
+            { label: `In ${db.getCategoryName(curCatId) || 'Category'}`, items: primary },
+            { label: 'All other budget items', items: rest }
+          ];
+        }
+      }
+      return [{ label: '', items: all }];
+    }
+
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const ranked = [];
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      const nameL = e.name.toLowerCase();
+      const pathL = `${e.catName} ${e.subName} ${e.name}`.toLowerCase();
+      if (!tokens.every((tok) => pathL.includes(tok))) continue;
+      let rank = 5;
+      if (nameL === q) rank = 0;
+      else if (nameL.startsWith(q)) rank = 1;
+      else if (nameL.split(/[\s\-/&]+/).some((w) => w.startsWith(q))) rank = 2;
+      else if (nameL.includes(q)) rank = 3;
+      else if (tokens.every((tok) => nameL.includes(tok))) rank = 4;
+      const sameSub = curSubId && e.subId === curSubId ? 0 : 1;
+      ranked.push({ entry: e, rank, sameSub, idx: i });
+    }
+    ranked.sort((a, b) => a.rank - b.rank || a.sameSub - b.sameSub || a.idx - b.idx);
+    return [{ label: '', items: ranked.map((r) => r.entry) }];
+  }
+
+  function updateTxBudgetComboActiveUI() {
+    const menu = $('txBudgetItemMenu');
+    if (!menu) return;
+    const opts = menu.querySelectorAll('button[data-combo-idx]');
+    opts.forEach((btn) => {
+      const active = Number(btn.dataset.comboIdx) === txBudgetComboActiveIdx;
+      btn.classList.toggle('is-active', active);
+      if (active && typeof btn.scrollIntoView === 'function') {
+        btn.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
+  function renderTxBudgetComboMenu(rawQuery = '') {
+    const menu = $('txBudgetItemMenu');
+    if (!menu) return;
+    const sections = getFilteredTxBudgetComboSections(rawQuery);
+    const flat = [];
+    for (const sec of sections) flat.push(...sec.items);
+    txBudgetComboItems = flat;
+
+    const selectedId = $('txBudgetItem').value || '';
+    if (!flat.length) {
+      txBudgetComboActiveIdx = -1;
+      menu.innerHTML = '<div class="budget-combo-empty">No matching budget items</div>';
       return;
     }
-    el.disabled = false;
-    setSelectOptions(el, items.map((b) => ({ value: b.id, label: b.name })), {
-      emptyLabel: 'None',
-      value: selectedBudgetId || (items.length === 1 ? items[0].id : '')
-    });
-    updateTxBudgetAccountHint();
+
+    if (String(rawQuery || '').trim()) {
+      txBudgetComboActiveIdx = 0;
+    } else {
+      const selIdx = selectedId ? flat.findIndex((e) => e.id === selectedId) : -1;
+      txBudgetComboActiveIdx = selIdx;
+    }
+
+    let flatIdx = 0;
+    const parts = [];
+    for (const sec of sections) {
+      if (!sec.items.length) continue;
+      if (sec.label) {
+        parts.push(`<div class="budget-combo-group-label">${escapeHtml(sec.label)}</div>`);
+      }
+      for (const e of sec.items) {
+        const isSelected = e.id === selectedId;
+        const isActive = flatIdx === txBudgetComboActiveIdx;
+        const accHtml = e.accountName
+          ? `<span class="budget-combo-option-acc"${accountTintStyleAttr(e.accountColor)}>${escapeHtml(e.accountName)}</span>`
+          : '';
+        parts.push(`
+          <button
+            type="button"
+            class="budget-combo-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
+            role="option"
+            aria-selected="${isSelected}"
+            data-budget-id="${escapeHtml(e.id)}"
+            data-combo-idx="${flatIdx}"
+          >
+            <span class="budget-combo-option-main">
+              <span class="budget-combo-option-name">${escapeHtml(e.name)}</span>
+              <span class="budget-combo-option-path">${escapeHtml(e.catName)} › ${escapeHtml(e.subName)}</span>
+            </span>
+            ${accHtml}
+          </button>
+        `);
+        flatIdx++;
+      }
+    }
+    menu.innerHTML = parts.join('');
+  }
+
+  function openTxBudgetCombo({ useInputValue = false } = {}) {
+    if (!CPL.state.budgets.length) return;
+    txBudgetComboOpen = true;
+    const searchEl = $('txBudgetItemSearch');
+    const menu = $('txBudgetItemMenu');
+    const q = useInputValue && searchEl ? searchEl.value : '';
+    renderTxBudgetComboMenu(q);
+    if (menu) menu.hidden = false;
+    if (searchEl) searchEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function selectTxBudgetItem(budgetId, { closeMenu = true } = {}) {
+    const { idx } = CPL;
+    const bud = budgetId ? idx.budgetsById.get(budgetId) : null;
+    if (!bud) {
+      $('txBudgetItem').value = '';
+      txBudgetComboDirty = false;
+      syncTxBudgetComboInput();
+      if (closeMenu) closeTxBudgetCombo({ commit: false });
+      return;
+    }
+    const sub = idx.subcategoriesById.get(bud.subcategoryId);
+    const catId = sub ? sub.categoryId : '';
+    $('txCategory').value = catId;
+    populateFormSubcategorySelect(catId, bud.subcategoryId, bud.id);
+    if (closeMenu) closeTxBudgetCombo({ commit: false });
+  }
+
+  function commitTxBudgetComboTypedMatch() {
+    if (!txBudgetComboDirty) return;
+    const searchEl = $('txBudgetItemSearch');
+    const raw = String(searchEl?.value || '').trim();
+    if (!raw) {
+      $('txBudgetItem').value = '';
+      txBudgetComboDirty = false;
+      syncTxBudgetComboInput();
+      return;
+    }
+    const q = raw.toLowerCase();
+    const exact = CPL.state.budgets.filter((b) => b.name.trim().toLowerCase() === q);
+    if (exact.length === 1) {
+      selectTxBudgetItem(exact[0].id, { closeMenu: false });
+      return;
+    }
+    if (exact.length > 1) {
+      const curSubId = $('txSubcategory').disabled ? '' : ($('txSubcategory').value || '');
+      const inSub = curSubId ? exact.find((b) => b.subcategoryId === curSubId) : null;
+      if (inSub) {
+        selectTxBudgetItem(inSub.id, { closeMenu: false });
+        return;
+      }
+    }
+    txBudgetComboDirty = false;
+    syncTxBudgetComboInput();
+  }
+
+  function closeTxBudgetCombo({ commit = false } = {}) {
+    if (commit) commitTxBudgetComboTypedMatch();
+    txBudgetComboOpen = false;
+    txBudgetComboDirty = false;
+    txBudgetComboItems = [];
+    txBudgetComboActiveIdx = -1;
+    const menu = $('txBudgetItemMenu');
+    if (menu) {
+      menu.hidden = true;
+      menu.innerHTML = '';
+    }
+    const searchEl = $('txBudgetItemSearch');
+    if (searchEl) searchEl.setAttribute('aria-expanded', 'false');
+    syncTxBudgetComboInput();
+  }
+
+  function populateFormBudgetItemSelect(subId, selectedBudgetId = '') {
+    const items = subId ? CPL.db.getBudgetsForSub(subId) : [];
+    let resolvedId = '';
+    if (selectedBudgetId && CPL.idx.budgetsById.has(selectedBudgetId)) {
+      const bud = CPL.idx.budgetsById.get(selectedBudgetId);
+      if (!subId || bud.subcategoryId === subId) resolvedId = bud.id;
+    } else if (subId && items.length === 1) {
+      resolvedId = items[0].id;
+    }
+    $('txBudgetItem').value = resolvedId;
+    txBudgetComboDirty = false;
+    syncTxBudgetComboInput();
   }
 
   function populateFormSubcategorySelect(catId, selectedSubId = '', selectedBudgetId = '') {
@@ -1224,12 +1458,24 @@
     const accOpts = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
     setSelectOptions($('txAccount'), accOpts, { value: accId || CPL.db.getDefaultAccountId() });
     setSelectOptions($('txCoveredByAccount'), accOpts, { emptyLabel: 'None', value: coveredByAccId || '' });
+
+    let resolvedCatId = catId;
+    let resolvedSubId = subId;
+    if (budgetId && (!resolvedCatId || !resolvedSubId)) {
+      const bud = CPL.idx.budgetsById.get(budgetId);
+      const sub = bud ? CPL.idx.subcategoriesById.get(bud.subcategoryId) : null;
+      if (sub) {
+        resolvedSubId = resolvedSubId || sub.id;
+        resolvedCatId = resolvedCatId || sub.categoryId;
+      }
+    }
+
     const chosenCat = setSelectOptions(
       $('txCategory'),
       CPL.state.categories.map((c) => ({ value: c.id, label: c.name })),
-      { emptyLabel: 'Uncategorized', value: catId }
+      { emptyLabel: 'Uncategorized', value: resolvedCatId }
     );
-    populateFormSubcategorySelect(chosenCat, subId, budgetId);
+    populateFormSubcategorySelect(chosenCat, resolvedSubId, budgetId);
   }
 
   function resetDeleteConfirm() {
@@ -1243,6 +1489,7 @@
     renderVendorDatalist();
     $('formCurrencyPrefix').textContent = CPL.state.settings.currency || '$';
     resetDeleteConfirm();
+    closeTxBudgetCombo({ commit: false });
 
     if (tx) {
       CPL.state.editingTxId = tx.id;
@@ -1287,6 +1534,8 @@
       return;
     }
 
+    closeTxBudgetCombo({ commit: true });
+
     const existing = state.editingTxId ? idx.txById.get(state.editingTxId) : null;
     const rec = {
       id: existing ? existing.id : generateId('tx'),
@@ -1300,7 +1549,7 @@
       coveredDate: $('txCoveredDate').value || '',
       categoryId: $('txCategory').value,
       subcategoryId: $('txSubcategory').disabled ? '' : $('txSubcategory').value,
-      budgetId: $('txBudgetItem').disabled ? '' : $('txBudgetItem').value,
+      budgetId: $('txBudgetItem').value || '',
       notes: $('txNotes').value.trim(),
       highlighted: Boolean($('txHighlighted').checked),
       transferOnly: Boolean($('txTransferOnly').checked),
@@ -2089,15 +2338,127 @@
   }
 
   function bindTransactionEvents() {
-    bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], resetDeleteConfirm);
+    bindDialog($('txDialog'), ['closeTxModalBtn', 'cancelTxBtn'], () => {
+      closeTxBudgetCombo({ commit: false });
+      resetDeleteConfirm();
+    });
     bindDialog($('bulkDialog'), ['closeBulkModalBtn', 'cancelBulkBtn']);
 
     $('typeExpenseBtn').addEventListener('click', () => setFormType('expense'));
     $('typeIncomeBtn').addEventListener('click', () => setFormType('income'));
-    $('txCategory').addEventListener('change', (e) => populateFormSubcategorySelect(e.target.value, '', ''));
-    $('txSubcategory').addEventListener('change', (e) => populateFormBudgetItemSelect(e.target.value, ''));
-    $('txBudgetItem').addEventListener('change', updateTxBudgetAccountHint);
+    $('txCategory').addEventListener('change', (e) => {
+      closeTxBudgetCombo({ commit: false });
+      populateFormSubcategorySelect(e.target.value, '', '');
+    });
+    $('txSubcategory').addEventListener('change', (e) => {
+      closeTxBudgetCombo({ commit: false });
+      populateFormBudgetItemSelect(e.target.value, '');
+    });
     $('txAccount').addEventListener('change', updateTxBudgetAccountHint);
+
+    const budgetSearch = $('txBudgetItemSearch');
+    const budgetMenu = $('txBudgetItemMenu');
+    const budgetCombo = $('txBudgetCombo');
+
+    budgetSearch.addEventListener('focus', () => {
+      if (!txBudgetComboOpen) {
+        txBudgetComboDirty = false;
+        if (budgetSearch.value && typeof budgetSearch.select === 'function') budgetSearch.select();
+        openTxBudgetCombo({ useInputValue: false });
+      }
+    });
+    budgetSearch.addEventListener('click', () => {
+      if (!txBudgetComboOpen) {
+        txBudgetComboDirty = false;
+        openTxBudgetCombo({ useInputValue: false });
+      }
+    });
+    budgetSearch.addEventListener('input', (e) => {
+      txBudgetComboDirty = true;
+      const val = e.target.value;
+      if (!val.trim()) {
+        $('txBudgetItem').value = '';
+        $('txBudgetItemClearBtn').hidden = true;
+        updateTxBudgetAccountHint();
+      } else {
+        $('txBudgetItemClearBtn').hidden = false;
+      }
+      openTxBudgetCombo({ useInputValue: true });
+    });
+    budgetSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!txBudgetComboOpen) {
+          openTxBudgetCombo({ useInputValue: txBudgetComboDirty });
+          return;
+        }
+        if (txBudgetComboItems.length) {
+          txBudgetComboActiveIdx = (txBudgetComboActiveIdx + 1) % txBudgetComboItems.length;
+          updateTxBudgetComboActiveUI();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!txBudgetComboOpen) {
+          openTxBudgetCombo({ useInputValue: txBudgetComboDirty });
+          return;
+        }
+        if (txBudgetComboItems.length) {
+          txBudgetComboActiveIdx = txBudgetComboActiveIdx <= 0 ? txBudgetComboItems.length - 1 : txBudgetComboActiveIdx - 1;
+          updateTxBudgetComboActiveUI();
+        }
+      } else if (e.key === 'Enter') {
+        if (txBudgetComboOpen && txBudgetComboItems.length) {
+          e.preventDefault();
+          const chosen = txBudgetComboItems[txBudgetComboActiveIdx >= 0 ? txBudgetComboActiveIdx : 0];
+          if (chosen) selectTxBudgetItem(chosen.id);
+        }
+      } else if (e.key === 'Escape') {
+        if (txBudgetComboOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeTxBudgetCombo({ commit: false });
+        }
+      } else if (e.key === 'Tab') {
+        if (txBudgetComboOpen) closeTxBudgetCombo({ commit: true });
+      }
+    });
+    budgetMenu.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.budget-combo-option')) e.preventDefault();
+    });
+    budgetMenu.addEventListener('click', (e) => {
+      const opt = e.target.closest('button[data-budget-id]');
+      if (!opt) return;
+      selectTxBudgetItem(opt.dataset.budgetId);
+    });
+    $('txBudgetItemClearBtn').addEventListener('mousedown', (e) => e.preventDefault());
+    $('txBudgetItemClearBtn').addEventListener('click', () => {
+      $('txBudgetItem').value = '';
+      txBudgetComboDirty = false;
+      syncTxBudgetComboInput();
+      budgetSearch.focus({ preventScroll: true });
+      openTxBudgetCombo({ useInputValue: false });
+    });
+    $('txBudgetItemToggleBtn').addEventListener('mousedown', (e) => e.preventDefault());
+    $('txBudgetItemToggleBtn').addEventListener('click', () => {
+      if (txBudgetComboOpen) {
+        closeTxBudgetCombo({ commit: true });
+      } else {
+        txBudgetComboDirty = false;
+        budgetSearch.focus({ preventScroll: true });
+        openTxBudgetCombo({ useInputValue: false });
+      }
+    });
+    budgetCombo.addEventListener('focusout', (e) => {
+      if (txBudgetComboOpen && e.relatedTarget && !budgetCombo.contains(e.relatedTarget)) {
+        closeTxBudgetCombo({ commit: true });
+      }
+    });
+    $('txDialog').addEventListener('pointerdown', (e) => {
+      if (txBudgetComboOpen && !budgetCombo.contains(e.target)) {
+        closeTxBudgetCombo({ commit: true });
+      }
+    });
+
     $('txForm').addEventListener('submit', handleSaveTx);
     $('deleteTxBtn').addEventListener('click', handleDeleteTx);
 
@@ -2618,6 +2979,7 @@
     renderManageAccounts,
     renderManageVendors,
     openTxModal,
+    selectTxBudgetItem,
     updateTxBudgetAccountHint,
     renderAll,
     switchView,
