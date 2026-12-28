@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.21.1';
+  const APP_VERSION = '2.21.2';
   const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 1;
@@ -420,7 +420,33 @@
     return document.documentElement?.scrollTop || document.body?.scrollTop || 0;
   }
 
-  // Restores vertical scroll accurately even when content-visibility:auto groups sit above targetY
+  // Stamps exact measured heights onto newly-rendered content-visibility:auto groups while visible,
+  // preventing off-screen date/category groups above scrollY from collapsing to fallback size on Save/Tab switch
+  function lockIntrinsicHeights(mainWrap) {
+    if (!mainWrap || typeof mainWrap.querySelectorAll !== 'function') return;
+    const groups = mainWrap.querySelectorAll('.tx-date-group, .budget-group');
+    if (!groups.length) return;
+    const heights = [];
+    for (const el of groups) {
+      const h = typeof el.getBoundingClientRect === 'function'
+        ? el.getBoundingClientRect().height
+        : (el.offsetHeight || 0);
+      heights.push(h);
+    }
+    for (let i = 0; i < groups.length; i++) {
+      const h = Math.ceil(heights[i]);
+      if (h > 0 && groups[i].style) {
+        const val = `auto ${h}px`;
+        if (typeof groups[i].style.setProperty === 'function') {
+          groups[i].style.setProperty('contain-intrinsic-size', val);
+        } else {
+          groups[i].style.containIntrinsicSize = val;
+        }
+      }
+    }
+  }
+
+  // Restores vertical scroll accurately even when newly-rendered content-visibility:auto groups sit above targetY
   function restoreScrollPosition(targetY) {
     if (scrollRestoreRafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(scrollRestoreRafId);
@@ -429,12 +455,14 @@
     const y = Math.max(0, Number(targetY) || 0);
     const mainWrap = typeof document.querySelector === 'function' ? document.querySelector('.main-wrap') : null;
     if (mainWrap) mainWrap.classList.toggle('is-restoring-scroll', y > 0);
+    if (mainWrap && y > 0) lockIntrinsicHeights(mainWrap);
     if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
     if (mainWrap && y > 0) {
       if (typeof requestAnimationFrame === 'function') {
         scrollRestoreRafId = requestAnimationFrame(() => {
           scrollRestoreRafId = null;
           mainWrap.classList.remove('is-restoring-scroll');
+          if (typeof window.scrollTo === 'function') window.scrollTo(0, y);
         });
       } else {
         mainWrap.classList.remove('is-restoring-scroll');
@@ -487,6 +515,10 @@
   function closeDialog(dialogEl, { restoreScroll = true } = {}) {
     if (!dialogEl) return;
     const wasTracked = openModalDialogs.delete(dialogEl);
+    const active = document.activeElement;
+    if (active && typeof active.blur === 'function' && typeof dialogEl.contains === 'function' && dialogEl.contains(active)) {
+      active.blur();
+    }
     if (dialogEl.open && typeof dialogEl.close === 'function') dialogEl.close();
     if (wasTracked && openModalDialogs.size === 0) {
       unlockBackgroundScroll({ restoreScroll });

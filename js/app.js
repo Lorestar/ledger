@@ -2691,9 +2691,11 @@
     $('txListContainer').addEventListener('click', (e) => {
       const pageBtn = e.target.closest('button[data-tx-page]');
       if (pageBtn) {
+        const savedY = getPageScrollY();
         CPL.state.txVisibleLimit =
           pageBtn.dataset.txPage === 'all' ? CPL.state.transactions.length : CPL.state.txVisibleLimit + PAGE_SIZE;
         renderTransactions();
+        if (savedY > 0) restoreScrollPosition(savedY);
         return;
       }
       const emptyBtn = e.target.closest('button[data-empty-action]');

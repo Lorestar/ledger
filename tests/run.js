@@ -1515,6 +1515,43 @@ async function run() {
   assert.ok(swSrc.includes('if (isNav) return caches.match(\'./index.html\')'), 'sw.js must restrict index.html fallback to navigation requests');
   console.log('✓ v2.21.1 review fixes, month-only prev balance, sanitizers, CSV/JSON dedup & a11y passed');
 
+  // 4u. Saving an edited transaction preserves exact scroll position without content-visibility jump
+  CPL.utils.closeDialog(elements.manageDialog, { restoreScroll: false });
+  CPL.app.switchView('transactions', { resetScroll: true });
+  const editTargetTx = CPL.state.transactions[0];
+  assert.ok(editTargetTx, 'Expected at least one transaction to edit');
+
+  // Simulate two rendered .tx-date-group blocks above the viewport with tall real heights (245px & 190px)
+  const fakeGroup1 = { style: {}, getBoundingClientRect: () => ({ height: 244.4 }) };
+  const fakeGroup2 = { style: {}, getBoundingClientRect: () => ({ height: 190 }) };
+  const origMainQsa = mainWrap.querySelectorAll;
+  mainWrap.querySelectorAll = (sel) => (sel.includes('.tx-date-group') ? [fakeGroup1, fakeGroup2] : []);
+
+  let blurredBeforeClose = false;
+  const fakeSaveBtn = { blur() { blurredBeforeClose = true; } };
+  elements.txDialog.contains = (el) => el === fakeSaveBtn;
+
+  sandbox.scrollY = 1850;
+  CPL.app.openTxModal(editTargetTx);
+  assert.strictEqual(bodyEl.style.top, '-1850px');
+  sandbox.scrollY = 0; // Browser reports 0 while body is position:fixed
+  sandbox.document.activeElement = fakeSaveBtn;
+  elements.txDescription.value = 'Edited without scroll jump';
+  for (const fn of elements.txForm.listeners.submit || []) {
+    await fn({ preventDefault() {} });
+  }
+  assert.strictEqual(blurredBeforeClose, true, 'Active control inside txDialog should blur before closing');
+  assert.strictEqual(fakeGroup1.style.containIntrinsicSize, 'auto 245px', 'Off-screen date group 1 must lock exact measured intrinsic height');
+  assert.strictEqual(fakeGroup2.style.containIntrinsicSize, 'auto 190px', 'Off-screen date group 2 must lock exact measured intrinsic height');
+  assert.strictEqual(sandbox.scrollY, 1850, 'Saving edited transaction must restore exact scrollY immediately');
+  // Simulate a browser focus/keyboard nudge before next frame commits
+  sandbox.scrollY = 0;
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(!mainWrap.classList.contains('is-restoring-scroll'), 'is-restoring-scroll should clear after frame');
+  assert.strictEqual(sandbox.scrollY, 1850, 'Scroll position must stay locked at 1850 after frame commits');
+  mainWrap.querySelectorAll = origMainQsa;
+  console.log('✓ Edit Transaction Save scroll stability (intrinsic height lock + rAF confirm) passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 
