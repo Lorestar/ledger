@@ -43,6 +43,9 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  // UTF-8 Byte Order Mark so Microsoft Excel opens exported CSVs as UTF-8 (preserving emojis & Unicode)
+  const UTF8_BOM = '\uFEFF';
+
   // Prefixes risky spreadsheet formula prefixes (=, +, -, @) with a single quote
   function csvEscape(val, { safeText = false } = {}) {
     let s = String(val ?? '');
@@ -76,7 +79,7 @@
         ].join(',')
       );
     }
-    return lines.join('\r\n');
+    return UTF8_BOM + lines.join('\r\n');
   }
 
   function exportTransactionsCSV(rows) {
@@ -84,7 +87,7 @@
     showToast(`Exported ${rows.length} transaction${rows.length === 1 ? '' : 's'} to CSV`);
   }
 
-  function exportBudgetsCSV(ym) {
+  function buildBudgetsCSV(ym) {
     const targetYm = ym || CPL.state.budgetMonth || currentMonthISO();
     const snap = CPL.budget.computeBudgetSnapshot(targetYm);
     const headers = [
@@ -122,7 +125,12 @@
         ].join(',')
       );
     }
-    triggerDownload(`clear-path-budgets-${targetYm}.csv`, lines.join('\r\n'), 'text/csv;charset=utf-8');
+    return UTF8_BOM + lines.join('\r\n');
+  }
+
+  function exportBudgetsCSV(ym) {
+    const targetYm = ym || CPL.state.budgetMonth || currentMonthISO();
+    triggerDownload(`clear-path-budgets-${targetYm}.csv`, buildBudgetsCSV(targetYm), 'text/csv;charset=utf-8');
     showToast(`Exported ${targetYm} budgets to CSV`);
   }
 
@@ -813,7 +821,8 @@
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = parseTransactionsCSV(String(reader.result));
+        const rawText = String(reader.result);
+        const parsed = parseTransactionsCSV(rawText);
         const { unique, duplicates } = detectCsvDuplicates(parsed.transactions, CPL.state.transactions);
         parsed.unique = unique;
         parsed.duplicates = duplicates;
@@ -821,8 +830,11 @@
 
         const range = parsed.minDate && parsed.maxDate ? ` (${parsed.minDate} to ${parsed.maxDate})` : '';
         const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+        const encodingNote = rawText.includes('\uFFFD')
+          ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
+          : '';
         $('importPreviewText').textContent =
-          `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
+          `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote}${encodingNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
         $('importReplaceBtn').textContent = 'Replace transactions';
 
         const dupBox = $('importDupBox');
@@ -862,15 +874,19 @@
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = parseBudgetsCSV(String(reader.result));
+        const rawText = String(reader.result);
+        const parsed = parseBudgetsCSV(rawText);
         if (!$('manageDialog').open) {
           CPL.app.openManageModal('data');
         }
         resetImportDupUI();
         CPL.state.pendingImport = { kind: 'budget-csv', data: parsed };
         const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+        const encodingNote = rawText.includes('\uFFFD')
+          ? ' Note: non-UTF-8 characters detected — re-save as "CSV UTF-8" in Excel to preserve emojis.'
+          : '';
         $('importPreviewText').textContent =
-          `Budgets CSV ready (${parsed.targetYm}): ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote} Your transactions, accounts & settings are preserved.`;
+          `Budgets CSV ready (${parsed.targetYm}): ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote}${encodingNote} Your transactions, accounts & settings are preserved.`;
         $('importMergeBtn').textContent = 'Update & add budgets';
         $('importReplaceBtn').textContent = 'Replace all budgets';
         const box = $('importModeBox');
@@ -1009,6 +1025,7 @@
 
   CPL.csv = {
     buildTransactionsCSV,
+    buildBudgetsCSV,
     exportTransactionsCSV,
     exportBudgetsCSV,
     exportJSON,

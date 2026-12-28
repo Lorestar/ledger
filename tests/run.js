@@ -1040,7 +1040,8 @@ async function run() {
     })
   ];
   const csvOut = CPL.csv.buildTransactionsCSV(exportRows);
-  const csvOutLines = csvOut.split('\r\n');
+  assert.ok(csvOut.startsWith('\uFEFF'), 'Transactions CSV export must start with UTF-8 BOM for Excel emoji support');
+  const csvOutLines = csvOut.slice(1).split('\r\n');
   assert.strictEqual(
     csvOutLines[0],
     'Date,Signed Amount,Description,Vendor,Bank Account,Covered By Account,Covered Date,Budget Item,Transfer Only,Highlighted,Notes',
@@ -1117,7 +1118,39 @@ async function run() {
   const linkedMovedTx = CPL.idx.txById.get('tx_move_csv');
   assert.strictEqual(linkedMovedTx.subcategoryId, movedBud.subcategoryId, 'Linked tx Sub-category must sync with moved Budget Item');
   assert.strictEqual(CPL.db.getCategoryName(linkedMovedTx.categoryId), 'Bills', 'Linked tx Category must sync with moved Budget Item');
-  console.log('✓ Streamlined Transactions CSV (Signed Amount + unique Budget Item) & global Budget Item uniqueness passed');
+
+  // UTF-8 BOM & Emoji round-trip for both Budgets CSV and Transactions CSV
+  const emojiBudCsvIn = '\uFEFFCategory,Sub-category,Budget Item,Allocation Value,Description\r\n🏠 Home,⚡ Utilities,🛒 Food & Coffee ☕,300,Family 👨‍👩‍👧 groceries';
+  const parsedEmojiBud = CPL.csv.parseBudgetsCSV(emojiBudCsvIn);
+  CPL.csv.applyBudgetCsvImport(parsedEmojiBud, 'merge');
+  CPL.db.rebuildIndexes();
+  const emojiBud = CPL.db.getBudgetByName('🛒 Food & Coffee ☕');
+  assert.ok(emojiBud, 'Budgets CSV import must preserve emojis in unique Budget Item names');
+  assert.strictEqual(emojiBud.description, 'Family 👨‍👩‍👧 groceries');
+  const exportedBudCsv = CPL.csv.buildBudgetsCSV('2026-12');
+  assert.ok(exportedBudCsv.startsWith('\uFEFF'), 'Budgets CSV export must start with UTF-8 BOM for Excel');
+  assert.ok(exportedBudCsv.includes('🏠 Home,⚡ Utilities,🛒 Food & Coffee ☕'), 'Budgets CSV export must preserve emojis');
+
+  const emojiTxCsvOut = CPL.csv.buildTransactionsCSV([
+    CPL.db.sanitizeTransaction({
+      id: 'tx_emoji_1', date: '2026-12-27', type: 'expense', amountCents: 4250,
+      description: 'Weekly shop 🛒', vendor: 'Market 🍎', accountId: cAcc1.id,
+      budgetId: emojiBud.id, notes: 'Receipt 📸'
+    })
+  ]);
+  const parsedEmojiTx = CPL.csv.parseTransactionsCSV(emojiTxCsvOut);
+  assert.strictEqual(parsedEmojiTx.transactions[0].description, 'Weekly shop 🛒');
+  assert.strictEqual(parsedEmojiTx.transactions[0].vendor, 'Market 🍎');
+  assert.strictEqual(parsedEmojiTx.transactions[0].notes, 'Receipt 📸');
+  assert.strictEqual(parsedEmojiTx.transactions[0].budgetId, emojiBud.id, 'Emoji Budget Item must resolve cleanly on import');
+  assert.strictEqual(CPL.db.getCategoryName(parsedEmojiTx.transactions[0].categoryId), '🏠 Home');
+
+  // Non-UTF-8 replacement character warning on CSV import preview
+  CPL.csv.handleCsvImportSelected({
+    target: { files: [{ text: 'Date,Signed Amount,Description\n2026-12-27,-10.00,Bad char \uFFFD' }], value: 'bad.csv' }
+  });
+  assert.ok(elements.importPreviewText.textContent.includes('CSV UTF-8'), 'Should warn when non-UTF-8 replacement chars appear');
+  console.log('✓ Streamlined Transactions CSV (UTF-8 BOM + emojis + Signed Amount + unique Budget Item) & global uniqueness passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }
