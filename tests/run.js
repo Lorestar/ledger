@@ -1711,6 +1711,52 @@ async function run() {
   assert.ok(avatarCss.includes('.tx-list.density-compact .tx-avatar { width: 26px; height: 26px; border-width: 2px; font-size: 0.86rem; }'), 'Compact vendor circle must scale border & letter cleanly');
   console.log('✓ Multi-select Category/Sub-category/Budget Item autofill filters & bolder vendor circle passed');
 
+  // 4x. Budget item spent history = net for the month (expenses minus income), still excluding transfer-only
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.settings.currency = '$';
+  CPL.state.settings.budgetViewMode = 'descriptions';
+  // mfBudA1 has allocCents = 40000 ($400/mo), mfBudA2 has allocCents = 15000 ($150/mo)
+  CPL.state.transactions = [
+    // Dec (m0): $450 expense - $100 non-transfer refund = $350 net spent (88%, NOT over $400 budget);
+    // plus $200 transfer-only income & $200 transfer-only expense which must both be ignored!
+    CPL.db.sanitizeTransaction({ id: 'tx_net_1', date: '2026-12-05', type: 'expense', amountCents: 45000, description: 'Big shop', accountId: cAcc1.id, budgetId: mfBudA1.id, transferOnly: false }),
+    CPL.db.sanitizeTransaction({ id: 'tx_net_2', date: '2026-12-08', type: 'income', amountCents: 10000, description: 'Split refund', accountId: cAcc1.id, budgetId: mfBudA1.id, transferOnly: false }),
+    CPL.db.sanitizeTransaction({ id: 'tx_net_3', date: '2026-12-10', type: 'income', amountCents: 20000, description: 'Transfer in', accountId: cAcc1.id, budgetId: mfBudA1.id, transferOnly: true }),
+    CPL.db.sanitizeTransaction({ id: 'tx_net_4', date: '2026-12-11', type: 'expense', amountCents: 20000, description: 'Transfer out', accountId: cAcc1.id, budgetId: mfBudA1.id, transferOnly: true }),
+    // Nov (m1): $20 expense - $50 refund = -$30 net spent (-8%, bar width 0%, NOT over budget)
+    CPL.db.sanitizeTransaction({ id: 'tx_net_5', date: '2026-11-12', type: 'expense', amountCents: 2000, description: 'Snacks', accountId: cAcc1.id, budgetId: mfBudA1.id, transferOnly: false }),
+    CPL.db.sanitizeTransaction({ id: 'tx_net_6', date: '2026-11-15', type: 'income', amountCents: 5000, description: 'Rebate', accountId: cAcc1.id, budgetId: mfBudA1.id, transferOnly: false }),
+    // mfBudA2 Dec: $50 expense - $50 full refund = $0 net across all 3 months -> collapses to $0 pill
+    CPL.db.sanitizeTransaction({ id: 'tx_net_7', date: '2026-12-03', type: 'expense', amountCents: 5000, description: 'Order', accountId: cAcc1.id, budgetId: mfBudA2.id, transferOnly: false }),
+    CPL.db.sanitizeTransaction({ id: 'tx_net_8', date: '2026-12-04', type: 'income', amountCents: 5000, description: 'Full refund', accountId: cAcc1.id, budgetId: mfBudA2.id, transferOnly: false })
+  ];
+  CPL.db.rebuildIndexes();
+  const netSnap = CPL.budget.computeBudgetSnapshot('2026-12');
+  const netB1 = netSnap.bucketsById.get(mfBudA1.id);
+  const netB2 = netSnap.bucketsById.get(mfBudA2.id);
+
+  assert.strictEqual(netB1.spendHistory[0].spentCents, 0, 'Oct net spent should be 0');
+  assert.strictEqual(netB1.spendHistory[1].spentCents, -3000, 'Nov net spent should be -$30 (2000 - 5000)');
+  assert.strictEqual(netB1.spendHistory[1].pct, -7, 'Nov net pct should be -7%');
+  assert.strictEqual(netB1.spendHistory[1].overBudget, false, 'Negative net spend must not be overBudget');
+  assert.strictEqual(netB1.spendHistory[2].spentCents, 35000, 'Dec net spent should be $350 (45000 - 10000, ignoring transferOnly)');
+  assert.strictEqual(netB1.spendHistory[2].pct, 88, 'Dec net pct should be 88%');
+  assert.strictEqual(netB1.spendHistory[2].overBudget, false, 'Dec net spent $350 <= $400 budget so not overBudget');
+  assert.strictEqual(netB2.spendHistory[2].spentCents, 0, 'Fully refunded month nets to $0');
+
+  CPL.budget.renderBudgetList();
+  const netHtml = elements.budgetListContainer.innerHTML;
+  const b1Idx = netHtml.indexOf(`data-budget-id="${mfBudA1.id}"`);
+  const b2Idx = netHtml.indexOf(`data-budget-id="${mfBudA2.id}"`);
+  const b1Row = netHtml.slice(b1Idx, netHtml.indexOf('</button>', b1Idx));
+  const b2Row = netHtml.slice(b2Idx, netHtml.indexOf('</button>', b2Idx));
+  assert.ok(b1Row.includes('-$30.00'), 'Negative net month should display -$30.00');
+  assert.ok(b1Row.includes('(-7%)'), 'Negative net month should display (-7%)');
+  assert.ok(b1Row.includes('style="width:0%"'), 'Negative net month mini bar must clamp to 0% width');
+  assert.ok(b1Row.includes('$350.00'), 'Dec net spent should display $350.00');
+  assert.ok(b2Row.includes('spend-zero-pill'), 'Budget item whose net spend is $0 across all 3 months should show zero-spend pill');
+  console.log('✓ Budget item net spent (expenses + income, excl. transfers) passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

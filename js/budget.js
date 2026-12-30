@@ -256,10 +256,11 @@
         }
       }
 
-      // 3-month spend stats: expense transactions only, excluding transfer-only transactions
-      if (targetBudgetId && t.type === 'expense' && !t.transferOnly) {
+      // 3-month spend stats: net spent (expenses minus income), excluding transfer-only transactions
+      if (targetBudgetId && !t.transferOnly) {
+        const spendDelta = t.type === 'income' ? -cents : cents;
         const map = txYm === m0 ? spendByBudgetM0 : txYm === m1 ? spendByBudgetM1 : spendByBudgetM2;
-        map.set(targetBudgetId, (map.get(targetBudgetId) || 0) + cents);
+        map.set(targetBudgetId, (map.get(targetBudgetId) || 0) + spendDelta);
       }
     }
 
@@ -1304,7 +1305,7 @@
         overBudget: calcCents > 0 && h.spentCents > calcCents
       }));
       spendBox.hidden = false;
-      spendBox.innerHTML = formatSpendHistoryHtml(liveHistory, 'Spent (excl. transfers):');
+      spendBox.innerHTML = formatSpendHistoryHtml(liveHistory, 'Spent (net, excl. transfers):');
     } else {
       spendBox.hidden = true;
       spendBox.innerHTML = '';
