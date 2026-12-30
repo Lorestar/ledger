@@ -2550,7 +2550,7 @@ body.density-compact .budget-account-tile {
 .spend-zero-pill {
   display: inline-flex;
   align-items: center;
-  align-self: flex-start;
+  align-self: center;
   margin-top: 2px;
   padding: 1px 7px;
   border-radius: 999px;
