@@ -1,9 +1,9 @@
 /*
   ============================================================================
-  CLEAR PATH LEDGER — 3-Level Budget Engine & UI (js/budget.js)
+  CLEAR PATH LEDGER — 4-Level Budget Engine & UI (js/budget.js)
   ============================================================================
   HOW THE ENGINE WORKS:
-    Hierarchy: Category -> Sub-category -> Budget Item (linked by IDs).
+    Hierarchy: Category -> Sub-category -> Budget Item -> Sub-budget Item (ID-linked).
     Each Budget Item belongs to a Bank Account (`accountId`) and uses one of
     3 allocation modes:
       1. 'fixed'         -> exact integer cents per Week (×365.25÷7÷12), Month, or Year (÷12)
@@ -315,8 +315,7 @@
             goal: null,
             subBudgets: [],
             hasSubBudgets: false,
-            hasHighlightedSubBudget: false,
-            soonestSubBudgetGoal: null
+            hasHighlightedSubBudget: false
           };
           buckets.push(bucket);
           subList.push(bucket);
@@ -421,13 +420,9 @@
       ];
 
       // Level-4 sub-budgets under this Budget Item (date-only goal & net spent only)
-      let soonestGoal = null;
       const rawSubs = db.getSubBudgetsForBudget(b.id);
       b.subBudgets = rawSubs.map((sb) => {
         const sbGoal = sb.goalDate ? computeBudgetGoal({ goalDate: sb.goalDate, ym }) : null;
-        if (sbGoal && (!soonestGoal || sbGoal.monthDiff < soonestGoal.monthDiff)) {
-          soonestGoal = sbGoal;
-        }
         const sM2 = spendBySubBudgetM2.get(sb.id) || 0;
         const sM1 = spendBySubBudgetM1.get(sb.id) || 0;
         const sM0 = spendBySubBudgetM0.get(sb.id) || 0;
@@ -454,7 +449,6 @@
       });
       b.hasSubBudgets = b.subBudgets.length > 0;
       b.hasHighlightedSubBudget = b.subBudgets.some((sb) => sb.highlighted);
-      b.soonestSubBudgetGoal = soonestGoal;
 
       totalPrevCents += b.prevCents;
       totalActivityCents += b.activityCents;
@@ -1222,9 +1216,12 @@
       if (visibleSubs.length > 0 && (isMinimal || isSubsCollapsed)) {
         const cntLabel = `${visibleSubs.length} sub-budget${visibleSubs.length === 1 ? '' : 's'}`;
         subSummaryHtml = `<span class="subbudget-summary-pill tabular">${escapeHtml(cntLabel)}</span>`;
-        if (b.soonestSubBudgetGoal && b.soonestSubBudgetGoal.urgency !== 'neutral') {
-          const sg = b.soonestSubBudgetGoal;
-          subSummaryHtml += `<span class="budget-goal-pill is-mini tabular goal-pill-${sg.urgency}" title="Soonest sub-budget due date">${escapeHtml(sg.dateLabel)}</span>`;
+        let soonestGoal = null;
+        for (const sb of visibleSubs) {
+          if (sb.goal && (!soonestGoal || sb.goal.monthDiff < soonestGoal.monthDiff)) soonestGoal = sb.goal;
+        }
+        if (soonestGoal && soonestGoal.urgency !== 'neutral') {
+          subSummaryHtml += `<span class="budget-goal-pill is-mini tabular goal-pill-${soonestGoal.urgency}" title="Soonest sub-budget due date">${escapeHtml(soonestGoal.dateLabel)}</span>`;
         }
       }
 

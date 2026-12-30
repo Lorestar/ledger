@@ -5,7 +5,7 @@
   CLEAN-SLATE RELATIONAL SCHEMA (IndexedDB v2 + localStorage Fallback):
 
   Instead of nesting everything inside one blob and linking transactions by
-  copied text names, all data lives in 7 flat, ID-indexed tables:
+  copied text names, all data lives in 8 flat, ID-indexed tables:
     1. accounts       -> { id, name, shortName, color, sortOrder }
     2. categories     -> { id, name, description, sortOrder }
     3. subcategories  -> { id, categoryId, name, description, sortOrder }
@@ -13,18 +13,20 @@
                            allocType, allocPeriod, allocCents, allocPct,
                            defaultPrevCents, goalDate, goalAmountCents,
                            goalMonthlySpendCents, highlighted, sortOrder }
-    5. months         -> { ym, incomeCents, prevBalancesCents: { [budgetId]: cents } }
-    6. transactions   -> { id, date, type, amountCents, description, vendor,
+    5. subbudgets     -> { id, budgetId, name, description, goalDate,
+                           highlighted, sortOrder }
+    6. months         -> { ym, incomeCents, prevBalancesCents: { [budgetId]: cents } }
+    7. transactions   -> { id, date, type, amountCents, description, vendor,
                            accountId, coveredByAccountId, coveredDate,
-                           categoryId, subcategoryId, budgetId, notes,
-                           highlighted, transferOnly, createdAt, updatedAt }
-    7. settings       -> { key, value }
+                           categoryId, subcategoryId, budgetId, subBudgetId,
+                           notes, highlighted, transferOnly, createdAt, updatedAt }
+    8. settings       -> { key, value }
 
   WHY THIS DESIGN IS SO MUCH CLEANER & FASTER:
-    - Renaming an Account, Category, Sub-category, or Budget Item updates ONE
-      single record (`record.name = newName`) — zero transaction rewrites!
+    - Renaming an Account, Category, Sub-category, Budget Item, or Sub-budget
+      updates ONE single record (`record.name = newName`) — zero transaction rewrites!
     - Every money field is stored in exact integer cents (no float drift).
-    - IndexedDB indexes on `date`, `accountId`, and `budgetId` keep queries tidy.
+    - IndexedDB indexes on `date`, `accountId`, `budgetId`, and `subBudgetId` keep queries tidy.
     - In-memory `Map` indexes (`CPL.idx`) give O(1) instant lookups across the UI.
   ============================================================================
 */
@@ -50,7 +52,7 @@
   // 1. Application State (Single Source of Truth)
   // -------------------------------------------------------------------------
   const state = {
-    activeView: 'transactions', // 'welcome' | 'transactions' | 'budgets' | 'data'
+    activeView: 'transactions', // 'welcome' | 'transactions' | 'budgets'
     viewScrollY: {}, // Independent saved scrollY per tab
     usingFallback: false,
     dataVersion: 0, // Bumped whenever relational tables change (invalidates memoized caches)
@@ -92,7 +94,6 @@
       dateTo: ''
     },
     txVisibleLimit: CPL.config.PAGE_SIZE,
-    rawExpanded: new Set(),
 
     // Modals & multi-select state
     editingTxId: null,
@@ -204,7 +205,7 @@
     }
     return acc.name || '';
   };
-  const getAccountColor = (id) => normalizeHexInput(idx.accountsById.get(id)?.color, { allowShort: true }) || '';
+  const getAccountColor = (id) => idx.accountsById.get(id)?.color || '';
   const getCategoryName = (id) => idx.categoriesById.get(id)?.name || '';
   const getSubcategoryName = (id) => idx.subcategoriesById.get(id)?.name || '';
   const getBudgetName = (id) => idx.budgetsById.get(id)?.name || '';
@@ -633,7 +634,7 @@
       amountCents,
       description: String(raw.description || '').trim(),
       vendor: String(raw.vendor || '').trim(),
-      accountId: String(raw.accountId || getDefaultAccountId()).trim(),
+      accountId: raw.accountId === undefined || raw.accountId === null ? getDefaultAccountId() : String(raw.accountId).trim(),
       coveredByAccountId: String(raw.coveredByAccountId || '').trim(),
       coveredDate: typeof raw.coveredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.coveredDate) ? raw.coveredDate : '',
       categoryId: String(raw.categoryId || '').trim(),
@@ -683,7 +684,6 @@
       txShowFullCategory: src.txShowFullCategory !== undefined ? Boolean(src.txShowFullCategory) : DEFAULT_SETTINGS.txShowFullCategory,
       useShortAccountNames: src.useShortAccountNames !== undefined ? Boolean(src.useShortAccountNames) : DEFAULT_SETTINGS.useShortAccountNames,
       searchAmounts: src.searchAmounts !== undefined ? Boolean(src.searchAmounts) : DEFAULT_SETTINGS.searchAmounts,
-      rawWrap: src.rawWrap !== undefined ? Boolean(src.rawWrap) : DEFAULT_SETTINGS.rawWrap,
       budgetViewMode: viewMode,
       budgetChartCollapsed: src.budgetChartCollapsed !== undefined ? Boolean(src.budgetChartCollapsed) : DEFAULT_SETTINGS.budgetChartCollapsed,
       budgetAccountsCollapsed: src.budgetAccountsCollapsed !== undefined ? Boolean(src.budgetAccountsCollapsed) : DEFAULT_SETTINGS.budgetAccountsCollapsed,
@@ -745,12 +745,7 @@
   function getVendorStyle(vendorName) {
     const key = normalizeVendorKey(vendorName);
     const saved = key && state.settings.vendorStyles ? state.settings.vendorStyles[key] : null;
-    if (!saved) return DEFAULT_VENDOR_STYLE;
-    return {
-      border: sanitizeHexColor(saved.border, DEFAULT_VENDOR_STYLE.border),
-      bg: sanitizeHexColor(saved.bg, DEFAULT_VENDOR_STYLE.bg),
-      text: sanitizeHexColor(saved.text, DEFAULT_VENDOR_STYLE.text)
-    };
+    return saved || DEFAULT_VENDOR_STYLE;
   }
 
   // Export onto window.CPL

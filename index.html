@@ -9,8 +9,8 @@
     index.html   — Semantic page structure, views, and popup dialogs (HTML)
     styles.css   — Light-mode design tokens, layout, and mobile styles (CSS)
     js/utils.js  — Shared namespace (window.CPL), integer-cents math, dates, DOM helpers
-    js/db.js     — Relational IndexedDB v2 (7 flat tables) + localStorage fallback + O(1) Maps
-    js/budget.js — 3-level two-pass budget engine (memoized), rollover & SVG donut/bar chart
+    js/db.js     — Relational IndexedDB v2 (8 flat tables) + localStorage fallback + O(1) Maps
+    js/budget.js — 4-level two-pass budget engine (memoized), rollover & SVG donut/bar chart
     js/csv.js    — RFC 4180 CSV parser/exporter & JSON backup import/export
     js/app.js    — View rendering (progressive pagination), modals, events & startup
     sw.js        — Service worker for offline PWA caching
@@ -26,7 +26,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; object-src 'none'; base-uri 'self';" />
-  <meta name="description" content="Lightweight, offline-first personal finance and 3-level budget ledger for Android and desktop browsers." />
+  <meta name="description" content="Lightweight, offline-first personal finance and 4-level budget ledger for Android and desktop browsers." />
   <meta name="theme-color" content="#ffffff" />
   <title>Clear Path Ledger</title>
   <link rel="manifest" href="./manifest.json" />
@@ -76,7 +76,6 @@
         <button type="button" class="nav-btn active" data-view="welcome" aria-current="page">Welcome</button>
         <button type="button" class="nav-btn" data-view="budgets">Budgets</button>
         <button type="button" class="nav-btn" data-view="transactions">Transactions</button>
-        <button type="button" class="nav-btn" data-view="data">Raw Data</button>
       </div>
     </nav>
   </header>
@@ -101,7 +100,7 @@
         </div>
         <div class="welcome-item">
           <h3>Transparent &amp; Portable</h3>
-          <p>Inspect your exact saved tables anytime in the <button type="button" id="welcomeGoDataBtn" class="link-btn">Raw Data</button> tab, or export to CSV and JSON backups under <strong>Settings</strong>.</p>
+          <p>Export or import Transactions, Budgets, and Month Balances as Excel-ready CSVs, or save a full JSON backup anytime under <strong>Settings</strong>.</p>
         </div>
         <div class="welcome-item">
           <h3>Works Offline</h3>
@@ -386,193 +385,6 @@
 
       <section id="budgetListContainer" class="budget-list" aria-label="Category budgets"></section>
     </div>
-
-    <!-- Raw Data View (transparent read-only view of everything saved in the browser database) -->
-    <div id="viewData" class="view-panel raw-nowrap" hidden>
-      <section class="data-header-card">
-        <div>
-          <h2 class="data-title">Raw Saved Data</h2>
-          <p class="hint-text data-subtitle">Direct read-only view of all 7 relational tables in local storage (<span id="rawStorageLabel" class="mono">IndexedDB</span>), matching JSON &amp; CSV exports.</p>
-        </div>
-        <div class="data-header-actions">
-          <div id="rawWrapControl" class="segmented-2 raw-wrap-control" role="group" aria-label="Line wrapping">
-            <button type="button" class="seg-btn active" data-raw-wrap="false" aria-pressed="true" title="Keep every row on a single line with horizontal scroll">Single line</button>
-            <button type="button" class="seg-btn" data-raw-wrap="true" aria-pressed="false" title="Wrap long text across multiple lines in wider columns">Wrap</button>
-          </div>
-          <div class="backup-actions">
-            <button type="button" id="dataExportCsvBtn" class="btn btn-sm">Export CSV</button>
-            <button type="button" id="dataExportJsonBtn" class="btn btn-primary btn-sm">Export JSON</button>
-          </div>
-        </div>
-      </section>
-
-      <section class="data-card">
-        <div class="data-card-header">
-          <h3>Transactions <span id="rawTxCount" class="count-pill tabular">0</span></h3>
-        </div>
-        <div class="data-table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Type</th>
-                <th class="num">Amount</th>
-                <th class="num">Signed</th>
-                <th class="col-wide">Description</th>
-                <th class="col-wide">Vendor</th>
-                <th>Bank Account</th>
-                <th>Covered By</th>
-                <th>Covered Date</th>
-                <th>Category</th>
-                <th>Sub-category</th>
-                <th>Budget Item</th>
-                <th>Sub-budget</th>
-                <th>Transfer</th>
-                <th>Flagged</th>
-                <th class="col-wider">Notes</th>
-                <th>ID</th>
-              </tr>
-            </thead>
-            <tbody id="rawTxTableBody"></tbody>
-          </table>
-        </div>
-        <div id="rawTxMoreBar" class="list-more-bar" hidden></div>
-      </section>
-
-      <section class="data-card">
-        <div class="data-card-header">
-          <h3>Budgets (Level 3 Items) <span id="rawBudgetCount" class="count-pill tabular">0</span></h3>
-        </div>
-        <div class="data-table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Category</th>
-                <th>Sub-category</th>
-                <th class="col-wide">Budget Item</th>
-                <th>Account</th>
-                <th>Mode</th>
-                <th class="num">Value</th>
-                <th class="num">Monthly</th>
-                <th class="num">% Inc</th>
-                <th class="num">Last Mo End</th>
-                <th class="num">Live</th>
-                <th>Goal Date</th>
-                <th class="num">Goal Amt</th>
-                <th class="col-wider">Description</th>
-              </tr>
-            </thead>
-            <tbody id="rawBudgetsTableBody"></tbody>
-          </table>
-        </div>
-        <div id="rawBudgetsMoreBar" class="list-more-bar" hidden></div>
-      </section>
-
-      <section class="data-card">
-        <div class="data-card-header">
-          <h3>Sub-budgets (Level 4 Items) <span id="rawSubBudgetCount" class="count-pill tabular">0</span></h3>
-        </div>
-        <div class="data-table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Budget Item</th>
-                <th class="col-wide">Sub-budget Item</th>
-                <th>Goal Date</th>
-                <th>Flagged</th>
-                <th class="col-wider">Description</th>
-              </tr>
-            </thead>
-            <tbody id="rawSubBudgetsTableBody"></tbody>
-          </table>
-        </div>
-        <div id="rawSubBudgetsMoreBar" class="list-more-bar" hidden></div>
-      </section>
-
-      <div class="data-grid-2">
-        <section class="data-card">
-          <div class="data-card-header">
-            <h3>Categories &amp; Sub-categories <span id="rawCatCount" class="count-pill tabular">0</span></h3>
-          </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Level</th>
-                  <th>ID</th>
-                  <th>Parent</th>
-                  <th class="col-wide">Name</th>
-                  <th class="col-wider">Description</th>
-                </tr>
-              </thead>
-              <tbody id="rawCategoriesTableBody"></tbody>
-            </table>
-          </div>
-          <div id="rawCategoriesMoreBar" class="list-more-bar" hidden></div>
-        </section>
-
-        <section class="data-card">
-          <div class="data-card-header">
-            <h3>Bank Accounts <span id="rawAccCount" class="count-pill tabular">0</span></h3>
-          </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th class="col-wide">Name</th>
-                  <th>Short</th>
-                  <th>Color</th>
-                </tr>
-              </thead>
-              <tbody id="rawAccountsTableBody"></tbody>
-            </table>
-          </div>
-          <div id="rawAccountsMoreBar" class="list-more-bar" hidden></div>
-        </section>
-      </div>
-
-      <div class="data-grid-2">
-        <section class="data-card">
-          <div class="data-card-header">
-            <h3>Monthly Plans <span id="rawMonthsCount" class="count-pill tabular">0</span></h3>
-          </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Month</th>
-                  <th class="num">Manual Income</th>
-                  <th class="num">Saved Carryovers</th>
-                </tr>
-              </thead>
-              <tbody id="rawMonthsTableBody"></tbody>
-            </table>
-          </div>
-          <div id="rawMonthsMoreBar" class="list-more-bar" hidden></div>
-        </section>
-
-        <section class="data-card">
-          <div class="data-card-header">
-            <h3>Settings <span id="rawSettingsCount" class="count-pill tabular">0</span></h3>
-          </div>
-          <div class="data-table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Key</th>
-                  <th class="col-wide">Value</th>
-                </tr>
-              </thead>
-              <tbody id="rawSettingsTableBody"></tbody>
-            </table>
-          </div>
-          <div id="rawSettingsMoreBar" class="list-more-bar" hidden></div>
-        </section>
-      </div>
-    </div>
   </main>
 
   <button type="button" id="fabAddBtn" class="fab" aria-label="Add transaction">
@@ -732,21 +544,30 @@
             <label for="bulkAccount">Bank Account</label>
             <select id="bulkAccount" class="select"></select>
           </div>
-          <div class="field">
-            <label for="bulkCategory">Category</label>
-            <select id="bulkCategory" class="select"></select>
-          </div>
-          <div class="field">
-            <label for="bulkSubcategory">Sub-category</label>
-            <select id="bulkSubcategory" class="select"></select>
-          </div>
           <div class="field full">
-            <label for="bulkBudgetItem">Budget Item</label>
-            <select id="bulkBudgetItem" class="select"></select>
-          </div>
-          <div class="field full">
-            <label for="bulkSubBudgetItem">Sub-budget Item</label>
-            <select id="bulkSubBudgetItem" class="select"></select>
+            <label for="bulkBudgetItemSearch">Budget / Sub-budget Item</label>
+            <div id="bulkBudgetCombo" class="budget-combo">
+              <input id="bulkBudgetAction" type="hidden" value="__keep__" />
+              <input id="bulkBudgetItem" type="hidden" value="" />
+              <input id="bulkSubBudgetItem" type="hidden" value="" />
+              <div class="budget-combo-input-wrap">
+                <input
+                  id="bulkBudgetItemSearch"
+                  type="text"
+                  class="input budget-combo-input"
+                  placeholder="Keep existing — type to set or clear..."
+                  autocomplete="off"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="bulkBudgetItemMenu"
+                  aria-haspopup="listbox"
+                />
+                <button type="button" id="bulkBudgetItemClearBtn" class="budget-combo-clear" aria-label="Reset to keep existing" title="Reset to keep existing" hidden>✕</button>
+                <button type="button" id="bulkBudgetItemToggleBtn" class="budget-combo-toggle" aria-label="Show budget items" tabindex="-1">▾</button>
+              </div>
+              <div id="bulkBudgetItemMenu" class="budget-combo-menu" role="listbox" hidden></div>
+            </div>
           </div>
           <div class="field full">
             <label for="bulkVendor">Vendor</label>
@@ -994,7 +815,7 @@
         <div class="settings-section">
           <h3>Spacing &amp; Density</h3>
           <div class="field">
-            <label>Row spacing (Transactions, Budgets &amp; Raw Data)</label>
+            <label>Row spacing (Transactions &amp; Budgets)</label>
             <div id="densityControl" class="segmented-2" role="group" aria-label="App spacing and density">
               <button type="button" class="seg-btn" data-density="compact">Compact</button>
               <button type="button" class="seg-btn" data-density="normal">Normal</button>
@@ -1062,7 +883,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.23.0</span>
+              <span id="aboutVersion" class="tabular mono">v2.24.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -1122,7 +943,7 @@
           <div class="csv-help-box">
             <h4>How CSV Export &amp; Import Works</h4>
             <ul class="csv-help-list">
-              <li><strong>Budgets CSV (month-independent):</strong> Defines your unique <em>Budget Item</em> names, their <em>Category</em> &amp; <em>Sub-category</em>, optional <em>Sub-budget Item</em> rows (when <code>Sub-budget Item</code> is filled, defines a sub-budget under that Budget Item with Description, Goal Date &amp; Highlighted), <em>Account</em>, allocation rules, goals, flags &amp; descriptions. Moving a Budget Item or Sub-budget updates linked transactions automatically.</li>
+              <li><strong>Budgets CSV (month-independent):</strong> Defines your unique <em>Budget Item</em> names, their <em>Category</em> &amp; <em>Sub-category</em>, optional <em>Sub-budget Item</em> rows (when <code>Sub-budget Item</code> is filled, defines a sub-budget under that Budget Item with Description, Goal Date &amp; Highlighted), <em>Account</em>, allocation rules, goals, flags &amp; descriptions. Moving a Budget Item updates linked transactions automatically.</li>
               <li><strong>Month Balances CSV (selected budget month):</strong> Exports <code>Month</code>, <code>Budget Item</code>, <code>End of Last Month</code>, and <code>Start of This Month (if End of Last Month empty)</code>. On import:
                 <em>End of Last Month</em> is used whenever non-empty (including <code>0</code>); clear it to blank if you want <em>Start of This Month</em> to calculate <code>End of Last Month = Start − Allocated Monthly</code>.
                 For <strong>% of income / remainder</strong> items, set that month's <strong>Monthly Income</strong> (and import Budgets CSV) in the app first.

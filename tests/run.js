@@ -152,17 +152,28 @@ async function run() {
   assert.ok(mediaIdx > fallbackIdx, '@media (max-width: 600px) should appear at the bottom of styles.css');
   assert.ok(!css.includes('density-comfortable'), 'Removed comfortable density should not exist in styles.css');
   assert.ok(!css.includes('raw-limit-control'), 'Removed raw-limit-control should not exist in styles.css');
+  assert.ok(!css.includes('#viewData'), 'Removed Raw Data tab rules should not exist in styles.css');
   assert.ok(!html.includes('data-density="comfortable"'), 'Removed comfortable density button should not exist in index.html');
   assert.ok(!html.includes('raw-limit-control'), 'Removed raw-limit-control should not exist in index.html');
+  assert.ok(!html.includes('id="viewData"') && !html.includes('data-view="data"'), 'Removed Raw Data tab should not exist in index.html');
   assert.ok(
     /\.tx-row\.is-highlighted,\s*\.budget-row\.is-highlighted\s*\{[^}]*box-shadow:\s*inset/.test(css),
     'Highlighted rows should use inset box-shadow so vendor circle and text stay aligned'
+  );
+  // Every CSS var(--...) reference must correspond to a defined custom property in styles.css
+  const definedCssVars = new Set([...css.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]));
+  const undefinedCssVars = [...new Set([...css.matchAll(/var\(\s*(--[a-z0-9-]+)/gi)].map((m) => m[1]))]
+    .filter((v) => !definedCssVars.has(v));
+  assert.deepStrictEqual(undefinedCssVars, [], `Undefined CSS custom properties: ${undefinedCssVars.join(', ')}`);
+  assert.ok(
+    css.indexOf('.subbudget-row.is-highlighted') > css.indexOf('.subbudget-row.goal-urgent'),
+    '.subbudget-row.is-highlighted must appear after .subbudget-row.goal-* so highlight tint wins in cascade'
   );
   for (const id of ['searchInput', 'newAccountInput', 'newVendorInput', 'vendorSearchInput', 'customCurrencyInput']) {
     const tagMatch = html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`));
     assert.ok(tagMatch && /aria-label="/.test(tagMatch[0]), `Expected aria-label on #${id}`);
   }
-  console.log('✓ CSS performance, accessibility & cleanup audit passed');
+  console.log('✓ CSS performance, accessibility, custom-property & cleanup audit passed');
 
   // 4. Functional unit tests
   const { sandbox, elements, makeEl, docEl, bodyEl, mainWrap, docListeners } = createSandbox();
@@ -323,23 +334,14 @@ async function run() {
   assert.strictEqual(CPL.db.sanitizeSettings({ density: 'compact' }).density, 'compact');
   console.log('✓ Budgets UI, atomic saveSettings & sanitizeSettings passed');
 
-  // 4e. Raw Data UI: wide view, 10-row cap / Show all toggle, wrap mode & JSON serialization of vendorStyles
+  // 4e. Removed Raw Data view safely falls back & vendorStyles persists cleanly in JSON backup
   CPL.app.switchView('data');
-  assert.ok(mainWrap.classList.contains('is-wide-view'));
-  assert.ok(elements.viewData.classList.contains('raw-nowrap'));
-  assert.strictEqual((elements.rawSettingsTableBody.innerHTML.match(/<tr>/g) || []).length, 10);
-  assert.strictEqual(elements.rawSettingsMoreBar.hidden, false);
-  assert.ok(elements.rawSettingsMoreBar.innerHTML.includes('data-raw-toggle="settings"'));
-  assert.ok(elements.rawSettingsMoreBar.innerHTML.includes('Show all'));
-  CPL.state.rawExpanded.add('settings');
-  CPL.app.renderAll();
-  assert.ok(elements.rawSettingsMoreBar.innerHTML.includes('Show first 10'));
-  assert.ok(!elements.rawSettingsTableBody.innerHTML.includes('[object Object]'), 'Object settings should serialize as JSON');
-  assert.ok(elements.rawSettingsTableBody.innerHTML.includes('Garden Pro'));
-  CPL.state.rawExpanded.clear();
-  CPL.app.switchView('transactions');
-  assert.ok(!mainWrap.classList.contains('is-wide-view'));
-  console.log('✓ Raw Data wide view, 10-row cap / Show all toggle & wrap mode passed');
+  assert.strictEqual(CPL.state.activeView, 'transactions', 'Switching to removed data view should fall back to transactions');
+  assert.strictEqual('rawWrap' in CPL.state.settings, false, 'Removed rawWrap setting must not exist');
+  assert.strictEqual('rawExpanded' in CPL.state, false, 'Removed rawExpanded state must not exist');
+  const backupJson = JSON.stringify({ settings: CPL.state.settings });
+  assert.ok(backupJson.includes('Garden Pro'), 'vendorStyles should serialize cleanly in JSON');
+  console.log('✓ Raw Data removal fallback & JSON serialization passed');
 
   // 4f. Partial Budgets CSV merge preserves omitted fields & replace scrubs orphaned prevBalancesCents
   const partialCsv = 'Category,Sub-category,Budget Item,Allocation Value\nHome & Property Maintenance,Outdoor & Garden Services,Lawn Mowing & Landscaping Equipment,200';
@@ -457,14 +459,18 @@ async function run() {
       subcategories: [{ id: 'sub_r1', categoryId: 'cat_r1', name: 'Restored Sub', sortOrder: 0 }],
       budgets: [{ id: 'bud_r1', subcategoryId: 'sub_r1', name: 'Restored Bud', accountId: '', allocCents: 15000 }],
       months: [],
-      transactions: [{ id: 'tx_r1', date: '2026-12-27', type: 'expense', amountCents: 1000, description: 'Blank Acc', accountId: '' }],
+      transactions: [
+        { id: 'tx_r1', date: '2026-12-27', type: 'expense', amountCents: 1000, description: 'Omitted Acc' },
+        { id: 'tx_r2', date: '2026-12-27', type: 'expense', amountCents: 500, description: 'Unassigned Acc', accountId: '' }
+      ],
       settings: { density: 'comfortable', budgetCompact: true }
     }
   };
   await CPL.csv.applyImport('replace');
   assert.strictEqual(CPL.state.accounts[0].id, 'acc_restored_1');
   assert.strictEqual(CPL.state.budgets[0].accountId, 'acc_restored_1', 'Restored budget with blank accountId must resolve to restored account');
-  assert.strictEqual(CPL.state.transactions[0].accountId, 'acc_restored_1', 'Restored tx with blank accountId must resolve to restored account');
+  assert.strictEqual(CPL.idx.txById.get('tx_r1').accountId, 'acc_restored_1', 'Restored tx with omitted accountId must resolve to restored default account');
+  assert.strictEqual(CPL.idx.txById.get('tx_r2').accountId, '', 'Restored tx with explicit empty accountId must remain unassigned');
   assert.strictEqual(CPL.state.settings.density, 'normal', 'JSON restore must sanitize density');
   assert.strictEqual(CPL.state.settings.budgetsCustomized, true, 'Pre-v2.13 JSON restore with allocCents > 0 must infer budgetsCustomized');
   console.log('✓ Transactions CSV duplicate preview, ID parsing & JSON replace ordering passed');
@@ -530,9 +536,9 @@ async function run() {
   CPL.utils.closeDialog(elements.txDialog);
   console.log('✓ Covered-by (DD/MM X > Y) & budget item allocated-account badge passed');
 
-  // 4i. Tab order (Welcome -> Budgets -> Transactions -> Raw Data) & smart startup default view (budgetsCustomized flag)
+  // 4i. Tab order (Welcome -> Budgets -> Transactions) & smart startup default view (budgetsCustomized flag)
   const navOrder = [...html.matchAll(/class="nav-btn[^"]*"\s+data-view="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepStrictEqual(navOrder, ['welcome', 'budgets', 'transactions', 'data']);
+  assert.deepStrictEqual(navOrder, ['welcome', 'budgets', 'transactions']);
   // Transactions exist -> 'transactions'
   assert.strictEqual(CPL.app.getDefaultStartupView(), 'transactions');
   // Fresh defaults (no txns, budgetsCustomized: false) -> 'welcome'
@@ -631,14 +637,11 @@ async function run() {
   assert.strictEqual(elements.txBudgetAccountHint.style.backgroundColor, blueTint.bg, 'Matched budget item badge should show account light tint');
   CPL.utils.closeDialog(elements.txDialog);
 
-  // Settings -> Accounts UI & Raw Data tab
+  // Settings -> Accounts UI
   CPL.app.renderManageAccounts();
   assert.ok(elements.accountsList.innerHTML.includes('data-acc-color value="#2563eb"'));
   assert.ok(elements.accountsList.innerHTML.includes('data-acc-hex value="#2563eb"'));
   assert.ok(elements.accountsList.innerHTML.includes(`class="manage-account-pill" style="background-color:${blueTint.bg};border-color:${blueTint.border};color:${blueTint.text}"`));
-  CPL.app.switchView('data');
-  assert.ok(elements.rawAccountsTableBody.innerHTML.includes('class="raw-color-swatch" style="background-color:#2563eb"'));
-  assert.ok(elements.rawTxTableBody.innerHTML.includes(`background-color:${greenTint.bg}`));
   console.log('✓ Single-column budget accounts & per-account color tinting passed');
 
   // 4k. Independent scroll position per tab
@@ -815,8 +818,6 @@ async function run() {
   CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
   assertOrderInHtml(elements.budgetItemAccount.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual budgetItemAccount select');
   CPL.utils.closeDialog(elements.budgetDialog);
-  CPL.app.switchView('data');
-  assertOrderInHtml(elements.rawAccountsTableBody.innerHTML, ['Zeta Everyday', 'Alpha Savings', 'Mid Card'], 'Manual Raw Accounts');
 
   // Click manual move-up on Alpha Savings (index 1 -> 0) and verify reorder propagates everywhere
   const moveUpRow = { dataset: { id: cAcc2.id } };
@@ -854,8 +855,6 @@ async function run() {
   CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
   assertOrderInHtml(elements.budgetItemAccount.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha budgetItemAccount select');
   CPL.utils.closeDialog(elements.budgetDialog);
-  CPL.app.switchView('data');
-  assertOrderInHtml(elements.rawAccountsTableBody.innerHTML, ['Alpha Savings', 'Mid Card', 'Zeta Everyday'], 'Alpha Raw Accounts');
 
   // Amount descending order: Mid Card ($500) -> Alpha Savings ($250) -> Zeta Everyday ($100)
   await CPL.app.setAccountSort('amount');
@@ -876,8 +875,6 @@ async function run() {
   CPL.budget.openBudgetItemModal({ mode: 'edit-item', catId: sortCat.id, subId: sortSub.id, budgetId: 'bud_sort_z' });
   assertOrderInHtml(elements.budgetItemAccount.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount budgetItemAccount select');
   CPL.utils.closeDialog(elements.budgetDialog);
-  CPL.app.switchView('data');
-  assertOrderInHtml(elements.rawAccountsTableBody.innerHTML, ['Mid Card', 'Alpha Savings', 'Zeta Everyday'], 'Amount Raw Accounts');
   assert.strictEqual(CPL.db.sanitizeSettings({ accountSort: 'amount' }).accountSort, 'amount');
   assert.strictEqual(CPL.db.sanitizeSettings({ accountSort: 'bogus' }).accountSort, 'manual');
 
@@ -1220,9 +1217,6 @@ async function run() {
   CPL.budget.renderBudgetList();
   assert.ok(elements.budgetListContainer.innerHTML.includes(`title="${cAcc1.name}">ZET</span>`), 'Budgets pill should show short form');
   assert.ok(elements.budgetListContainer.innerHTML.includes(`>${cAcc3.name}</span>`), 'Account without short form should fall back to full name');
-
-  CPL.app.switchView('data');
-  assert.ok(elements.rawAccountsTableBody.innerHTML.includes('>ZET<'), 'Raw Data accounts table should display Short column');
   console.log('✓ Settings Accounts layout & Account short-form pill toggle passed');
 
   // 4r. Month-independent Budgets CSV (no calculated/monthly columns) & separate Month Balances CSV
@@ -1988,18 +1982,23 @@ async function run() {
   assert.strictEqual(CPL.app.getFilteredTransactions().length, 3);
   CPL.state.filters.subBudgetIds = [];
 
-  // 6) Bulk Edit #bulkSubBudgetItem updates subBudgetId cleanly
+  // 6) Bulk Edit searchable #bulkBudgetCombo assigns Budget Item + Sub-budget & auto-fills Category/Sub-category
   CPL.state.selectedIds = new Set(['tx_sb_dir']);
   for (const fn of elements.bulkEditBtn.listeners.click || []) fn({});
-  elements.bulkCategory.value = mfCatA.id;
-  for (const fn of elements.bulkCategory.listeners.change || []) fn({ target: elements.bulkCategory });
-  elements.bulkSubcategory.value = mfSubA1.id;
-  for (const fn of elements.bulkSubcategory.listeners.change || []) fn({ target: elements.bulkSubcategory });
-  elements.bulkBudgetItem.value = mfBudA1.id;
-  for (const fn of elements.bulkBudgetItem.listeners.change || []) fn({ target: elements.bulkBudgetItem });
-  elements.bulkSubBudgetItem.value = sbFee1.id;
+  assert.strictEqual(elements.bulkBudgetAction.value, '__keep__');
+  const bulkOptBtn = {
+    dataset: { budgetId: mfBudA1.id, subbudgetId: sbFee1.id },
+    closest: (sel) => (sel === 'button[data-budget-id]' ? bulkOptBtn : null)
+  };
+  for (const fn of elements.bulkBudgetItemMenu.listeners.click || []) fn({ target: bulkOptBtn });
+  assert.strictEqual(elements.bulkBudgetAction.value, '__set__');
+  assert.strictEqual(elements.bulkBudgetItem.value, mfBudA1.id);
+  assert.strictEqual(elements.bulkSubBudgetItem.value, sbFee1.id);
   await (elements.bulkEditForm.listeners.submit[0])({ preventDefault() {} });
   assert.strictEqual(CPL.idx.txById.get('tx_sb_dir').subBudgetId, sbFee1.id, 'Bulk edit must assign selected subBudgetId');
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_dir').budgetId, mfBudA1.id, 'Bulk edit must assign parent budgetId');
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_dir').subcategoryId, mfSubA1.id, 'Bulk edit must auto-fill subcategoryId');
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_dir').categoryId, mfCatA.id, 'Bulk edit must auto-fill categoryId');
 
   // 7) Moving a sub-budget to another Budget Item updates linked txns' budgetId/subcategoryId/categoryId; deleting clears only subBudgetId
   CPL.budget.openBudgetItemModal({ mode: 'edit-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbRego.id });
@@ -2019,7 +2018,7 @@ async function run() {
   assert.strictEqual(CPL.idx.txById.get('tx_sb_fee1').subBudgetId, '', 'Deleting sub-budget must clear tx subBudgetId');
   assert.strictEqual(CPL.idx.txById.get('tx_sb_fee1').budgetId, mfBudA1.id, 'Deleting sub-budget must preserve parent budgetId on tx');
 
-  // 8) Budgets CSV, Transactions CSV, JSON merge & Raw Data round-trip
+  // 8) Budgets CSV, Transactions CSV & JSON merge round-trip
   const sbBudCsv = CPL.csv.buildBudgetsCSV();
   assert.ok(sbBudCsv.includes('Transport,Vehicle,Fuel & Tolls,Registration'), 'Budgets CSV must export sub-budget rows under their parent Budget Item');
   const parsedSbBudCsv = CPL.csv.parseBudgetsCSV(sbBudCsv);
@@ -2061,13 +2060,162 @@ async function run() {
   const mergedBakery = CPL.db.getSubBudgetByName(mfBudA1.id, 'Bakery Box');
   assert.ok(mergedBakery, 'JSON merge must attach imported sub-budget to existing matching parent Budget Item');
   assert.strictEqual(CPL.idx.txById.get('tx_ext_sb').subBudgetId, mergedBakery.id, 'JSON merge must remap tx subBudgetId cleanly');
+  console.log('✓ Level-4 Sub-budget items (CRUD, goals, direct/total spent, tx tagging, filters, bulk edit & CSV/JSON) passed');
 
-  // Raw Data tab renders Sub-budgets section & Sub-budget tx column
-  CPL.app.switchView('data');
-  assert.ok(elements.rawSubBudgetsTableBody.innerHTML.includes('Registration'), 'Raw Data must render Sub-budgets table');
-  assert.ok(elements.rawSubBudgetsTableBody.innerHTML.includes('Bakery Box'), 'Raw Data must include merged sub-budget');
-  assert.ok(elements.rawTxTableBody.innerHTML.includes('Registration'), 'Raw Transactions table must show Sub-budget column');
-  console.log('✓ Level-4 Sub-budget items (CRUD, goals, direct/total spent, tx tagging, filters, bulk edit, CSV/JSON & Raw Data) passed');
+  // 4z. v2.24.0 fixes: Bulk Edit combobox actions, CSV replace sub-budget-only orphan fix, collapsed highlight goal scoping,
+  //     sanitizeTransaction empty accountId, commitTxBudgetComboTypedMatch sub-budget preservation, JSON merge reconciliation & perf
+  // 1) Bulk Edit combobox: __clear_sub__ clears only subBudgetId; __clear__ clears all 4 fields; typing + Enter sets sub-budget
+  CPL.state.selectedIds = new Set(['tx_sb_rego1']);
+  for (const fn of elements.bulkEditBtn.listeners.click || []) fn({});
+  const clearSubBtn = {
+    dataset: { bulkAction: '__clear_sub__' },
+    closest: (sel) => (sel === 'button[data-bulk-action]' ? clearSubBtn : null)
+  };
+  for (const fn of elements.bulkBudgetItemMenu.listeners.click || []) fn({ target: clearSubBtn });
+  assert.strictEqual(elements.bulkBudgetAction.value, '__clear_sub__');
+  await (elements.bulkEditForm.listeners.submit[0])({ preventDefault() {} });
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_rego1').subBudgetId, '', '__clear_sub__ must clear subBudgetId');
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_rego1').budgetId, mfBudB1.id, '__clear_sub__ must keep parent budgetId');
+
+  // Type sub-budget name & press Enter in Bulk Edit combobox -> sets parent Budget Item + Sub-budget
+  CPL.state.selectedIds = new Set(['tx_sb_rego1']);
+  for (const fn of elements.bulkEditBtn.listeners.click || []) fn({});
+  elements.bulkBudgetItemSearch.value = 'Registration';
+  for (const fn of elements.bulkBudgetItemSearch.listeners.input || []) fn({ target: elements.bulkBudgetItemSearch });
+  for (const fn of elements.bulkBudgetItemSearch.listeners.keydown || []) fn({ key: 'Enter', preventDefault() {} });
+  assert.strictEqual(elements.bulkBudgetAction.value, '__set__');
+  assert.strictEqual(elements.bulkSubBudgetItem.value, sbRego.id);
+  await (elements.bulkEditForm.listeners.submit[0])({ preventDefault() {} });
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_rego1').subBudgetId, sbRego.id, 'Bulk combobox keyboard Enter must assign sub-budget');
+
+  // __clear__ clears all 4 hierarchy fields
+  CPL.state.selectedIds = new Set(['tx_sb_rego1']);
+  for (const fn of elements.bulkEditBtn.listeners.click || []) fn({});
+  const clearAllBtn = {
+    dataset: { bulkAction: '__clear__' },
+    closest: (sel) => (sel === 'button[data-bulk-action]' ? clearAllBtn : null)
+  };
+  for (const fn of elements.bulkBudgetItemMenu.listeners.click || []) fn({ target: clearAllBtn });
+  await (elements.bulkEditForm.listeners.submit[0])({ preventDefault() {} });
+  const clearedTx = CPL.idx.txById.get('tx_sb_rego1');
+  assert.strictEqual(clearedTx.budgetId, '');
+  assert.strictEqual(clearedTx.subBudgetId, '');
+  assert.strictEqual(clearedTx.subcategoryId, '');
+  assert.strictEqual(clearedTx.categoryId, '');
+
+  // 2) Collapsed/Minimal parent with Highlighted-only filter must NOT leak soonest goal pill from non-highlighted sibling sub-budget
+  CPL.state.subbudgets = [
+    CPL.db.sanitizeSubBudget({ id: 'sb_hl_1', budgetId: mfBudA1.id, name: 'Highlighted Sub', highlighted: true, goalDate: '' }),
+    CPL.db.sanitizeSubBudget({ id: 'sb_unhl_1', budgetId: mfBudA1.id, name: 'Urgent Non-HL', highlighted: false, goalDate: '2027-01-15' })
+  ];
+  mfBudA1.highlighted = false;
+  mfBudA1.goalDate = '';
+  CPL.db.rebuildIndexes();
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.budgetFilterHighlighted = true;
+  CPL.state.settings.budgetViewMode = 'minimal';
+  CPL.app.switchView('budgets');
+  CPL.budget.renderBudgetList();
+  assert.ok(elements.budgetListContainer.innerHTML.includes('Supermarket'), 'Parent with highlighted child must remain visible');
+  assert.ok(
+    !elements.budgetListContainer.innerHTML.includes('Urgent Non-HL'),
+    'Minimal/collapsed parent with Highlighted filter ON must not leak goal pill from non-highlighted sibling sub-budget'
+  );
+  CPL.state.budgetFilterHighlighted = false;
+  CPL.state.settings.budgetViewMode = 'standard';
+
+  // 3) sanitizeTransaction preserves explicit empty accountId: '' (unassigned) while defaulting omitted accountId
+  const explicitUnassigned = CPL.db.sanitizeTransaction({ description: 'Unassigned', amountCents: 500, accountId: '' });
+  assert.strictEqual(explicitUnassigned.accountId, '', 'Explicit empty accountId must stay unassigned on sanitize/restore');
+  const omittedAccTx = CPL.db.sanitizeTransaction({ description: 'Defaulted', amountCents: 500 });
+  assert.strictEqual(omittedAccTx.accountId, CPL.db.getDefaultAccountId(), 'Omitted accountId should still default to first account');
+
+  // 4) commitTxBudgetComboTypedMatch preserves selected sub-budget when parent Budget Item name is re-typed
+  const txWithSub = CPL.db.sanitizeTransaction({
+    id: 'tx_preserve_sb',
+    date: '2026-12-20',
+    type: 'expense',
+    amountCents: 2500,
+    description: 'Check preserve',
+    categoryId: mfCatA.id,
+    subcategoryId: mfSubA1.id,
+    budgetId: mfBudA1.id,
+    subBudgetId: 'sb_hl_1'
+  });
+  CPL.state.transactions.push(txWithSub);
+  CPL.db.rebuildIndexes();
+  CPL.app.openTxModal(txWithSub);
+  assert.strictEqual(elements.txSubBudgetItem.value, 'sb_hl_1');
+  elements.txBudgetItemSearch.value = mfBudA1.name; // re-type same parent budget item name
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) fn({ target: elements.txBudgetItemSearch });
+  // Blur / Tab commits typed match
+  for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) fn({ key: 'Tab', preventDefault() {} });
+  assert.strictEqual(elements.txBudgetItem.value, mfBudA1.id);
+  assert.strictEqual(elements.txSubBudgetItem.value, 'sb_hl_1', 'Re-typing same parent Budget Item must preserve selected sub-budget');
+  CPL.utils.closeDialog(elements.txDialog);
+
+  // 5) Budgets CSV Replace with ONLY a sub-budget row for an existing Budget Item must NOT orphan its parent Budget Item
+  const replaceSubOnlyCsv = [
+    'Category,Sub-category,Budget Item,Sub-budget Item,Goal Date',
+    'Food & Dining,Groceries,Supermarket,Weekly Box,2027-04-01'
+  ].join('\n');
+  const parsedSubOnlyReplace = CPL.csv.parseBudgetsCSV(replaceSubOnlyCsv);
+  CPL.csv.applyBudgetCsvImport(parsedSubOnlyReplace, 'replace');
+  CPL.db.rebuildIndexes();
+  const snapAfterSubOnly = CPL.budget.computeBudgetSnapshot('2026-12');
+  const keptSupermarket = CPL.db.getBudgetByName('Supermarket');
+  assert.ok(keptSupermarket, 'Existing parent Budget Item must be preserved on sub-budget-only replace');
+  assert.ok(CPL.idx.subcategoriesById.has(keptSupermarket.subcategoryId), 'Parent Budget Item subcategoryId must remain valid (not orphaned)');
+  assert.strictEqual(snapAfterSubOnly.groups.length, 1, 'Preserved parent Budget Item must appear in computeBudgetSnapshot');
+  assert.ok(CPL.db.getSubBudgetByName(keptSupermarket.id, 'Weekly Box'), 'Imported sub-budget must attach to preserved parent');
+
+  // 6) JSON Merge: colliding Budget Item name reconciles tx categoryId/subcategoryId AND renaming same-ID sub-budget cleans stale key
+  const keptBox = CPL.db.getSubBudgetByName(keptSupermarket.id, 'Weekly Box');
+  CPL.state.pendingImport = {
+    kind: 'json',
+    data: {
+      accounts: [],
+      categories: [{ id: 'cat_diff', name: 'Other Cat', sortOrder: 0 }],
+      subcategories: [{ id: 'sub_diff', categoryId: 'cat_diff', name: 'Other Sub', sortOrder: 0 }],
+      budgets: [{ id: 'bud_diff', subcategoryId: 'sub_diff', name: 'Supermarket', allocType: 'fixed', allocPeriod: 'month', allocCents: 30000 }],
+      subbudgets: [
+        { id: keptBox.id, budgetId: 'bud_diff', name: 'Organic Box' }, // same ID renamed -> must free old "Weekly Box" key
+        { id: 'sb_reused_name', budgetId: 'bud_diff', name: 'Weekly Box' } // reuses freed "Weekly Box" name cleanly
+      ],
+      months: [],
+      transactions: [{
+        id: 'tx_reconcile_cat',
+        date: '2026-12-21',
+        type: 'expense',
+        amountCents: 1200,
+        description: 'Reconcile test',
+        categoryId: 'cat_stale_wrong',
+        subcategoryId: 'sub_stale_wrong',
+        budgetId: 'bud_diff',
+        subBudgetId: 'sb_reused_name'
+      }],
+      settings: {}
+    }
+  };
+  await CPL.csv.applyImport('merge');
+  const winningBud = CPL.idx.budgetsById.get(keptSupermarket.id);
+  const winningSubcat = CPL.idx.subcategoriesById.get(winningBud.subcategoryId);
+  const reconciledTx = CPL.idx.txById.get('tx_reconcile_cat');
+  assert.strictEqual(reconciledTx.budgetId, keptSupermarket.id);
+  assert.strictEqual(reconciledTx.subcategoryId, winningSubcat.id, 'JSON merge must reconcile tx subcategoryId to winning budget parent');
+  assert.strictEqual(reconciledTx.categoryId, winningSubcat.categoryId, 'JSON merge must reconcile tx categoryId to winning budget parent');
+  assert.ok(CPL.db.getSubBudgetByName(keptSupermarket.id, 'Organic Box'), 'Renamed sub-budget should exist');
+  assert.ok(CPL.db.getSubBudgetByName(keptSupermarket.id, 'Weekly Box'), 'Freed sub-budget name should be cleanly claimable in same merge');
+
+  // 7) Performance check: setAccountSort does not redundantly bump state.dataVersion
+  const dvBeforeSort = CPL.state.dataVersion;
+  await CPL.app.setAccountSort('alpha');
+  assert.strictEqual(CPL.state.dataVersion, dvBeforeSort, 'setAccountSort should not unnecessarily bump dataVersion');
+
+  // 8) Welcome meta includes sub-budget count
+  CPL.app.switchView('welcome');
+  assert.ok(elements.welcomeMeta.textContent.includes('sub-budget'), 'Welcome meta should include sub-budget count');
+  console.log('✓ v2.24.0 fixes (Bulk Edit combobox, CSV replace orphan fix, highlight goal scoping, JSON merge reconciliation & perf) passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }

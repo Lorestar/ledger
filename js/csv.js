@@ -9,7 +9,7 @@
   - Smart relational matching: maps CSV account and unique budget item names
     (case-insensitive) directly to relational IDs, and auto-creates any new
     Bank Account names encountered in the CSV.
-  - JSON Backup (Schema v2): full lossless snapshot of all 7 relational tables.
+  - JSON Backup (Schema v2): full lossless snapshot of all 8 relational tables.
   ============================================================================
 */
 (() => {
@@ -329,28 +329,39 @@
     return neg ? -Math.abs(n) : n;
   }
 
+  function mapCsvHeaders(headerRow, schema) {
+    const normHeaders = headerRow.map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
+    const col = {};
+    for (const [key, aliases] of Object.entries(schema)) {
+      col[key] = normHeaders.findIndex((h) => aliases.includes(h));
+    }
+    return col;
+  }
+
+  function parseCsvBool(raw, extraToken = '') {
+    const s = cleanCsvText(raw).toLowerCase();
+    return s === 'yes' || s === 'true' || s === '1' || s === 'y' || (Boolean(extraToken) && s === extraToken);
+  }
+
   function parseTransactionsCSV(text) {
     const rows = parseCSVRows(text);
     if (rows.length < 2) throw new Error('CSV must include a header row and at least one transaction row');
 
-    const normHeaders = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
-    const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
-
-    const col = {
-      id: findCol(['id', 'transaction id', 'tx id']),
-      date: findCol(['date', 'transaction date', 'trans date', 'posted date', 'value date']),
-      signedAmount: findCol(['signed amount', 'net amount', 'net']),
-      description: findCol(['description', 'details', 'narrative', 'memo', 'particulars', 'transaction', 'title']),
-      vendor: findCol(['vendor', 'merchant', 'payee', 'store', 'counterparty']),
-      account: findCol(['bank account', 'account', 'account name', 'card']),
-      coveredByAccount: findCol(['covered by account', 'covered by', 'covered account', 'covered from']),
-      coveredDate: findCol(['covered date', 'covered on', 'cover date']),
-      budgetItem: findCol(['budget item', 'budget', 'item']),
-      subBudgetItem: findCol(['sub-budget item', 'sub-budget', 'subbudget item', 'subbudget', 'sub budget item', 'sub budget']),
-      transferOnly: findCol(['transfer only', 'transfer_only', 'transfer', 'is transfer']),
-      highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
-      notes: findCol(['notes', 'note', 'comment', 'comments', 'reference'])
-    };
+    const col = mapCsvHeaders(rows[0], {
+      id: ['id', 'transaction id', 'tx id'],
+      date: ['date', 'transaction date', 'trans date', 'posted date', 'value date'],
+      signedAmount: ['signed amount', 'net amount', 'net'],
+      description: ['description', 'details', 'narrative', 'memo', 'particulars', 'transaction', 'title'],
+      vendor: ['vendor', 'merchant', 'payee', 'store', 'counterparty'],
+      account: ['bank account', 'account', 'account name', 'card'],
+      coveredByAccount: ['covered by account', 'covered by', 'covered account', 'covered from'],
+      coveredDate: ['covered date', 'covered on', 'cover date'],
+      budgetItem: ['budget item', 'budget', 'item'],
+      subBudgetItem: ['sub-budget item', 'sub-budget', 'subbudget item', 'subbudget', 'sub budget item', 'sub budget'],
+      transferOnly: ['transfer only', 'transfer_only', 'transfer', 'is transfer'],
+      highlighted: ['highlighted', 'highlight', 'flagged', 'flag'],
+      notes: ['notes', 'note', 'comment', 'comments', 'reference']
+    });
 
     if (col.date === -1) throw new Error('Could not find a Date column in the CSV header');
     if (col.signedAmount === -1) throw new Error('Could not find a Signed Amount column in the CSV header');
@@ -422,10 +433,8 @@
         }
       }
 
-      const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
-      const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
-      const rawTransfer = cleanCsvText(get(col.transferOnly)).toLowerCase();
-      const transferOnly = ['yes', 'true', '1', 'y', 'transfer'].includes(rawTransfer);
+      const highlighted = parseCsvBool(get(col.highlighted), 'flagged');
+      const transferOnly = parseCsvBool(get(col.transferOnly), 'transfer');
 
       const rawId = col.id !== -1 ? cleanCsvText(get(col.id)) : '';
       const txId = rawId && !seenIds.has(rawId) ? rawId : generateId('tx');
@@ -480,24 +489,21 @@
     const rows = parseCSVRows(text);
     if (rows.length < 2) throw new Error('CSV must include a header row and at least one budget row');
 
-    const normHeaders = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
-    const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
-
-    const col = {
-      category: findCol(['category', 'group']),
-      subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
-      budgetItem: findCol(['budget item', 'budget', 'item', 'name']),
-      subBudgetItem: findCol(['sub-budget item', 'sub-budget', 'subbudget item', 'subbudget', 'sub budget item', 'sub budget']),
-      account: findCol(['account', 'bank account', 'account name']),
-      allocType: findCol(['allocation type', 'alloc type', 'mode', 'type']),
-      allocPeriod: findCol(['frequency', 'period', 'alloc period']),
-      allocValue: findCol(['allocation value', 'alloc value', 'value', 'amount', 'budget amount']),
-      goalDate: findCol(['goal date', 'due date', 'target date']),
-      goalAmount: findCol(['goal amount', 'goal amt', 'goal', 'target amount']),
-      goalSpend: findCol(['goal monthly spend', 'monthly spend', 'expected spend', 'spend']),
-      highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
-      description: findCol(['description', 'desc', 'notes', 'note'])
-    };
+    const col = mapCsvHeaders(rows[0], {
+      category: ['category', 'group'],
+      subcategory: ['sub-category', 'subcategory', 'sub category'],
+      budgetItem: ['budget item', 'budget', 'item', 'name'],
+      subBudgetItem: ['sub-budget item', 'sub-budget', 'subbudget item', 'subbudget', 'sub budget item', 'sub budget'],
+      account: ['account', 'bank account', 'account name'],
+      allocType: ['allocation type', 'alloc type', 'mode', 'type'],
+      allocPeriod: ['frequency', 'period', 'alloc period'],
+      allocValue: ['allocation value', 'alloc value', 'value', 'amount', 'budget amount'],
+      goalDate: ['goal date', 'due date', 'target date'],
+      goalAmount: ['goal amount', 'goal amt', 'goal', 'target amount'],
+      goalSpend: ['goal monthly spend', 'monthly spend', 'expected spend', 'spend'],
+      highlighted: ['highlighted', 'highlight', 'flagged', 'flag'],
+      description: ['description', 'desc', 'notes', 'note']
+    });
 
     if (col.category === -1) throw new Error('Could not find a Category column in the Budgets CSV');
     if (col.budgetItem === -1) throw new Error('Could not find a Budget Item column in the Budgets CSV');
@@ -534,8 +540,7 @@
       }
 
       const goalDate = col.goalDate !== -1 ? (parseFlexibleDate(get(col.goalDate)) || '') : '';
-      const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
-      const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
+      const highlighted = parseCsvBool(get(col.highlighted), 'flagged');
       const description = cleanCsvText(get(col.description));
 
       if (subBudgetName) {
@@ -746,6 +751,8 @@
     }
 
     // 4. Level-4 Sub-budget Items under their parent Budget Item
+    const existingCatById = new Map(state.categories.map((c) => [c.id, c]));
+    const existingSubById = new Map(state.subcategories.map((s) => [s.id, s]));
     const sbOrderByBud = new Map();
     for (const sb of nextSubBuds) {
       sbOrderByBud.set(sb.budgetId, (sbOrderByBud.get(sb.budgetId) || 0) + 1);
@@ -774,6 +781,25 @@
           sortOrder: nextBuds.length
         };
         budByLower.set(bKey, bud);
+      } else if (isReplace && !keptSubIds.has(bud.subcategoryId)) {
+        // Ensure the parent Category & Sub-category stay in nextCats/nextSubs so bud is never orphaned
+        const origSub = existingSubById.get(bud.subcategoryId);
+        const origCat = origSub ? existingCatById.get(origSub.categoryId) : null;
+        if (origCat && origSub) {
+          if (!keptCatIds.has(origCat.id)) {
+            origCat.sortOrder = nextCats.length;
+            nextCats.push(origCat);
+            keptCatIds.add(origCat.id);
+          }
+          if (!keptSubIds.has(origSub.id)) {
+            origSub.sortOrder = nextSubs.length;
+            nextSubs.push(origSub);
+            keptSubIds.add(origSub.id);
+          }
+        } else if (sr.catName) {
+          const { sub } = ensureCatSub(sr.catName, sr.subName);
+          bud.subcategoryId = sub.id;
+        }
       }
       if (!keptBudIds.has(bud.id)) {
         bud.sortOrder = nextBuds.length;
@@ -888,21 +914,18 @@
     const rows = parseCSVRows(text);
     if (rows.length < 2) throw new Error('CSV must include a header row and at least one month balance row');
 
-    const normHeaders = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, ' '));
-    const findCol = (aliases) => normHeaders.findIndex((h) => aliases.includes(h));
-
-    const col = {
-      month: findCol(['month', 'ym']),
-      budgetItem: findCol(['budget item', 'budget', 'item', 'name']),
-      prevBalance: findCol(['end of last month', 'last mo end', 'last month', 'prev balance', 'carryover']),
-      startBalance: findCol([
+    const col = mapCsvHeaders(rows[0], {
+      month: ['month', 'ym'],
+      budgetItem: ['budget item', 'budget', 'item', 'name'],
+      prevBalance: ['end of last month', 'last mo end', 'last month', 'prev balance', 'carryover'],
+      startBalance: [
         'start of this month (if end of last month empty)',
         'start of this month',
         'start of month',
         'start balance',
         'starting balance'
-      ])
-    };
+      ]
+    });
 
     if (col.month === -1) throw new Error('Could not find a Month column in the Month Balances CSV');
     if (col.budgetItem === -1) throw new Error('Could not find a Budget Item column in the Month Balances CSV');
@@ -1311,6 +1334,13 @@
         sbIdRemap.set(inc.id, existingId);
         byId.set(existingId, { ...inc, id: existingId });
       } else {
+        const prev = byId.get(inc.id);
+        if (prev) {
+          const prevKey = `${prev.budgetId}:${String(prev.name || '').trim().toLowerCase()}`;
+          if (prevKey !== key && idByKey.get(prevKey) === inc.id) {
+            idByKey.delete(prevKey);
+          }
+        }
         byId.set(inc.id, inc);
         idByKey.set(key, inc.id);
       }
@@ -1486,6 +1516,20 @@
 
         state.months = mergeMonths(state.months, remappedMonths);
         state.transactions = mergeById(state.transactions, remappedTxs);
+
+        // Keep every budget-linked transaction's Category/Sub-category in sync with the merged Budget Item
+        const mergedBudById = new Map(state.budgets.map((b) => [b.id, b]));
+        const mergedSubById = new Map(state.subcategories.map((s) => [s.id, s]));
+        for (const t of state.transactions) {
+          if (!t.budgetId) continue;
+          const b = mergedBudById.get(t.budgetId);
+          const s = b ? mergedSubById.get(b.subcategoryId) : null;
+          if (s) {
+            t.subcategoryId = s.id;
+            t.categoryId = s.categoryId;
+          }
+        }
+
         if (d.settings && d.settings.vendorStyles && typeof d.settings.vendorStyles === 'object') {
           state.settings.vendorStyles = {
             ...db.sanitizeVendorStyles(d.settings.vendorStyles),
