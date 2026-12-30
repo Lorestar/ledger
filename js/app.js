@@ -71,6 +71,7 @@
       categoryIds = [],
       subcategoryIds = [],
       budgetIds = [],
+      subBudgetIds = [],
       type,
       highlight,
       dateFrom,
@@ -83,7 +84,8 @@
     const catKey = categoryIds.length ? [...categoryIds].sort().join(',') : '';
     const subKey = subcategoryIds.length ? [...subcategoryIds].sort().join(',') : '';
     const budKey = budgetIds.length ? [...budgetIds].sort().join(',') : '';
-    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accKey}|${includeCovered ? 1 : 0}|${catKey}|${subKey}|${budKey}|${type}|${highlight}|${dateFrom}|${dateTo}`;
+    const sbudKey = subBudgetIds.length ? [...subBudgetIds].sort().join(',') : '';
+    const cacheKey = `${state.dataVersion}|${searchAmounts ? 1 : 0}|${curSym}|${q}|${accKey}|${includeCovered ? 1 : 0}|${catKey}|${subKey}|${budKey}|${sbudKey}|${type}|${highlight}|${dateFrom}|${dateTo}`;
     if (filteredTxCache.key === cacheKey && filteredTxCache.value) {
       return filteredTxCache.value;
     }
@@ -92,12 +94,15 @@
     const catSet = categoryIds.length ? new Set(categoryIds) : null;
     const subSet = subcategoryIds.length ? new Set(subcategoryIds) : null;
     const budSet = budgetIds.length ? new Set(budgetIds) : null;
-    const hasHierarchyFilter = Boolean(catSet || subSet || budSet);
+    const sbudSet = subBudgetIds.length ? new Set(subBudgetIds) : null;
+    const hasHierarchyFilter = Boolean(catSet || subSet || budSet || sbudSet);
     let activeCats = null;
     let activeSubs = null;
+    let activeBuds = null;
     if (hasHierarchyFilter) {
       const narrowedCats = new Set();
       const narrowedSubs = new Set();
+      const narrowedBuds = new Set();
       if (subSet) {
         for (const sId of subSet) {
           const sub = idx.subcategoriesById.get(sId);
@@ -111,6 +116,19 @@
           narrowedSubs.add(bud.subcategoryId);
           const sub = idx.subcategoriesById.get(bud.subcategoryId);
           if (sub && sub.categoryId) narrowedCats.add(sub.categoryId);
+        }
+      }
+      if (sbudSet) {
+        for (const sbId of sbudSet) {
+          const sb = idx.subBudgetsById.get(sbId);
+          if (!sb || !sb.budgetId) continue;
+          narrowedBuds.add(sb.budgetId);
+          const bud = idx.budgetsById.get(sb.budgetId);
+          if (bud && bud.subcategoryId) {
+            narrowedSubs.add(bud.subcategoryId);
+            const sub = idx.subcategoriesById.get(bud.subcategoryId);
+            if (sub && sub.categoryId) narrowedCats.add(sub.categoryId);
+          }
         }
       }
       if (catSet) {
@@ -127,6 +145,13 @@
         }
         if (!activeSubs.size) activeSubs = null;
       }
+      if (budSet) {
+        activeBuds = new Set();
+        for (const bId of budSet) {
+          if (!narrowedBuds.has(bId)) activeBuds.add(bId);
+        }
+        if (!activeBuds.size) activeBuds = null;
+      }
     }
 
     const includeAmounts = searchAmounts && /\d/.test(q);
@@ -142,10 +167,11 @@
         if (!matchDirect && !matchCovered) continue;
       }
       if (hasHierarchyFilter) {
-        const matchBud = Boolean(budSet && t.budgetId && budSet.has(t.budgetId));
+        const matchSubBud = Boolean(sbudSet && t.subBudgetId && sbudSet.has(t.subBudgetId));
+        const matchBud = Boolean(activeBuds && t.budgetId && activeBuds.has(t.budgetId));
         const matchSub = Boolean(activeSubs && t.subcategoryId && activeSubs.has(t.subcategoryId));
         const matchCat = Boolean(activeCats && t.categoryId && activeCats.has(t.categoryId));
-        if (!matchBud && !matchSub && !matchCat) continue;
+        if (!matchSubBud && !matchBud && !matchSub && !matchCat) continue;
       }
       if (type && t.type !== type) continue;
       if (highlight === 'yes' && !t.highlighted) continue;
@@ -166,7 +192,8 @@
           (idx.accountShortsLower.get(t.coveredByAccountId) || '').includes(q) ||
           (idx.categoryNamesLower.get(t.categoryId) || '').includes(q) ||
           (idx.subcategoryNamesLower.get(t.subcategoryId) || '').includes(q) ||
-          (idx.budgetNamesLower.get(t.budgetId) || '').includes(q);
+          (idx.budgetNamesLower.get(t.budgetId) || '').includes(q) ||
+          (idx.subBudgetNamesLower.get(t.subBudgetId) || '').includes(q);
         if (!hitText && !(includeAmounts && matchesAmountQuery(t, q, cleanNumQ))) continue;
       }
       out.push(t);
@@ -183,11 +210,12 @@
     const catCount = Array.isArray(f.categoryIds) ? f.categoryIds.length : 0;
     const subCount = Array.isArray(f.subcategoryIds) ? f.subcategoryIds.length : 0;
     const budCount = Array.isArray(f.budgetIds) ? f.budgetIds.length : 0;
-    return accCount + catCount + subCount + budCount + [f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
+    const sbudCount = Array.isArray(f.subBudgetIds) ? f.subBudgetIds.length : 0;
+    return accCount + catCount + subCount + budCount + sbudCount + [f.type, f.highlight, f.dateFrom, f.dateTo].filter(Boolean).length;
   }
 
   // -------------------------------------------------------------------------
-  // 2. Multi-Select Filter Controls & Searchable Budget Item Filter Combobox
+  // 2. Multi-Select Filter Controls & Searchable Budget / Sub-budget Filter Combobox
   // -------------------------------------------------------------------------
   let filterBudgetComboOpen = false;
   let filterBudgetComboItems = [];
@@ -273,21 +301,24 @@
     const clearBtn = $('filterBudgetItemClearBtn');
     if (!clearBtn) return;
     const hasQuery = Boolean(($('filterBudgetItemSearch')?.value || '').trim());
-    const hasSelected = Boolean((CPL.state.filters.budgetIds || []).length);
+    const hasSelected = Boolean((CPL.state.filters.budgetIds || []).length || (CPL.state.filters.subBudgetIds || []).length);
     clearBtn.hidden = !hasQuery && !hasSelected;
   }
 
   function renderFilterBudgetSelectedPills() {
     const { state, idx, db } = CPL;
-    const validIds = (state.filters.budgetIds || []).filter((id) => idx.budgetsById.has(id));
-    state.filters.budgetIds = validIds;
+    const validBudIds = (state.filters.budgetIds || []).filter((id) => idx.budgetsById.has(id));
+    state.filters.budgetIds = validBudIds;
+    const validSubBudIds = (state.filters.subBudgetIds || []).filter((id) => idx.subBudgetsById.has(id));
+    state.filters.subBudgetIds = validSubBudIds;
+    const totalSel = validBudIds.length + validSubBudIds.length;
 
     const hasAnyBudgets = state.budgets.length > 0;
     const searchEl = $('filterBudgetItemSearch');
     if (searchEl) {
       searchEl.disabled = !hasAnyBudgets;
       searchEl.placeholder = hasAnyBudgets
-        ? (validIds.length ? 'Type to add another budget item...' : 'Type to search and add budget items...')
+        ? (totalSel ? 'Type to add another budget or sub-budget...' : 'Type to search budget or sub-budget items...')
         : 'No budget items yet';
     }
     const toggleBtn = $('filterBudgetItemToggleBtn');
@@ -296,20 +327,27 @@
 
     const container = $('filterBudgetSelectedPills');
     if (!container) return;
-    if (!validIds.length) {
+    if (!totalSel) {
       container.hidden = true;
       container.innerHTML = '';
       return;
     }
     container.hidden = false;
-    const selectedSet = new Set(validIds);
-    container.innerHTML = state.budgets
-      .filter((b) => selectedSet.has(b.id))
-      .map((b) => {
+    const budSet = new Set(validBudIds);
+    const sbudSet = new Set(validSubBudIds);
+    const pills = [];
+    for (const b of state.budgets) {
+      if (budSet.has(b.id)) {
         const tintAttr = accountTintStyleAttr(b.accountId ? db.getAccountColor(b.accountId) : '');
-        return `<button type="button" class="filter-chip"${tintAttr} data-remove-filter-budget-id="${escapeHtml(b.id)}" title="Remove budget item filter">${escapeHtml(b.name)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`;
-      })
-      .join('');
+        pills.push(`<button type="button" class="filter-chip"${tintAttr} data-remove-filter-budget-id="${escapeHtml(b.id)}" title="Remove budget item filter">${escapeHtml(b.name)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`);
+      }
+      for (const sb of db.getSubBudgetsForBudget(b.id)) {
+        if (!sbudSet.has(sb.id)) continue;
+        const tintAttr = accountTintStyleAttr(b.accountId ? db.getAccountColor(b.accountId) : '');
+        pills.push(`<button type="button" class="filter-chip"${tintAttr} data-remove-filter-subbudget-id="${escapeHtml(sb.id)}" title="Remove sub-budget filter">${escapeHtml(`${b.name} › ${sb.name}`)} <span class="filter-chip-x" aria-hidden="true">×</span></button>`);
+      }
+    }
+    container.innerHTML = pills.join('');
   }
 
   function getFilteredFilterBudgetComboSections(rawQuery) {
@@ -317,9 +355,11 @@
     const all = getAllTxBudgetComboEntries();
     const selCatSet = new Set(state.filters.categoryIds || []);
     const selSubSet = new Set(state.filters.subcategoryIds || []);
+    const selBudSet = new Set(state.filters.budgetIds || []);
     const q = String(rawQuery || '').trim().toLowerCase();
 
     const inScope = (e) => {
+      if (selBudSet.size && selBudSet.has(e.budgetId)) return true;
       if (selSubSet.size) return selSubSet.has(e.subId) || (selCatSet.size > 0 && selCatSet.has(e.catId));
       if (selCatSet.size) return selCatSet.has(e.catId);
       return false;
@@ -344,7 +384,7 @@
     for (let i = 0; i < all.length; i++) {
       const e = all[i];
       const nameL = e.name.toLowerCase();
-      const pathL = `${e.catName} ${e.subName} ${e.name}`.toLowerCase();
+      const pathL = `${e.catName} ${e.subName} ${e.budgetName || ''} ${e.name}`.toLowerCase();
       if (!tokens.every((tok) => pathL.includes(tok))) continue;
       let rank = 5;
       if (nameL === q) rank = 0;
@@ -379,10 +419,11 @@
     for (const sec of sections) flat.push(...sec.items);
     filterBudgetComboItems = flat;
 
-    const selectedSet = new Set(CPL.state.filters.budgetIds || []);
+    const selectedBudSet = new Set(CPL.state.filters.budgetIds || []);
+    const selectedSubBudSet = new Set(CPL.state.filters.subBudgetIds || []);
     if (!flat.length) {
       filterBudgetComboActiveIdx = -1;
-      menu.innerHTML = '<div class="budget-combo-empty">No matching budget items</div>';
+      menu.innerHTML = '<div class="budget-combo-empty">No matching budget or sub-budget items</div>';
       return;
     }
 
@@ -396,24 +437,28 @@
         parts.push(`<div class="budget-combo-group-label">${escapeHtml(sec.label)}</div>`);
       }
       for (const e of sec.items) {
-        const isSelected = selectedSet.has(e.id);
+        const isSub = e.kind === 'subbudget';
+        const isSelected = isSub ? selectedSubBudSet.has(e.subBudgetId) : selectedBudSet.has(e.budgetId);
         const isActive = flatIdx === filterBudgetComboActiveIdx;
         const checkHtml = isSelected ? '<span class="budget-combo-option-check" aria-hidden="true">✓</span>' : '';
+        const subTagHtml = isSub ? '<span class="budget-combo-sub-tag">Sub</span>' : '';
         const accHtml = e.accountName
           ? `<span class="budget-combo-option-acc"${accountTintStyleAttr(e.accountColor)}>${escapeHtml(e.accountName)}</span>`
           : '';
         parts.push(`
           <button
             type="button"
-            class="budget-combo-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
+            class="budget-combo-option${isSub ? ' is-subbudget' : ''}${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
             role="option"
             aria-selected="${isSelected}"
-            data-budget-id="${escapeHtml(e.id)}"
+            data-item-kind="${e.kind}"
+            data-budget-id="${escapeHtml(e.budgetId)}"
+            data-subbudget-id="${escapeHtml(e.subBudgetId || '')}"
             data-combo-idx="${flatIdx}"
           >
             <span class="budget-combo-option-main">
-              <span class="budget-combo-option-name">${checkHtml}${escapeHtml(e.name)}</span>
-              <span class="budget-combo-option-path">${escapeHtml(e.catName)} › ${escapeHtml(e.subName)}</span>
+              <span class="budget-combo-option-name">${checkHtml}${escapeHtml(e.name)}${subTagHtml}</span>
+              <span class="budget-combo-option-path">${escapeHtml(e.parentPath)}</span>
             </span>
             ${accHtml}
           </button>
@@ -455,6 +500,26 @@
       CPL.state.filters.budgetIds = curr.filter((id) => id !== budgetId);
     } else {
       CPL.state.filters.budgetIds = [...curr, budgetId];
+    }
+    const searchEl = $('filterBudgetItemSearch');
+    if (searchEl) searchEl.value = '';
+    renderFilterBudgetSelectedPills();
+    if (keepOpen && filterBudgetComboOpen) {
+      renderFilterBudgetComboMenu('');
+    } else {
+      closeFilterBudgetCombo();
+    }
+    CPL.state.txVisibleLimit = PAGE_SIZE;
+    renderAll();
+  }
+
+  function toggleFilterSubBudgetItem(subBudgetId, { keepOpen = true } = {}) {
+    if (!subBudgetId || !CPL.idx.subBudgetsById.has(subBudgetId)) return;
+    const curr = Array.isArray(CPL.state.filters.subBudgetIds) ? CPL.state.filters.subBudgetIds : [];
+    if (curr.includes(subBudgetId)) {
+      CPL.state.filters.subBudgetIds = curr.filter((id) => id !== subBudgetId);
+    } else {
+      CPL.state.filters.subBudgetIds = [...curr, subBudgetId];
     }
     const searchEl = $('filterBudgetItemSearch');
     if (searchEl) searchEl.value = '';
@@ -583,14 +648,25 @@
       chips.push({ key: 'subcategoryId', filterId: sub.id, label: `Sub: ${sub.name}` });
     }
     const selectedBudSet = new Set(Array.isArray(f.budgetIds) ? f.budgetIds : []);
+    const selectedSubBudSet = new Set(Array.isArray(f.subBudgetIds) ? f.subBudgetIds : []);
     for (const bud of state.budgets) {
-      if (!selectedBudSet.has(bud.id)) continue;
-      chips.push({
-        key: 'budgetId',
-        filterId: bud.id,
-        label: `Budget: ${bud.name}`,
-        styleAttr: accountTintStyleAttr(bud.accountId ? db.getAccountColor(bud.accountId) : '')
-      });
+      if (selectedBudSet.has(bud.id)) {
+        chips.push({
+          key: 'budgetId',
+          filterId: bud.id,
+          label: `Budget: ${bud.name}`,
+          styleAttr: accountTintStyleAttr(bud.accountId ? db.getAccountColor(bud.accountId) : '')
+        });
+      }
+      for (const sb of db.getSubBudgetsForBudget(bud.id)) {
+        if (!selectedSubBudSet.has(sb.id)) continue;
+        chips.push({
+          key: 'subBudgetId',
+          filterId: sb.id,
+          label: `Sub-budget: ${bud.name} › ${sb.name}`,
+          styleAttr: accountTintStyleAttr(bud.accountId ? db.getAccountColor(bud.accountId) : '')
+        });
+      }
     }
     if (f.dateFrom) chips.push({ key: 'dateFrom', label: `From: ${formatDate(f.dateFrom)}` });
     if (f.dateTo) chips.push({ key: 'dateTo', label: `To: ${formatDate(f.dateTo)}` });
@@ -803,10 +879,13 @@
         ? `<span class="covered-pill tabular"${coveredTintAttr} title="${escapeHtml(coveredTitle)}">${escapeHtml(coveredText)}</span>`
         : '';
 
+      const budName = db.getBudgetName(t.budgetId);
+      const subBudName = db.getSubBudgetName(t.subBudgetId);
       const catParts = [
         db.getCategoryName(t.categoryId),
         db.getSubcategoryName(t.subcategoryId),
-        db.getBudgetName(t.budgetId)
+        budName,
+        subBudName
       ].filter(Boolean);
       let catHtml = '';
       if (catParts.length === 1) {
@@ -817,9 +896,13 @@
           const leaf = escapeHtml(catParts[catParts.length - 1]);
           catHtml = `<span class="tx-cat-path"><span class="tx-cat-parent">${parents}<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">${leaf}</span></span>`;
         } else {
-          const leaf = escapeHtml(catParts[catParts.length - 1]);
           const fullTitle = escapeHtml(catParts.join(' › '));
-          catHtml = `<span class="tx-cat-path" title="${fullTitle}"><span class="tx-cat-leaf">${leaf}</span></span>`;
+          if (budName && subBudName) {
+            catHtml = `<span class="tx-cat-path" title="${fullTitle}"><span class="tx-cat-parent">${escapeHtml(budName)}<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">${escapeHtml(subBudName)}</span></span>`;
+          } else {
+            const leaf = escapeHtml(catParts[catParts.length - 1]);
+            catHtml = `<span class="tx-cat-path" title="${fullTitle}"><span class="tx-cat-leaf">${leaf}</span></span>`;
+          }
         }
       }
 
@@ -891,7 +974,7 @@
     $('aboutVersion').textContent = `v${APP_VERSION}`;
     $('aboutStorage').textContent = state.usingFallback ? 'localStorage (fallback)' : `IndexedDB (${DB_NAME})`;
     $('aboutRecords').textContent =
-      `${state.transactions.length} transactions · ${state.accounts.length} accounts · ${state.budgets.length} budgets`;
+      `${state.transactions.length} transactions · ${state.accounts.length} accounts · ${state.budgets.length} budgets${state.subbudgets.length ? ` · ${state.subbudgets.length} sub-budgets` : ''}`;
   }
 
   const RAW_ROW_CAP = 10;
@@ -955,7 +1038,7 @@
         tbodyId: 'rawTxTableBody',
         countId: 'rawTxCount',
         moreBarId: 'rawTxMoreBar',
-        emptyColspan: 16,
+        emptyColspan: 17,
         emptyText: 'No transactions saved yet.',
         renderRow: (t) => {
           const signedCents = t.type === 'income' ? t.amountCents : -t.amountCents;
@@ -973,6 +1056,7 @@
               <td class="nowrap">${escapeHtml(db.getCategoryName(t.categoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getSubcategoryName(t.subcategoryId) || '—')}</td>
               <td class="nowrap">${escapeHtml(db.getBudgetName(t.budgetId) || '—')}</td>
+              <td class="nowrap">${escapeHtml(db.getSubBudgetName(t.subBudgetId) || '—')}</td>
               <td class="nowrap">${t.transferOnly ? 'Yes' : '—'}</td>
               <td class="nowrap">${t.highlighted ? 'Yes' : '—'}</td>
               <td class="col-wider">${escapeHtml(t.notes || '—')}</td>
@@ -1018,6 +1102,29 @@
             </tr>
           `;
         }
+      });
+      return;
+    }
+
+    if (section === 'subbudgets') {
+      renderRawSection({
+        section: 'subbudgets',
+        items: state.subbudgets,
+        tbodyId: 'rawSubBudgetsTableBody',
+        countId: 'rawSubBudgetCount',
+        moreBarId: 'rawSubBudgetsMoreBar',
+        emptyColspan: 6,
+        emptyText: 'No sub-budget items yet',
+        renderRow: (sb) => `
+          <tr>
+            <td class="mono nowrap">${escapeHtml(sb.id)}</td>
+            <td class="nowrap"><strong>${escapeHtml(db.getBudgetName(sb.budgetId) || '—')}</strong></td>
+            <td class="col-wide">${escapeHtml(sb.name)}</td>
+            <td class="tabular nowrap">${escapeHtml(sb.goalDate || '—')}</td>
+            <td class="nowrap">${sb.highlighted ? 'Yes' : '—'}</td>
+            <td class="col-wider">${escapeHtml(sb.description || '—')}</td>
+          </tr>
+        `
       });
       return;
     }
@@ -1130,7 +1237,7 @@
   function renderRawData() {
     syncRawWrapUI();
     $('rawStorageLabel').textContent = CPL.state.usingFallback ? 'localStorage' : `IndexedDB · ${DB_NAME}`;
-    for (const sec of ['transactions', 'budgets', 'categories', 'accounts', 'months', 'settings']) {
+    for (const sec of ['transactions', 'budgets', 'subbudgets', 'categories', 'accounts', 'months', 'settings']) {
       renderRawSectionByKey(sec);
     }
   }
@@ -1248,22 +1355,59 @@
     populateBulkBudgetItemSelect(catVal, subSelect.value);
   }
 
+  function populateBulkSubBudgetSelect(catVal, subVal, budgetVal) {
+    const sbSelect = $('bulkSubBudgetItem');
+    if (catVal === '__keep__' || subVal === '__keep__' || budgetVal === '__keep__') {
+      setSelectOptions(sbSelect, [], {
+        extraOptions: [
+          { value: '__keep__', label: 'Keep unchanged' },
+          { value: '__clear__', label: 'Clear sub-budget' }
+        ],
+        value: '__keep__'
+      });
+      sbSelect.disabled = false;
+      return;
+    }
+    if (catVal === '__clear__' || subVal === '__clear__' || budgetVal === '__clear__') {
+      setSelectOptions(sbSelect, [], { extraOptions: [{ value: '__clear__', label: 'Clear sub-budget' }] });
+      sbSelect.disabled = true;
+      return;
+    }
+    const items = CPL.db.getSubBudgetsForBudget(budgetVal);
+    if (!items.length) {
+      setSelectOptions(sbSelect, [], { extraOptions: [{ value: '__clear__', label: 'No sub-budgets' }] });
+      sbSelect.disabled = true;
+      return;
+    }
+    sbSelect.disabled = false;
+    setSelectOptions(sbSelect, items.map((sb) => ({ value: sb.id, label: sb.name })), {
+      extraOptions: [
+        { value: '__keep__', label: 'Keep unchanged' },
+        { value: '__clear__', label: 'Clear sub-budget' }
+      ],
+      value: '__keep__'
+    });
+  }
+
   function populateBulkBudgetItemSelect(catVal, subVal) {
     const itemSelect = $('bulkBudgetItem');
     if (catVal === '__keep__' || subVal === '__keep__') {
       setSelectOptions(itemSelect, [], { extraOptions: [{ value: '__keep__', label: 'Keep unchanged' }] });
       itemSelect.disabled = true;
+      populateBulkSubBudgetSelect(catVal, subVal, '__keep__');
       return;
     }
     if (catVal === '__clear__' || subVal === '__clear__') {
       setSelectOptions(itemSelect, [], { extraOptions: [{ value: '__clear__', label: 'Clear budget item' }] });
       itemSelect.disabled = true;
+      populateBulkSubBudgetSelect(catVal, subVal, '__clear__');
       return;
     }
     const items = CPL.db.getBudgetsForSub(subVal);
     if (!items.length) {
       setSelectOptions(itemSelect, [], { extraOptions: [{ value: '__clear__', label: 'No budget items' }] });
       itemSelect.disabled = true;
+      populateBulkSubBudgetSelect(catVal, subVal, '__clear__');
       return;
     }
     itemSelect.disabled = false;
@@ -1274,6 +1418,7 @@
       ],
       value: '__keep__'
     });
+    populateBulkSubBudgetSelect(catVal, subVal, itemSelect.value);
   }
 
   function openBulkModal() {
@@ -1329,6 +1474,7 @@
     const newCategory = $('bulkCategory').value;
     const newSub = $('bulkSubcategory').value;
     const newBudget = $('bulkBudgetItem').value;
+    const newSubBudget = $('bulkSubBudgetItem').value;
     const newVendor = $('bulkVendor').value.trim();
     const newCoveredBy = $('bulkCoveredByAccount').value;
     const newCoveredDate = $('bulkCoveredDate').value;
@@ -1337,7 +1483,7 @@
 
     if (
       newType === '__keep__' && newAccount === '__keep__' && newCategory === '__keep__' &&
-      newSub === '__keep__' && newBudget === '__keep__' && !newVendor &&
+      newSub === '__keep__' && newBudget === '__keep__' && newSubBudget === '__keep__' && !newVendor &&
       newCoveredBy === '__keep__' && !newCoveredDate &&
       newHighlight === '__keep__' && newTransferOnly === '__keep__'
     ) {
@@ -1357,21 +1503,36 @@
         tx.categoryId = '';
         tx.subcategoryId = '';
         tx.budgetId = '';
+        tx.subBudgetId = '';
       } else if (newCategory !== '__keep__') {
         if (tx.categoryId !== newCategory) {
           tx.subcategoryId = '';
           tx.budgetId = '';
+          tx.subBudgetId = '';
         }
         tx.categoryId = newCategory;
         if (newSub === '__clear__') {
           tx.subcategoryId = '';
           tx.budgetId = '';
+          tx.subBudgetId = '';
         } else if (newSub !== '__keep__') {
-          if (tx.subcategoryId !== newSub) tx.budgetId = '';
+          if (tx.subcategoryId !== newSub) {
+            tx.budgetId = '';
+            tx.subBudgetId = '';
+          }
           tx.subcategoryId = newSub;
-          if (newBudget === '__clear__') tx.budgetId = '';
-          else if (newBudget !== '__keep__') tx.budgetId = newBudget;
+          if (newBudget === '__clear__') {
+            tx.budgetId = '';
+            tx.subBudgetId = '';
+          } else if (newBudget !== '__keep__') {
+            if (tx.budgetId !== newBudget) tx.subBudgetId = '';
+            tx.budgetId = newBudget;
+            if (newSubBudget === '__clear__') tx.subBudgetId = '';
+            else if (newSubBudget !== '__keep__') tx.subBudgetId = newSubBudget;
+          }
         }
+      } else if (newSubBudget === '__clear__') {
+        tx.subBudgetId = '';
       }
       if (newVendor) tx.vendor = newVendor;
       if (newCoveredBy === '__clear__') {
@@ -1478,17 +1639,42 @@
     for (const cat of state.categories) {
       for (const sub of db.getSubcategoriesForCat(cat.id)) {
         for (const bud of db.getBudgetsForSub(sub.id)) {
+          const accName = bud.accountId ? db.getAccountName(bud.accountId) : '';
+          const accColor = bud.accountId ? db.getAccountColor(bud.accountId) : '';
           entries.push({
+            kind: 'budget',
             id: bud.id,
+            budgetId: bud.id,
+            subBudgetId: '',
             name: bud.name,
+            budgetName: bud.name,
+            parentPath: `${cat.name} › ${sub.name}`,
             catId: cat.id,
             catName: cat.name,
             subId: sub.id,
             subName: sub.name,
             accountId: bud.accountId || '',
-            accountName: bud.accountId ? db.getAccountName(bud.accountId) : '',
-            accountColor: bud.accountId ? db.getAccountColor(bud.accountId) : ''
+            accountName: accName,
+            accountColor: accColor
           });
+          for (const sb of db.getSubBudgetsForBudget(bud.id)) {
+            entries.push({
+              kind: 'subbudget',
+              id: sb.id,
+              budgetId: bud.id,
+              subBudgetId: sb.id,
+              name: sb.name,
+              budgetName: bud.name,
+              parentPath: `${cat.name} › ${sub.name} › ${bud.name}`,
+              catId: cat.id,
+              catName: cat.name,
+              subId: sub.id,
+              subName: sub.name,
+              accountId: bud.accountId || '',
+              accountName: accName,
+              accountColor: accColor
+            });
+          }
         }
       }
     }
@@ -1502,7 +1688,7 @@
     const searchEl = $('txBudgetItemSearch');
     if (searchEl) {
       searchEl.disabled = !hasAnyBudgets;
-      searchEl.placeholder = hasAnyBudgets ? 'Type to search or pick a budget item...' : 'No budget items yet';
+      searchEl.placeholder = hasAnyBudgets ? 'Type to search budget or sub-budget item...' : 'No budget items yet';
       searchEl.value = bud ? bud.name : '';
     }
     const clearBtn = $('txBudgetItemClearBtn');
@@ -1547,7 +1733,7 @@
     for (let i = 0; i < all.length; i++) {
       const e = all[i];
       const nameL = e.name.toLowerCase();
-      const pathL = `${e.catName} ${e.subName} ${e.name}`.toLowerCase();
+      const pathL = `${e.catName} ${e.subName} ${e.budgetName || ''} ${e.name}`.toLowerCase();
       if (!tokens.every((tok) => pathL.includes(tok))) continue;
       let rank = 5;
       if (nameL === q) rank = 0;
@@ -1583,17 +1769,20 @@
     for (const sec of sections) flat.push(...sec.items);
     txBudgetComboItems = flat;
 
-    const selectedId = $('txBudgetItem').value || '';
+    const selectedBudId = $('txBudgetItem').value || '';
+    const selectedSubBudId = $('txSubBudgetItem')?.value || '';
     if (!flat.length) {
       txBudgetComboActiveIdx = -1;
-      menu.innerHTML = '<div class="budget-combo-empty">No matching budget items</div>';
+      menu.innerHTML = '<div class="budget-combo-empty">No matching budget or sub-budget items</div>';
       return;
     }
 
     if (String(rawQuery || '').trim()) {
       txBudgetComboActiveIdx = 0;
     } else {
-      const selIdx = selectedId ? flat.findIndex((e) => e.id === selectedId) : -1;
+      const selIdx = selectedSubBudId
+        ? flat.findIndex((e) => e.kind === 'subbudget' && e.subBudgetId === selectedSubBudId)
+        : (selectedBudId ? flat.findIndex((e) => e.kind === 'budget' && e.budgetId === selectedBudId) : -1);
       txBudgetComboActiveIdx = selIdx;
     }
 
@@ -1605,23 +1794,29 @@
         parts.push(`<div class="budget-combo-group-label">${escapeHtml(sec.label)}</div>`);
       }
       for (const e of sec.items) {
-        const isSelected = e.id === selectedId;
+        const isSub = e.kind === 'subbudget';
+        const isSelected = isSub
+          ? (Boolean(selectedSubBudId) && e.subBudgetId === selectedSubBudId)
+          : (!selectedSubBudId && e.budgetId === selectedBudId);
         const isActive = flatIdx === txBudgetComboActiveIdx;
+        const subTagHtml = isSub ? '<span class="budget-combo-sub-tag">Sub</span>' : '';
         const accHtml = e.accountName
           ? `<span class="budget-combo-option-acc"${accountTintStyleAttr(e.accountColor)}>${escapeHtml(e.accountName)}</span>`
           : '';
         parts.push(`
           <button
             type="button"
-            class="budget-combo-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
+            class="budget-combo-option${isSub ? ' is-subbudget' : ''}${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
             role="option"
             aria-selected="${isSelected}"
-            data-budget-id="${escapeHtml(e.id)}"
+            data-item-kind="${e.kind}"
+            data-budget-id="${escapeHtml(e.budgetId)}"
+            data-subbudget-id="${escapeHtml(e.subBudgetId || '')}"
             data-combo-idx="${flatIdx}"
           >
             <span class="budget-combo-option-main">
-              <span class="budget-combo-option-name">${escapeHtml(e.name)}</span>
-              <span class="budget-combo-option-path">${escapeHtml(e.catName)} › ${escapeHtml(e.subName)}</span>
+              <span class="budget-combo-option-name">${escapeHtml(e.name)}${subTagHtml}</span>
+              <span class="budget-combo-option-path">${escapeHtml(e.parentPath)}</span>
             </span>
             ${accHtml}
           </button>
@@ -1643,13 +1838,32 @@
     if (searchEl) searchEl.setAttribute('aria-expanded', 'true');
   }
 
-  function selectTxBudgetItem(budgetId, { closeMenu = true } = {}) {
+  function populateFormSubBudgetSelect(budgetId, selectedSubBudgetId = '') {
+    const field = $('txSubBudgetField');
+    const el = $('txSubBudgetItem');
+    if (!field || !el) return;
+    const subs = budgetId ? CPL.db.getSubBudgetsForBudget(budgetId) : [];
+    if (!budgetId || !subs.length) {
+      setSelectOptions(el, [], { emptyLabel: 'None', value: '' });
+      field.hidden = true;
+      return;
+    }
+    field.hidden = false;
+    const validId = selectedSubBudgetId && subs.some((sb) => sb.id === selectedSubBudgetId) ? selectedSubBudgetId : '';
+    setSelectOptions(el, subs.map((sb) => ({ value: sb.id, label: sb.name })), {
+      emptyLabel: 'None (Budget item directly)',
+      value: validId
+    });
+  }
+
+  function selectTxBudgetItem(budgetId, { subBudgetId = '', closeMenu = true } = {}) {
     const { idx } = CPL;
     const bud = budgetId ? idx.budgetsById.get(budgetId) : null;
     closeTxDescCombo();
     if (!bud) {
       $('txBudgetItem').value = '';
       txBudgetComboDirty = false;
+      populateFormSubBudgetSelect('', '');
       syncTxBudgetComboInput();
       if (closeMenu) closeTxBudgetCombo({ commit: false });
       return;
@@ -1657,7 +1871,7 @@
     const sub = idx.subcategoriesById.get(bud.subcategoryId);
     const catId = sub ? sub.categoryId : '';
     $('txCategory').value = catId;
-    populateFormSubcategorySelect(catId, bud.subcategoryId, bud.id);
+    populateFormSubcategorySelect(catId, bud.subcategoryId, bud.id, subBudgetId);
     if (closeMenu) closeTxBudgetCombo({ commit: false });
   }
 
@@ -1668,12 +1882,20 @@
     if (!raw) {
       $('txBudgetItem').value = '';
       txBudgetComboDirty = false;
+      populateFormSubBudgetSelect('', '');
       syncTxBudgetComboInput();
       return;
     }
     const matched = CPL.db.getBudgetByName(raw);
     if (matched) {
       selectTxBudgetItem(matched.id, { closeMenu: false });
+      return;
+    }
+    // Check if the typed name uniquely matches a sub-budget item
+    const lower = raw.toLowerCase();
+    const sbMatches = CPL.state.subbudgets.filter((sb) => String(sb.name || '').trim().toLowerCase() === lower);
+    if (sbMatches.length === 1) {
+      selectTxBudgetItem(sbMatches[0].budgetId, { subBudgetId: sbMatches[0].id, closeMenu: false });
       return;
     }
     txBudgetComboDirty = false;
@@ -1696,7 +1918,7 @@
     syncTxBudgetComboInput();
   }
 
-  function populateFormBudgetItemSelect(subId, selectedBudgetId = '') {
+  function populateFormBudgetItemSelect(subId, selectedBudgetId = '', selectedSubBudgetId = '') {
     const items = subId ? CPL.db.getBudgetsForSub(subId) : [];
     let resolvedId = '';
     if (selectedBudgetId && CPL.idx.budgetsById.has(selectedBudgetId)) {
@@ -1707,16 +1929,17 @@
     }
     $('txBudgetItem').value = resolvedId;
     txBudgetComboDirty = false;
+    populateFormSubBudgetSelect(resolvedId, selectedSubBudgetId);
     syncTxBudgetComboInput();
   }
 
-  function populateFormSubcategorySelect(catId, selectedSubId = '', selectedBudgetId = '') {
+  function populateFormSubcategorySelect(catId, selectedSubId = '', selectedBudgetId = '', selectedSubBudgetId = '') {
     const el = $('txSubcategory');
     const subs = catId ? CPL.db.getSubcategoriesForCat(catId) : [];
     if (!catId || !subs.length) {
       setSelectOptions(el, [], { emptyLabel: catId ? 'No sub-categories' : 'None' });
       el.disabled = true;
-      populateFormBudgetItemSelect('', '');
+      populateFormBudgetItemSelect('', '', '');
       return;
     }
     el.disabled = false;
@@ -1724,18 +1947,23 @@
       emptyLabel: 'None',
       value: selectedSubId
     });
-    populateFormBudgetItemSelect(chosenSub, selectedBudgetId);
+    populateFormBudgetItemSelect(chosenSub, selectedBudgetId, selectedSubBudgetId);
   }
 
-  function populateFormSelects(accId = '', catId = '', subId = '', budgetId = '', coveredByAccId = '') {
+  function populateFormSelects(accId = '', catId = '', subId = '', budgetId = '', coveredByAccId = '', subBudgetId = '') {
     const accOpts = CPL.db.getOrderedAccounts().map((a) => ({ value: a.id, label: a.name }));
     setSelectOptions($('txAccount'), accOpts, { value: accId || accOpts[0]?.value || CPL.db.getDefaultAccountId() });
     setSelectOptions($('txCoveredByAccount'), accOpts, { emptyLabel: 'None', value: coveredByAccId || '' });
 
+    let resolvedBudgetId = budgetId;
+    if (!resolvedBudgetId && subBudgetId) {
+      const sb = CPL.idx.subBudgetsById.get(subBudgetId);
+      if (sb) resolvedBudgetId = sb.budgetId;
+    }
     let resolvedCatId = catId;
     let resolvedSubId = subId;
-    if (budgetId && (!resolvedCatId || !resolvedSubId)) {
-      const bud = CPL.idx.budgetsById.get(budgetId);
+    if (resolvedBudgetId && (!resolvedCatId || !resolvedSubId)) {
+      const bud = CPL.idx.budgetsById.get(resolvedBudgetId);
       const sub = bud ? CPL.idx.subcategoriesById.get(bud.subcategoryId) : null;
       if (sub) {
         resolvedSubId = resolvedSubId || sub.id;
@@ -1748,7 +1976,7 @@
       CPL.state.categories.map((c) => ({ value: c.id, label: c.name })),
       { emptyLabel: 'Uncategorized', value: resolvedCatId }
     );
-    populateFormSubcategorySelect(chosenCat, resolvedSubId, budgetId);
+    populateFormSubcategorySelect(chosenCat, resolvedSubId, resolvedBudgetId, subBudgetId);
   }
 
   let txDescComboOpen = false;
@@ -1756,10 +1984,10 @@
   let txDescComboActiveIdx = -1;
   let txDescIndexCache = { key: '', list: [] };
 
-  function getCachedBudgetDescriptions(budgetId) {
+  function getCachedBudgetDescriptions(budgetId, subBudgetId = '') {
     const { state } = CPL;
     const editingId = state.editingTxId || '';
-    const cacheKey = `${budgetId}|${state.dataVersion}|${editingId}`;
+    const cacheKey = `${budgetId}|${subBudgetId}|${state.dataVersion}|${editingId}`;
     if (txDescIndexCache.key === cacheKey) return txDescIndexCache.list;
 
     const byLower = new Map();
@@ -1771,11 +1999,20 @@
       const key = desc.toLowerCase();
       const dateStr = t.date || '';
       const created = Number(t.createdAt) || 0;
+      const isSubMatch = Boolean(subBudgetId && t.subBudgetId === subBudgetId);
       const rec = byLower.get(key);
       if (!rec) {
-        byLower.set(key, { key, text: desc, count: 1, latestDate: dateStr, latestCreated: created });
+        byLower.set(key, {
+          key,
+          text: desc,
+          count: 1,
+          subCount: isSubMatch ? 1 : 0,
+          latestDate: dateStr,
+          latestCreated: created
+        });
       } else {
         rec.count++;
+        if (isSubMatch) rec.subCount++;
         if (dateStr > rec.latestDate || (dateStr === rec.latestDate && created >= rec.latestCreated)) {
           rec.text = desc;
           rec.latestDate = dateStr;
@@ -1785,15 +2022,20 @@
     }
 
     const list = Array.from(byLower.values()).sort(
-      (a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate) || a.text.localeCompare(b.text)
+      (a, b) =>
+        (b.subCount > 0 ? 1 : 0) - (a.subCount > 0 ? 1 : 0) ||
+        b.subCount - a.subCount ||
+        b.count - a.count ||
+        b.latestDate.localeCompare(a.latestDate) ||
+        a.text.localeCompare(b.text)
     );
     txDescIndexCache = { key: cacheKey, list };
     return list;
   }
 
-  function getTxDescSuggestions(budgetId, rawQuery = '') {
+  function getTxDescSuggestions(budgetId, rawQuery = '', subBudgetId = '') {
     if (!budgetId) return [];
-    const list = getCachedBudgetDescriptions(budgetId);
+    const list = getCachedBudgetDescriptions(budgetId, subBudgetId);
     if (!list.length) return [];
 
     const q = String(rawQuery || '').trim().toLowerCase();
@@ -1813,6 +2055,8 @@
     ranked.sort(
       (a, b) =>
         a.rank - b.rank ||
+        (b.item.subCount > 0 ? 1 : 0) - (a.item.subCount > 0 ? 1 : 0) ||
+        b.item.subCount - a.item.subCount ||
         b.item.count - a.item.count ||
         b.item.latestDate.localeCompare(a.item.latestDate) ||
         a.item.text.localeCompare(b.item.text)
@@ -1850,9 +2094,10 @@
 
   function openTxDescCombo(rawQuery = undefined) {
     const budgetId = $('txBudgetItem').value || '';
+    const subBudgetId = $('txSubBudgetItem')?.value || '';
     const inputEl = $('txDescription');
     const q = rawQuery !== undefined ? rawQuery : (inputEl?.value || '');
-    const items = getTxDescSuggestions(budgetId, q);
+    const items = getTxDescSuggestions(budgetId, q, subBudgetId);
     if (!items.length) {
       closeTxDescCombo();
       return;
@@ -1863,8 +2108,10 @@
     txDescComboActiveIdx = -1;
 
     const budName = CPL.db.getBudgetName(budgetId);
-    const headerHtml = budName
-      ? `<div class="budget-combo-group-label">From ${escapeHtml(budName)}</div>`
+    const subBudName = subBudgetId ? CPL.db.getSubBudgetName(subBudgetId) : '';
+    const scopeLabel = budName && subBudName ? `${budName} › ${subBudName}` : budName;
+    const headerHtml = scopeLabel
+      ? `<div class="budget-combo-group-label">From ${escapeHtml(scopeLabel)}</div>`
       : '';
     const rowsHtml = items
       .map((item, idx) => {
@@ -1923,7 +2170,7 @@
       $('txNotes').value = tx.notes || '';
       $('txHighlighted').checked = Boolean(tx.highlighted);
       $('txTransferOnly').checked = Boolean(tx.transferOnly);
-      populateFormSelects(tx.accountId, tx.categoryId, tx.subcategoryId, tx.budgetId, tx.coveredByAccountId);
+      populateFormSelects(tx.accountId, tx.categoryId, tx.subcategoryId, tx.budgetId, tx.coveredByAccountId, tx.subBudgetId || '');
       $('deleteTxBtn').hidden = false;
     } else {
       CPL.state.editingTxId = null;
@@ -1937,7 +2184,7 @@
       $('txNotes').value = '';
       $('txHighlighted').checked = false;
       $('txTransferOnly').checked = false;
-      populateFormSelects('', '', '', '', '');
+      populateFormSelects('', '', '', '', '', '');
       $('deleteTxBtn').hidden = true;
     }
 
@@ -1957,6 +2204,11 @@
     closeTxBudgetCombo({ commit: true });
     closeTxDescCombo();
 
+    const budgetId = $('txBudgetItem').value || '';
+    const rawSubBudgetId = $('txSubBudgetField')?.hidden ? '' : ($('txSubBudgetItem')?.value || '');
+    const sbObj = rawSubBudgetId ? idx.subBudgetsById.get(rawSubBudgetId) : null;
+    const subBudgetId = sbObj && sbObj.budgetId === budgetId ? sbObj.id : '';
+
     const existing = state.editingTxId ? idx.txById.get(state.editingTxId) : null;
     const rec = {
       id: existing ? existing.id : generateId('tx'),
@@ -1970,7 +2222,8 @@
       coveredDate: $('txCoveredDate').value || '',
       categoryId: $('txCategory').value,
       subcategoryId: $('txSubcategory').disabled ? '' : $('txSubcategory').value,
-      budgetId: $('txBudgetItem').value || '',
+      budgetId,
+      subBudgetId,
       notes: $('txNotes').value.trim(),
       highlighted: Boolean($('txHighlighted').checked),
       transferOnly: Boolean($('txTransferOnly').checked),
@@ -2667,6 +2920,7 @@
     state.budgetHideZero = false;
     state.budgetOnlyHighlighted = false;
     state.budgetCollapsedCatIds.clear();
+    state.budgetCollapsedSubBudgetIds.clear();
     state.rawExpanded.clear();
     state.viewScrollY = {};
     state.pendingImport = null;
@@ -2690,7 +2944,7 @@
 
   function clearFilters() {
     CPL.state.filters = {
-      query: '', accountIds: [], includeCovered: true, categoryIds: [], subcategoryIds: [], budgetIds: [],
+      query: '', accountIds: [], includeCovered: true, categoryIds: [], subcategoryIds: [], budgetIds: [], subBudgetIds: [],
       type: '', highlight: '', dateFrom: '', dateTo: ''
     };
     CPL.state.txVisibleLimit = PAGE_SIZE;
@@ -2789,12 +3043,15 @@
     $('txCategory').addEventListener('change', (e) => {
       closeTxBudgetCombo({ commit: false });
       closeTxDescCombo();
-      populateFormSubcategorySelect(e.target.value, '', '');
+      populateFormSubcategorySelect(e.target.value, '', '', '');
     });
     $('txSubcategory').addEventListener('change', (e) => {
       closeTxBudgetCombo({ commit: false });
       closeTxDescCombo();
-      populateFormBudgetItemSelect(e.target.value, '');
+      populateFormBudgetItemSelect(e.target.value, '', '');
+    });
+    $('txSubBudgetItem').addEventListener('change', () => {
+      closeTxDescCombo();
     });
     $('txAccount').addEventListener('change', updateTxBudgetAccountHint);
 
@@ -2820,6 +3077,7 @@
       const val = e.target.value;
       if (!val.trim()) {
         $('txBudgetItem').value = '';
+        populateFormSubBudgetSelect('', '');
         $('txBudgetItemClearBtn').hidden = true;
         updateTxBudgetAccountHint();
       } else {
@@ -2852,7 +3110,7 @@
         if (txBudgetComboOpen && txBudgetComboItems.length) {
           e.preventDefault();
           const chosen = txBudgetComboItems[txBudgetComboActiveIdx >= 0 ? txBudgetComboActiveIdx : 0];
-          if (chosen) selectTxBudgetItem(chosen.id);
+          if (chosen) selectTxBudgetItem(chosen.budgetId, { subBudgetId: chosen.subBudgetId || '' });
         }
       } else if (e.key === 'Escape') {
         if (txBudgetComboOpen) {
@@ -2870,13 +3128,14 @@
     budgetMenu.addEventListener('click', (e) => {
       const opt = e.target.closest('button[data-budget-id]');
       if (!opt) return;
-      selectTxBudgetItem(opt.dataset.budgetId);
+      selectTxBudgetItem(opt.dataset.budgetId, { subBudgetId: opt.dataset.subbudgetId || '' });
     });
     $('txBudgetItemClearBtn').addEventListener('mousedown', (e) => e.preventDefault());
     $('txBudgetItemClearBtn').addEventListener('click', () => {
       $('txBudgetItem').value = '';
       txBudgetComboDirty = false;
       closeTxDescCombo();
+      populateFormSubBudgetSelect('', '');
       syncTxBudgetComboInput();
       budgetSearch.focus({ preventScroll: true });
       openTxBudgetCombo({ useInputValue: false });
@@ -2999,6 +3258,7 @@
     $('bulkDeleteBtn').addEventListener('click', handleBulkDelete);
     $('bulkCategory').addEventListener('change', (e) => populateBulkSubcategorySelect(e.target.value));
     $('bulkSubcategory').addEventListener('change', (e) => populateBulkBudgetItemSelect($('bulkCategory').value, e.target.value));
+    $('bulkBudgetItem').addEventListener('change', (e) => populateBulkSubBudgetSelect($('bulkCategory').value, $('bulkSubcategory').value, e.target.value));
     $('bulkEditForm').addEventListener('submit', handleBulkEditSubmit);
 
     const debouncedSearch = debounce(() => {
@@ -3047,6 +3307,13 @@
         const targetId = chip.dataset.filterId || '';
         f.budgetIds = targetId
           ? (f.budgetIds || []).filter((id) => id !== targetId)
+          : [];
+        renderFilterBudgetSelectedPills();
+        if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
+      } else if (key === 'subBudgetId') {
+        const targetId = chip.dataset.filterId || '';
+        f.subBudgetIds = targetId
+          ? (f.subBudgetIds || []).filter((id) => id !== targetId)
           : [];
         renderFilterBudgetSelectedPills();
         if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
@@ -3131,11 +3398,19 @@
     });
 
     $('filterBudgetSelectedPills').addEventListener('click', (e) => {
-      const btn = e.target.closest('button[data-remove-filter-budget-id]');
-      if (!btn) return;
-      const budgetId = btn.dataset.removeFilterBudgetId || '';
-      if (!budgetId) return;
-      CPL.state.filters.budgetIds = (CPL.state.filters.budgetIds || []).filter((id) => id !== budgetId);
+      const budBtn = e.target.closest('button[data-remove-filter-budget-id]');
+      const subBudBtn = !budBtn ? e.target.closest('button[data-remove-filter-subbudget-id]') : null;
+      if (budBtn) {
+        const budgetId = budBtn.dataset.removeFilterBudgetId || '';
+        if (!budgetId) return;
+        CPL.state.filters.budgetIds = (CPL.state.filters.budgetIds || []).filter((id) => id !== budgetId);
+      } else if (subBudBtn) {
+        const subBudgetId = subBudBtn.dataset.removeFilterSubbudgetId || '';
+        if (!subBudgetId) return;
+        CPL.state.filters.subBudgetIds = (CPL.state.filters.subBudgetIds || []).filter((id) => id !== subBudgetId);
+      } else {
+        return;
+      }
       renderFilterBudgetSelectedPills();
       if (filterBudgetComboOpen) renderFilterBudgetComboMenu($('filterBudgetItemSearch')?.value || '');
       CPL.state.txVisibleLimit = PAGE_SIZE;
@@ -3181,7 +3456,10 @@
         if (filterBudgetComboOpen && filterBudgetComboItems.length) {
           e.preventDefault();
           const chosen = filterBudgetComboItems[filterBudgetComboActiveIdx >= 0 ? filterBudgetComboActiveIdx : 0];
-          if (chosen) toggleFilterBudgetItem(chosen.id, { keepOpen: true });
+          if (chosen) {
+            if (chosen.kind === 'subbudget') toggleFilterSubBudgetItem(chosen.subBudgetId, { keepOpen: true });
+            else toggleFilterBudgetItem(chosen.budgetId, { keepOpen: true });
+          }
         }
       } else if (e.key === 'Escape') {
         if (filterBudgetComboOpen) {
@@ -3199,7 +3477,11 @@
     filterBudgetMenu.addEventListener('click', (e) => {
       const opt = e.target.closest('button[data-budget-id]');
       if (!opt) return;
-      toggleFilterBudgetItem(opt.dataset.budgetId, { keepOpen: true });
+      if (opt.dataset.itemKind === 'subbudget' && opt.dataset.subbudgetId) {
+        toggleFilterSubBudgetItem(opt.dataset.subbudgetId, { keepOpen: true });
+      } else {
+        toggleFilterBudgetItem(opt.dataset.budgetId, { keepOpen: true });
+      }
     });
     $('filterBudgetItemClearBtn').addEventListener('mousedown', (e) => e.preventDefault());
     $('filterBudgetItemClearBtn').addEventListener('click', () => {
@@ -3208,8 +3490,9 @@
         syncFilterBudgetClearBtn();
         filterBudgetSearch.focus({ preventScroll: true });
         openFilterBudgetCombo({ useInputValue: false });
-      } else if ((CPL.state.filters.budgetIds || []).length) {
+      } else if ((CPL.state.filters.budgetIds || []).length || (CPL.state.filters.subBudgetIds || []).length) {
         CPL.state.filters.budgetIds = [];
+        CPL.state.filters.subBudgetIds = [];
         renderFilterBudgetSelectedPills();
         if (filterBudgetComboOpen) renderFilterBudgetComboMenu('');
         CPL.state.txVisibleLimit = PAGE_SIZE;
@@ -3398,13 +3681,17 @@
       const el = e.target.closest('[data-budget-action]');
       if (!el) return;
       const action = el.dataset.budgetAction;
-      const { catId = '', subId = '', budgetId = '' } = el.dataset;
+      const { catId = '', subId = '', budgetId = '', subbudgetId = '' } = el.dataset;
       if (action === 'toggle-cat') {
         if (CPL.state.budgetCollapsedCatIds.has(catId)) CPL.state.budgetCollapsedCatIds.delete(catId);
         else CPL.state.budgetCollapsedCatIds.add(catId);
         B.renderBudgetList();
+      } else if (action === 'toggle-subbudgets') {
+        if (CPL.state.budgetCollapsedSubBudgetIds.has(budgetId)) CPL.state.budgetCollapsedSubBudgetIds.delete(budgetId);
+        else CPL.state.budgetCollapsedSubBudgetIds.add(budgetId);
+        B.renderBudgetList();
       } else {
-        B.openBudgetItemModal({ mode: action, catId, subId, budgetId });
+        B.openBudgetItemModal({ mode: action, catId, subId, budgetId, subBudgetId: subbudgetId });
       }
     });
 
@@ -3421,6 +3708,16 @@
       $('budgetGoalAmount').value = '';
       $('budgetGoalSpend').value = '';
       B.updateBudgetAllocPreview('goal');
+    });
+    $('subBudgetGoalDate').addEventListener('change', () => B.updateSubBudgetPreview());
+    $('subBudgetClearGoalBtn').addEventListener('click', () => {
+      $('subBudgetGoalDate').value = '';
+      B.updateSubBudgetPreview();
+    });
+    $('budgetAddSubBudgetBtn').addEventListener('click', () => {
+      const ctx = CPL.state.budgetEdit;
+      if (!ctx || !ctx.budgetId) return;
+      B.openBudgetItemModal({ mode: 'add-subbudget', catId: ctx.catId, subId: ctx.subId, budgetId: ctx.budgetId });
     });
     $('budgetItemForm').addEventListener('submit', B.handleBudgetItemSave);
     $('deleteBudgetItemBtn').addEventListener('click', B.handleBudgetItemDelete);
@@ -3630,6 +3927,7 @@
       state.categories = Array.isArray(loaded.categories) ? loaded.categories : [];
       state.subcategories = Array.isArray(loaded.subcategories) ? loaded.subcategories : [];
       state.budgets = Array.isArray(loaded.budgets) ? loaded.budgets : [];
+      state.subbudgets = Array.isArray(loaded.subbudgets) ? loaded.subbudgets : [];
       state.months = Array.isArray(loaded.months) ? loaded.months : [];
       state.transactions = Array.isArray(loaded.transactions) ? loaded.transactions : [];
       const rawSettings = loaded.settings || {};

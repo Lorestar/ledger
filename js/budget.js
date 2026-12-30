@@ -221,11 +221,17 @@
     const m1 = shiftMonth(ym, -1);
     const m2 = shiftMonth(ym, -2);
 
-    // Step A: Aggregate month transactions + 3-month spend history (excl. transfer-only) in one O(T) pass
+    // Step A: Aggregate month transactions + 3-month net spend history (total, direct & per sub-budget, excl. transfer-only) in one O(T) pass
     const activityByBudgetId = new Map();
     const spendByBudgetM0 = new Map();
     const spendByBudgetM1 = new Map();
     const spendByBudgetM2 = new Map();
+    const directSpendByBudgetM0 = new Map();
+    const directSpendByBudgetM1 = new Map();
+    const directSpendByBudgetM2 = new Map();
+    const spendBySubBudgetM0 = new Map();
+    const spendBySubBudgetM1 = new Map();
+    const spendBySubBudgetM2 = new Map();
     let actualIncomeCents = 0;
     let uncategorizedActivityCents = 0;
     let uncategorizedTxCount = 0;
@@ -243,6 +249,8 @@
         const subBudgets = db.getBudgetsForSub(t.subcategoryId);
         if (subBudgets.length === 1) targetBudgetId = subBudgets[0].id;
       }
+      const validSubBudget = t.subBudgetId ? idx.subBudgetsById.get(t.subBudgetId) : null;
+      const targetSubBudgetId = validSubBudget && validSubBudget.budgetId === targetBudgetId ? validSubBudget.id : '';
 
       // Live activity & income KPIs apply to the viewed month (m0)
       if (txYm === m0) {
@@ -259,8 +267,15 @@
       // 3-month spend stats: net spent (expenses minus income), excluding transfer-only transactions
       if (targetBudgetId && !t.transferOnly) {
         const spendDelta = t.type === 'income' ? -cents : cents;
-        const map = txYm === m0 ? spendByBudgetM0 : txYm === m1 ? spendByBudgetM1 : spendByBudgetM2;
-        map.set(targetBudgetId, (map.get(targetBudgetId) || 0) + spendDelta);
+        const totalMap = txYm === m0 ? spendByBudgetM0 : txYm === m1 ? spendByBudgetM1 : spendByBudgetM2;
+        totalMap.set(targetBudgetId, (totalMap.get(targetBudgetId) || 0) + spendDelta);
+        if (targetSubBudgetId) {
+          const sbMap = txYm === m0 ? spendBySubBudgetM0 : txYm === m1 ? spendBySubBudgetM1 : spendBySubBudgetM2;
+          sbMap.set(targetSubBudgetId, (sbMap.get(targetSubBudgetId) || 0) + spendDelta);
+        } else {
+          const dirMap = txYm === m0 ? directSpendByBudgetM0 : txYm === m1 ? directSpendByBudgetM1 : directSpendByBudgetM2;
+          dirMap.set(targetBudgetId, (dirMap.get(targetBudgetId) || 0) + spendDelta);
+        }
       }
     }
 
@@ -297,7 +312,11 @@
             goalAmountCents: Math.max(0, Math.round(Number(bud.goalAmountCents) || 0)),
             goalMonthlySpendCents: Math.max(0, Math.round(Number(bud.goalMonthlySpendCents) || 0)),
             highlighted: Boolean(bud.highlighted),
-            goal: null
+            goal: null,
+            subBudgets: [],
+            hasSubBudgets: false,
+            hasHighlightedSubBudget: false,
+            soonestSubBudgetGoal: null
           };
           buckets.push(bucket);
           subList.push(bucket);
@@ -324,7 +343,7 @@
       }
     }
 
-    // Pass 2: % of Remainder + Live Balance + Goal Analysis + Per-Account Totals
+    // Pass 2: % of Remainder + Live Balance + Goal Analysis + Per-Account Totals + Level-4 Sub-budgets
     const remainderPoolCents = Math.max(0, manualIncomeCents - fixedAndPctIncomeCents);
     let pctRemainderCents = 0;
     let totalPrevCents = 0;
@@ -350,6 +369,14 @@
     const m0Label = formatMonthLabel(m0, true);
     const m1Label = formatMonthLabel(m1, true);
     const m2Label = formatMonthLabel(m2, true);
+    const subBudgetsById = new Map();
+
+    const decorateSpend = (entries, allocCents) =>
+      entries.map((entry) => ({
+        ...entry,
+        pct: allocCents > 0 ? Math.round((entry.spentCents / allocCents) * 100) : null,
+        overBudget: allocCents > 0 && entry.spentCents > allocCents
+      }));
 
     for (const b of buckets) {
       if (b.allocType === 'pct_remainder') {
@@ -366,16 +393,68 @@
         liveCents: b.liveCents,
         ym
       });
+
+      const totM2 = spendByBudgetM2.get(b.id) || 0;
+      const totM1 = spendByBudgetM1.get(b.id) || 0;
+      const totM0 = spendByBudgetM0.get(b.id) || 0;
+      const dirM2 = directSpendByBudgetM2.get(b.id) || 0;
+      const dirM1 = directSpendByBudgetM1.get(b.id) || 0;
+      const dirM0 = directSpendByBudgetM0.get(b.id) || 0;
+
       // Oldest month on the left (m2), latest/selected month on the right (m0)
-      b.spendHistory = [
-        { ym: m2, label: m2Label, spentCents: spendByBudgetM2.get(b.id) || 0 },
-        { ym: m1, label: m1Label, spentCents: spendByBudgetM1.get(b.id) || 0 },
-        { ym: m0, label: m0Label, spentCents: spendByBudgetM0.get(b.id) || 0 }
-      ].map((entry) => ({
-        ...entry,
-        pct: b.monthlyAllocCents > 0 ? Math.round((entry.spentCents / b.monthlyAllocCents) * 100) : null,
-        overBudget: b.monthlyAllocCents > 0 && entry.spentCents > b.monthlyAllocCents
-      }));
+      b.spendHistory = decorateSpend([
+        { ym: m2, label: m2Label, spentCents: totM2 },
+        { ym: m1, label: m1Label, spentCents: totM1 },
+        { ym: m0, label: m0Label, spentCents: totM0 }
+      ], b.monthlyAllocCents);
+
+      b.directSpendHistory = decorateSpend([
+        { ym: m2, label: m2Label, spentCents: dirM2 },
+        { ym: m1, label: m1Label, spentCents: dirM1 },
+        { ym: m0, label: m0Label, spentCents: dirM0 }
+      ], b.monthlyAllocCents);
+
+      b.subBudgetsCombinedSpendHistory = [
+        { ym: m2, label: m2Label, spentCents: totM2 - dirM2, pct: null, overBudget: false },
+        { ym: m1, label: m1Label, spentCents: totM1 - dirM1, pct: null, overBudget: false },
+        { ym: m0, label: m0Label, spentCents: totM0 - dirM0, pct: null, overBudget: false }
+      ];
+
+      // Level-4 sub-budgets under this Budget Item (date-only goal & net spent only)
+      let soonestGoal = null;
+      const rawSubs = db.getSubBudgetsForBudget(b.id);
+      b.subBudgets = rawSubs.map((sb) => {
+        const sbGoal = sb.goalDate ? computeBudgetGoal({ goalDate: sb.goalDate, ym }) : null;
+        if (sbGoal && (!soonestGoal || sbGoal.monthDiff < soonestGoal.monthDiff)) {
+          soonestGoal = sbGoal;
+        }
+        const sM2 = spendBySubBudgetM2.get(sb.id) || 0;
+        const sM1 = spendBySubBudgetM1.get(sb.id) || 0;
+        const sM0 = spendBySubBudgetM0.get(sb.id) || 0;
+        const sbSnap = {
+          id: sb.id,
+          budgetId: b.id,
+          catId: b.catId,
+          subId: b.subId,
+          name: sb.name,
+          description: sb.description || '',
+          goalDate: sb.goalDate || '',
+          highlighted: Boolean(sb.highlighted),
+          sortOrder: sb.sortOrder ?? 0,
+          goal: sbGoal,
+          currentMonthSpentCents: sM0,
+          spendHistory: [
+            { ym: m2, label: m2Label, spentCents: sM2, pct: null, overBudget: false },
+            { ym: m1, label: m1Label, spentCents: sM1, pct: null, overBudget: false },
+            { ym: m0, label: m0Label, spentCents: sM0, pct: null, overBudget: false }
+          ]
+        };
+        subBudgetsById.set(sb.id, sbSnap);
+        return sbSnap;
+      });
+      b.hasSubBudgets = b.subBudgets.length > 0;
+      b.hasHighlightedSubBudget = b.subBudgets.some((sb) => sb.highlighted);
+      b.soonestSubBudgetGoal = soonestGoal;
 
       totalPrevCents += b.prevCents;
       totalActivityCents += b.activityCents;
@@ -464,6 +543,7 @@
       uncategorizedTxCount,
       buckets,
       bucketsById: new Map(buckets.map((b) => [b.id, b])),
+      subBudgetsById,
       groups,
       accountTotals
     };
@@ -729,37 +809,95 @@
       .join('');
   }
 
-  function formatSpendHistoryHtml(history, label = '', { compactZero = false } = {}) {
+  function formatSpendHistoryHtml(history, label = '', { compactZero = false, showBar = true, extraClass = '' } = {}) {
     if (!history || !history.length) return '';
     if (compactZero && history.every((h) => !h.spentCents)) {
       const cur = CPL.state.settings.currency || '$';
-      return `<span class="spend-zero-pill tabular">${escapeHtml(`${cur}0 last 2 months & this month`)}</span>`;
+      const prefix = label ? `${label} ` : '';
+      return `<span class="spend-zero-pill tabular">${escapeHtml(`${prefix}${cur}0 last 2 months & this month`)}</span>`;
     }
-    const anyOver = history.some((h) => h.overBudget);
+    const anyOver = showBar && history.some((h) => h.overBudget);
     const labelHtml = label ? `<span class="budget-spend-history-label">${escapeHtml(label)}</span>` : '';
     const cols = history
       .map((h, i) => {
         const isCurrent = i === history.length - 1;
-        const pctTxt = h.pct !== null ? `(${h.pct}%)` : '';
-        const barPct = h.pct !== null
-          ? Math.min(100, Math.max(0, h.pct))
-          : (h.spentCents > 0 ? 100 : 0);
-        const barStatus = (h.overBudget || (h.pct === null && h.spentCents > 0))
-          ? 'over'
-          : (h.pct !== null && h.pct >= 85 && h.spentCents > 0)
-            ? 'warn'
-            : 'ok';
-        const colCls = `spend-month-col${isCurrent ? ' is-current-month' : ''}${h.overBudget ? ' is-over-budget' : ''}`;
+        const pctTxt = showBar && h.pct !== null ? `(${h.pct}%)` : '';
+        const barHtml = showBar
+          ? (() => {
+              const barPct = h.pct !== null
+                ? Math.min(100, Math.max(0, h.pct))
+                : (h.spentCents > 0 ? 100 : 0);
+              const barStatus = (h.overBudget || (h.pct === null && h.spentCents > 0))
+                ? 'over'
+                : (h.pct !== null && h.pct >= 85 && h.spentCents > 0)
+                  ? 'warn'
+                  : 'ok';
+              return `<div class="spend-month-bar" aria-hidden="true"><div class="spend-month-bar-fill ${barStatus}" style="width:${barPct}%"></div></div>`;
+            })()
+          : '';
+        const colCls = `spend-month-col${isCurrent ? ' is-current-month' : ''}${showBar && h.overBudget ? ' is-over-budget' : ''}`;
         return `
           <div class="${colCls}">
             <div class="spend-month-head">${escapeHtml(h.label)}</div>
             <div class="spend-month-val"><strong>${formatMoneyCents(h.spentCents)}</strong>${pctTxt ? ` <span class="spend-month-pct">${escapeHtml(pctTxt)}</span>` : ''}</div>
-            <div class="spend-month-bar" aria-hidden="true"><div class="spend-month-bar-fill ${barStatus}" style="width:${barPct}%"></div></div>
+            ${barHtml}
           </div>
         `;
       })
       .join('');
-    return `<div class="budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}">${labelHtml}<div class="spend-month-grid">${cols}</div></div>`;
+    const cls = `budget-spend-history tabular${anyOver ? ' has-over-budget' : ''}${extraClass ? ` ${extraClass}` : ''}`;
+    return `<div class="${cls}">${labelHtml}<div class="spend-month-grid">${cols}</div></div>`;
+  }
+
+  function formatBudgetSpendBlockHtml(b, { forModal = false, calcCents = null } = {}) {
+    if (!b || !b.spendHistory || !b.spendHistory.length) return '';
+    const redecorate = (hist) => (calcCents === null
+      ? hist
+      : hist.map((h) => ({
+          ...h,
+          pct: calcCents > 0 ? Math.round((h.spentCents / calcCents) * 100) : null,
+          overBudget: calcCents > 0 && h.spentCents > calcCents
+        })));
+    const totalHist = redecorate(b.spendHistory);
+    if (!b.hasSubBudgets) {
+      return formatSpendHistoryHtml(totalHist, forModal ? 'Spent (net, excl. transfers):' : '', { compactZero: !forModal });
+    }
+    const directHist = b.directSpendHistory || [];
+    const subCombHist = b.subBudgetsCombinedSpendHistory || [];
+    const hasTotal = totalHist.some((h) => h.spentCents !== 0);
+    const hasDirect = directHist.some((h) => h.spentCents !== 0);
+    const hasSubComb = subCombHist.some((h) => h.spentCents !== 0);
+
+    if (!forModal && !hasTotal && !hasDirect) {
+      return formatSpendHistoryHtml(totalHist, '', { compactZero: true });
+    }
+
+    const blocks = [
+      formatSpendHistoryHtml(
+        totalHist,
+        forModal ? 'Total spent (incl. sub-budgets, excl. transfers):' : (hasDirect ? 'Total (incl. sub-budgets)' : ''),
+        { compactZero: false, showBar: true }
+      )
+    ];
+    if (hasDirect) {
+      blocks.push(
+        formatSpendHistoryHtml(
+          directHist,
+          forModal ? 'Direct (budget item only):' : 'Direct (budget item only)',
+          { compactZero: false, showBar: false, extraClass: 'is-direct-sub' }
+        )
+      );
+    }
+    if (forModal && hasDirect && hasSubComb) {
+      blocks.push(
+        formatSpendHistoryHtml(
+          subCombHist,
+          'Sub-budgets combined:',
+          { compactZero: false, showBar: false, extraClass: 'is-direct-sub' }
+        )
+      );
+    }
+    return blocks.length > 1 ? `<div class="budget-spend-split">${blocks.join('')}</div>` : blocks[0];
   }
 
   function computeItemMonthlyCents({ snap, allocType, allocPeriod, allocCents, allocPct, excludeBudgetId = '' }) {
@@ -874,12 +1012,17 @@
   }
 
   function isActiveBudgetBucket(b) {
-    return b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null || b.highlighted;
+    if (b.monthlyAllocCents !== 0 || b.prevCents !== 0 || b.activityCents !== 0 || b.goal !== null || b.highlighted) {
+      return true;
+    }
+    return (b.subBudgets || []).some(
+      (sb) => sb.goal !== null || sb.highlighted || sb.spendHistory.some((h) => h.spentCents !== 0)
+    );
   }
 
   function matchesBudgetBucketFilter(b) {
     const { budgetHideZero, budgetOnlyHighlighted } = CPL.state;
-    return (!budgetOnlyHighlighted || b.highlighted) && (!budgetHideZero || isActiveBudgetBucket(b));
+    return (!budgetOnlyHighlighted || b.highlighted || b.hasHighlightedSubBudget) && (!budgetHideZero || isActiveBudgetBucket(b));
   }
 
   function getVisibleBudgetGroupIds(snapArg = null) {
@@ -1019,6 +1162,32 @@
       return parts.length ? `<div class="budget-goal-summary tabular">${parts.join('')}</div>` : '';
     };
 
+    const renderSubBudgetRow = (sb) => {
+      const sbGoalCls = sb.goal && sb.goal.urgency !== 'neutral' ? ` goal-${sb.goal.urgency}` : '';
+      const sbHlCls = sb.highlighted ? ' is-highlighted' : '';
+      const sbFlagHtml = sb.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
+      const sbGoalHtml = sb.goal ? formatGoalPill(sb.goal) : '';
+      const sbRightSpentHtml = !showDesc
+        ? `<div class="subbudget-row-spent tabular" title="Net spent this month (excl. transfers)">${formatMoneyCents(sb.currentMonthSpentCents)}<span class="subbudget-row-spent-lbl">this mo</span></div>`
+        : '';
+      return `
+        <div class="subbudget-row-wrap">
+          <button type="button" class="subbudget-row${sbGoalCls}${sbHlCls}" data-budget-action="edit-subbudget" data-cat-id="${escapeHtml(sb.catId)}" data-sub-id="${escapeHtml(sb.subId)}" data-budget-id="${escapeHtml(sb.budgetId)}" data-subbudget-id="${escapeHtml(sb.id)}">
+            <div class="subbudget-row-main">
+              <div class="subbudget-row-title">
+                <span class="subbudget-row-name">${escapeHtml(sb.name)}</span>
+                ${sbFlagHtml}
+                ${sbGoalHtml}
+              </div>
+              ${showDesc && sb.description ? `<div class="budget-row-desc">${escapeHtml(sb.description)}</div>` : ''}
+              ${showDesc ? formatSpendHistoryHtml(sb.spendHistory, '', { compactZero: true, showBar: false }) : ''}
+            </div>
+            ${sbRightSpentHtml}
+          </button>
+        </div>
+      `;
+    };
+
     const renderBudgetItemRow = (b) => {
       const badge = showDetails
         ? formatAllocBadge(b.allocType, b.allocCentsRaw, b.allocPct, b.allocPeriod, b.monthlyAllocCents)
@@ -1041,35 +1210,69 @@
         ? `<span class="budget-account-pill"${accountTintStyleAttr(b.accountColor)}${accTitleAttr}>${escapeHtml(accPillLabel)}</span>`
         : '';
 
+      const rawVisibleSubs = (onlyHighlighted && !b.highlighted)
+        ? b.subBudgets.filter((sb) => sb.highlighted)
+        : b.subBudgets;
+      const visibleSubs = sortBudgetByMode(rawVisibleSubs, sortMode, (sb) => sb.name, (sb) => sb.currentMonthSpentCents);
+      const isSubsCollapsed = state.budgetCollapsedSubBudgetIds.has(b.id);
+      const showSubList = !isMinimal && !isSubsCollapsed && visibleSubs.length > 0;
+
+      // Compact summary badge when sub-budgets are hidden (Minimal) or collapsed
+      let subSummaryHtml = '';
+      if (visibleSubs.length > 0 && (isMinimal || isSubsCollapsed)) {
+        const cntLabel = `${visibleSubs.length} sub-budget${visibleSubs.length === 1 ? '' : 's'}`;
+        subSummaryHtml = `<span class="subbudget-summary-pill tabular">${escapeHtml(cntLabel)}</span>`;
+        if (b.soonestSubBudgetGoal && b.soonestSubBudgetGoal.urgency !== 'neutral') {
+          const sg = b.soonestSubBudgetGoal;
+          subSummaryHtml += `<span class="budget-goal-pill is-mini tabular goal-pill-${sg.urgency}" title="Soonest sub-budget due date">${escapeHtml(sg.dateLabel)}</span>`;
+        }
+      }
+
+      const sideActionsHtml = !isMinimal
+        ? `<div class="budget-row-side-actions">
+            ${visibleSubs.length > 0
+              ? `<button type="button" class="budget-row-side-btn" data-budget-action="toggle-subbudgets" data-budget-id="${escapeHtml(b.id)}" aria-expanded="${String(!isSubsCollapsed)}" title="${isSubsCollapsed ? 'Show sub-budgets' : 'Hide sub-budgets'}" aria-label="${isSubsCollapsed ? 'Show sub-budgets' : 'Hide sub-budgets'}">${isSubsCollapsed ? '▸' : '▾'}</button>`
+              : ''}
+            <button type="button" class="budget-row-side-btn" data-budget-action="add-subbudget" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}" title="Add sub-budget item" aria-label="Add sub-budget item">+</button>
+          </div>`
+        : '';
+
       return `
-        <button type="button" class="budget-row${rowGoalCls}${rowHighlightCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
-          <div class="budget-row-top">
-            <div class="budget-row-title">
-              <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
-              ${flagHtml}
-              ${accountHtml}
-              ${formatGoalPill(b.goal)}
-              ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
-            </div>
-            <div class="budget-row-figures tabular">
-              <div class="budget-row-alloc-col" title="Monthly budget allocation">
-                <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
-                ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
+        <div class="budget-item-block">
+          <div class="budget-row-wrap">
+            <button type="button" class="budget-row${rowGoalCls}${rowHighlightCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
+              <div class="budget-row-top">
+                <div class="budget-row-title">
+                  <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
+                  ${flagHtml}
+                  ${accountHtml}
+                  ${formatGoalPill(b.goal)}
+                  ${subSummaryHtml}
+                  ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+                </div>
+                <div class="budget-row-figures tabular">
+                  <div class="budget-row-alloc-col" title="Monthly budget allocation">
+                    <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
+                    ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
+                  </div>
+                  <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
+                </div>
               </div>
-              <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
-            </div>
+              ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+              ${showDetails ? formatGoalDetails(b.goal) : ''}
+              ${showDetails ? `
+                <div class="budget-metrics tabular">
+                  <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
+                  <span>Budget/mo: <strong>${formatMoneyCents(b.monthlyAllocCents)}</strong></span>
+                  <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
+                </div>
+              ` : ''}
+              ${showDesc ? formatBudgetSpendBlockHtml(b) : ''}
+            </button>
+            ${sideActionsHtml}
           </div>
-          ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
-          ${showDetails ? formatGoalDetails(b.goal) : ''}
-          ${showDetails ? `
-            <div class="budget-metrics tabular">
-              <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
-              <span>Budget/mo: <strong>${formatMoneyCents(b.monthlyAllocCents)}</strong></span>
-              <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
-            </div>
-          ` : ''}
-          ${showDesc ? formatSpendHistoryHtml(b.spendHistory, '', { compactZero: true }) : ''}
-        </button>
+          ${showSubList ? `<div class="subbudget-list">${visibleSubs.map(renderSubBudgetRow).join('')}</div>` : ''}
+        </div>
       `;
     };
 
@@ -1296,16 +1499,11 @@
       <div class="hint-text${balFormulaErr || !allocParsed.ok ? ' expense-txt' : ''}">${escapeHtml(noteText)}${activityCents !== 0 ? ` · Month txns: ${formatMoneyCents(activityCents, { showSign: true })}` : ''}</div>
     `;
 
-    // Live 3-month spend history (excl. transfer-only transactions) recomputed against current calcCents
+    // Live 3-month spend history (total + direct breakdown when sub-budgets exist, excl. transfers)
     const spendBox = $('budgetSpendHistoryBox');
     if (curBucket && curBucket.spendHistory && curBucket.spendHistory.length) {
-      const liveHistory = curBucket.spendHistory.map((h) => ({
-        ...h,
-        pct: calcCents > 0 ? Math.round((h.spentCents / calcCents) * 100) : null,
-        overBudget: calcCents > 0 && h.spentCents > calcCents
-      }));
       spendBox.hidden = false;
-      spendBox.innerHTML = formatSpendHistoryHtml(liveHistory, 'Spent (net, excl. transfers):');
+      spendBox.innerHTML = formatBudgetSpendBlockHtml(curBucket, { forModal: true, calcCents });
     } else {
       spendBox.hidden = true;
       spendBox.innerHTML = '';
@@ -1374,20 +1572,54 @@
     goalBox.innerHTML = rows.join('');
   }
 
-  function openBudgetItemModal({ mode, catId = '', subId = '', budgetId = '' }) {
+  function updateSubBudgetPreview() {
+    const ctx = CPL.state.budgetEdit;
+    if (!ctx || (ctx.mode !== 'add-subbudget' && ctx.mode !== 'edit-subbudget')) return;
+    const snap = CPL.state.budgetEditSnapshot || computeBudgetSnapshot(CPL.state.budgetMonth || currentMonthISO());
+    const curSb = ctx.mode === 'edit-subbudget' && ctx.subBudgetId
+      ? snap.subBudgetsById?.get(ctx.subBudgetId) || null
+      : null;
+
+    const spendBox = $('subBudgetSpendHistoryBox');
+    if (curSb && curSb.spendHistory && curSb.spendHistory.length) {
+      spendBox.hidden = false;
+      spendBox.innerHTML = formatSpendHistoryHtml(curSb.spendHistory, 'Sub-budget spent (net, excl. transfers):', { compactZero: false, showBar: false });
+    } else {
+      spendBox.hidden = true;
+      spendBox.innerHTML = '';
+    }
+
+    const goalDate = $('subBudgetGoalDate').value || '';
+    $('subBudgetClearGoalBtn').hidden = !goalDate;
+    const goalBox = $('subBudgetGoalPreview');
+    const goal = goalDate ? computeBudgetGoal({ goalDate, ym: snap.ym }) : null;
+    if (!goal || !goal.hasDate) {
+      goalBox.hidden = true;
+      goalBox.innerHTML = '';
+      return;
+    }
+    const dueCls = goal.urgency === 'urgent' || goal.urgency === 'next' ? 'expense-txt' : '';
+    const spanTxt = `${formatMonthLabel(snap.ym, true)} 1 → ${formatMonthLabel(goal.goalYm, true)} 1`;
+    goalBox.hidden = false;
+    goalBox.innerHTML = `<div><span>Target month (${escapeHtml(spanTxt)})</span><strong class="${dueCls}">${escapeHtml(goal.dateLabel)}</strong></div>`;
+  }
+
+  function openBudgetItemModal({ mode, catId = '', subId = '', budgetId = '', subBudgetId = '' }) {
     const { state, idx } = CPL;
     const ym = state.budgetMonth || currentMonthISO();
     const snap = computeBudgetSnapshot(ym);
-    state.budgetEdit = { mode, catId, subId, budgetId };
+    state.budgetEdit = { mode, catId, subId, budgetId, subBudgetId };
     state.budgetEditSnapshot = snap;
     balanceAnchor = 'prev';
     resetBudgetDeleteConfirm();
 
     const isEdit = mode.startsWith('edit-');
     const isItem = mode === 'add-item' || mode === 'edit-item';
+    const isSubBudget = mode === 'add-subbudget' || mode === 'edit-subbudget';
     const cat = idx.categoriesById.get(catId);
     const sub = idx.subcategoriesById.get(subId);
     const bud = idx.budgetsById.get(budgetId);
+    const sbud = idx.subBudgetsById.get(subBudgetId);
 
     const titles = {
       'add-cat': 'Add Category',
@@ -1395,13 +1627,21 @@
       'add-sub': 'Add Sub-category',
       'edit-sub': 'Edit Sub-category',
       'add-item': 'Add Budget Item',
-      'edit-item': 'Edit Budget Item'
+      'edit-item': 'Edit Budget Item',
+      'add-subbudget': 'Add Sub-budget Item',
+      'edit-subbudget': 'Edit Sub-budget Item'
     };
     $('budgetModalTitle').textContent = titles[mode] || 'Budget';
     const parentHint = $('budgetParentHint');
     if (mode === 'add-sub' || mode === 'edit-sub') {
       parentHint.hidden = false;
       parentHint.textContent = cat ? `Under category: ${cat.name}` : '';
+    } else if (isSubBudget) {
+      const parentBud = idx.budgetsById.get(sbud?.budgetId || budgetId);
+      parentHint.hidden = !parentBud;
+      parentHint.textContent = parentBud
+        ? `Sub-budget under "${parentBud.name}" (tags transactions, tracks net spent & date-only goal)`
+        : '';
     } else {
       parentHint.hidden = true;
       parentHint.textContent = '';
@@ -1412,20 +1652,33 @@
         ? 'Category Name'
         : mode === 'add-sub' || mode === 'edit-sub'
           ? 'Sub-category Name'
-          : 'Budget Item Name';
+          : isSubBudget
+            ? 'Sub-budget Name'
+            : 'Budget Item Name';
 
     $('budgetItemName').placeholder =
       mode === 'add-cat' || mode === 'edit-cat'
         ? 'e.g. Housing, Food, Savings'
         : mode === 'add-sub' || mode === 'edit-sub'
           ? 'e.g. Utilities, Groceries, Vehicle'
-          : 'e.g. Electricity, Car Insurance, Supermarket';
+          : isSubBudget
+            ? 'e.g. Registration, Tyres, Annual Fee'
+            : 'e.g. Electricity, Car Insurance, Supermarket';
 
-    const target = mode === 'edit-cat' ? cat : mode === 'edit-sub' ? sub : mode === 'edit-item' ? bud : null;
+    const target = mode === 'edit-cat'
+      ? cat
+      : mode === 'edit-sub'
+        ? sub
+        : mode === 'edit-item'
+          ? bud
+          : mode === 'edit-subbudget'
+            ? sbud
+            : null;
     $('budgetItemName').value = target?.name || '';
     $('budgetItemDesc').value = target?.description || '';
 
     $('budgetAllocFields').hidden = !isItem;
+    $('subBudgetFields').hidden = !isSubBudget;
     if (isItem) {
       // Populate Category › Sub-category dropdown grouped by Category so items can be moved cleanly
       const subSelect = $('budgetItemSubcategory');
@@ -1467,9 +1720,34 @@
       $('budgetGoalSpend').value = bud?.goalMonthlySpendCents ? centsToFixed(bud.goalMonthlySpendCents) : '';
       $('budgetItemHighlighted').checked = Boolean(bud?.highlighted);
       updateBudgetAllocPreview('prev');
+    } else if (isSubBudget) {
+      // Populate Parent Budget Item dropdown grouped by Category › Sub-category so sub-budgets can be moved cleanly
+      const parentSelect = $('subBudgetParentBudget');
+      parentSelect.innerHTML = '';
+      const selectedBudgetId = sbud?.budgetId || budgetId;
+      for (const c of state.categories) {
+        for (const s of CPL.db.getSubcategoriesForCat(c.id)) {
+          const items = CPL.db.getBudgetsForSub(s.id);
+          if (!items.length) continue;
+          const grp = document.createElement('optgroup');
+          grp.label = `${c.name} › ${s.name}`;
+          for (const b of items) {
+            const opt = document.createElement('option');
+            opt.value = b.id;
+            opt.textContent = b.name;
+            grp.appendChild(opt);
+          }
+          parentSelect.appendChild(grp);
+        }
+      }
+      parentSelect.value = selectedBudgetId;
+      $('subBudgetGoalDate').value = sbud?.goalDate || '';
+      $('subBudgetHighlighted').checked = Boolean(sbud?.highlighted);
+      updateSubBudgetPreview();
     }
 
     $('deleteBudgetItemBtn').hidden = !isEdit;
+    $('budgetAddSubBudgetBtn').hidden = mode !== 'edit-item';
     $('budgetViewTxBtn').hidden = !isEdit;
 
     openDialog($('budgetDialog'));
@@ -1672,6 +1950,67 @@
         for (const t of movedTxs) tx.objectStore('transactions').put(t);
         tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
       });
+    } else if (ctx.mode === 'add-subbudget' || ctx.mode === 'edit-subbudget') {
+      const targetBudgetId = $('subBudgetParentBudget').value || ctx.budgetId;
+      const targetBud = idx.budgetsById.get(targetBudgetId);
+      if (!targetBud) return showToast('Select a valid parent budget item');
+      const targetSub = idx.subcategoriesById.get(targetBud.subcategoryId);
+      const siblings = db.getSubBudgetsForBudget(targetBudgetId);
+      const goalDate = /^\d{4}-\d{2}-\d{2}$/.test($('subBudgetGoalDate').value) ? $('subBudgetGoalDate').value : '';
+      const highlighted = Boolean($('subBudgetHighlighted').checked);
+
+      let sbud;
+      const movedTxs = [];
+      if (ctx.mode === 'add-subbudget') {
+        if (hasDup(siblings)) {
+          showToast(`Sub-budget "${name}" already exists under "${targetBud.name}"`);
+          return $('budgetItemName').focus();
+        }
+        sbud = {
+          id: generateId('sbud'),
+          budgetId: targetBudgetId,
+          name,
+          description,
+          goalDate,
+          highlighted,
+          sortOrder: siblings.length
+        };
+        state.subbudgets.push(sbud);
+        state.budgetCollapsedSubBudgetIds.delete(targetBudgetId);
+      } else {
+        sbud = idx.subBudgetsById.get(ctx.subBudgetId);
+        if (!sbud) return;
+        if (hasDup(siblings, sbud.id)) {
+          showToast(`Sub-budget "${name}" already exists under "${targetBud.name}"`);
+          return $('budgetItemName').focus();
+        }
+        const movedBudget = sbud.budgetId !== targetBudgetId;
+        Object.assign(sbud, { name, description, goalDate, highlighted });
+        if (movedBudget) {
+          sbud.budgetId = targetBudgetId;
+          sbud.sortOrder = siblings.length;
+          state.budgetCollapsedSubBudgetIds.delete(targetBudgetId);
+          for (const t of state.transactions) {
+            if (t.subBudgetId === sbud.id) {
+              t.budgetId = targetBud.id;
+              t.subcategoryId = targetBud.subcategoryId || '';
+              t.categoryId = targetSub ? targetSub.categoryId : '';
+              movedTxs.push(t);
+            }
+          }
+          const txNote = movedTxs.length ? ` (${movedTxs.length} txn${movedTxs.length === 1 ? '' : 's'} updated)` : '';
+          toastMsg = `Moved "${name}" to ${targetBud.name}${txNote}`;
+        }
+      }
+
+      state.settings.budgetsCustomized = true;
+      db.rebuildIndexes();
+      const stores = movedTxs.length ? ['subbudgets', 'transactions', 'settings'] : ['subbudgets', 'settings'];
+      saved = await db.runAtomic(stores, (tx) => {
+        tx.objectStore('subbudgets').put(sbud);
+        for (const t of movedTxs) tx.objectStore('transactions').put(t);
+        tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
+      });
     }
 
     CPL.app.renderFilterDropdowns();
@@ -1694,7 +2033,9 @@
           ? t.categoryId === ctx.catId
           : ctx.mode === 'edit-sub'
             ? t.subcategoryId === ctx.subId
-            : t.budgetId === ctx.budgetId
+            : ctx.mode === 'edit-subbudget'
+              ? t.subBudgetId === ctx.subBudgetId
+              : t.budgetId === ctx.budgetId
       ).length;
       const suffix = linkedTxCount ? ` (${linkedTxCount} txns)` : '';
       btn.textContent = `Confirm delete${suffix}?`;
@@ -1704,6 +2045,7 @@
 
     const removedSubIds = new Set();
     const removedBudgetIds = new Set();
+    const removedSubBudgetIds = new Set();
     let removedName = '';
 
     if (ctx.mode === 'edit-cat') {
@@ -1712,26 +2054,43 @@
       removedName = cat.name;
       for (const s of db.getSubcategoriesForCat(cat.id)) {
         removedSubIds.add(s.id);
-        for (const b of db.getBudgetsForSub(s.id)) removedBudgetIds.add(b.id);
+        for (const b of db.getBudgetsForSub(s.id)) {
+          removedBudgetIds.add(b.id);
+          for (const sb of db.getSubBudgetsForBudget(b.id)) removedSubBudgetIds.add(sb.id);
+        }
       }
       state.categories = state.categories.filter((c) => c.id !== cat.id);
       state.subcategories = state.subcategories.filter((s) => !removedSubIds.has(s.id));
       state.budgets = state.budgets.filter((b) => !removedBudgetIds.has(b.id));
+      state.subbudgets = state.subbudgets.filter((sb) => !removedSubBudgetIds.has(sb.id));
       state.budgetCollapsedCatIds.delete(cat.id);
     } else if (ctx.mode === 'edit-sub') {
       const sub = idx.subcategoriesById.get(ctx.subId);
       if (!sub) return;
       removedName = sub.name;
       removedSubIds.add(sub.id);
-      for (const b of db.getBudgetsForSub(sub.id)) removedBudgetIds.add(b.id);
+      for (const b of db.getBudgetsForSub(sub.id)) {
+        removedBudgetIds.add(b.id);
+        for (const sb of db.getSubBudgetsForBudget(b.id)) removedSubBudgetIds.add(sb.id);
+      }
       state.subcategories = state.subcategories.filter((s) => s.id !== sub.id);
       state.budgets = state.budgets.filter((b) => !removedBudgetIds.has(b.id));
+      state.subbudgets = state.subbudgets.filter((sb) => !removedSubBudgetIds.has(sb.id));
+    } else if (ctx.mode === 'edit-subbudget') {
+      const sbud = idx.subBudgetsById.get(ctx.subBudgetId);
+      if (!sbud) return;
+      removedName = sbud.name;
+      removedSubBudgetIds.add(sbud.id);
+      state.subbudgets = state.subbudgets.filter((sb) => sb.id !== sbud.id);
     } else {
       const bud = idx.budgetsById.get(ctx.budgetId);
       if (!bud) return;
       removedName = bud.name;
       removedBudgetIds.add(bud.id);
+      for (const sb of db.getSubBudgetsForBudget(bud.id)) removedSubBudgetIds.add(sb.id);
       state.budgets = state.budgets.filter((b) => b.id !== bud.id);
+      state.subbudgets = state.subbudgets.filter((sb) => !removedSubBudgetIds.has(sb.id));
+      state.budgetCollapsedSubBudgetIds.delete(bud.id);
     }
 
     // Detach any transactions pointing to deleted records & scrub deleted budgetIds from months
@@ -1742,13 +2101,20 @@
         t.categoryId = '';
         t.subcategoryId = '';
         t.budgetId = '';
+        t.subBudgetId = '';
         dirty = true;
       } else if (removedSubIds.has(t.subcategoryId)) {
         t.subcategoryId = '';
         t.budgetId = '';
+        t.subBudgetId = '';
         dirty = true;
       } else if (removedBudgetIds.has(t.budgetId)) {
         t.budgetId = '';
+        t.subBudgetId = '';
+        dirty = true;
+      } else if (removedSubBudgetIds.has(t.subBudgetId)) {
+        // Keep parent budgetId/subcategoryId/categoryId intact when deleting a sub-budget!
+        t.subBudgetId = '';
         dirty = true;
       }
       if (dirty) modifiedTxs.push(t);
@@ -1768,10 +2134,11 @@
 
     state.settings.budgetsCustomized = true;
     db.rebuildIndexes();
-    const saved = await db.runAtomic(['categories', 'subcategories', 'budgets', 'months', 'transactions', 'settings'], (tx) => {
+    const saved = await db.runAtomic(['categories', 'subcategories', 'budgets', 'subbudgets', 'months', 'transactions', 'settings'], (tx) => {
       if (ctx.mode === 'edit-cat') tx.objectStore('categories').delete(ctx.catId);
       for (const sid of removedSubIds) tx.objectStore('subcategories').delete(sid);
       for (const bid of removedBudgetIds) tx.objectStore('budgets').delete(bid);
+      for (const sbid of removedSubBudgetIds) tx.objectStore('subbudgets').delete(sbid);
       for (const m of modifiedMonths) tx.objectStore('months').put(m);
       for (const t of modifiedTxs) tx.objectStore('transactions').put(t);
       tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true });
@@ -1797,6 +2164,7 @@
       categoryIds: ctx.mode === 'edit-cat' && ctx.catId ? [ctx.catId] : [],
       subcategoryIds: ctx.mode === 'edit-sub' && ctx.subId ? [ctx.subId] : [],
       budgetIds: ctx.mode === 'edit-item' && ctx.budgetId ? [ctx.budgetId] : [],
+      subBudgetIds: ctx.mode === 'edit-subbudget' && ctx.subBudgetId ? [ctx.subBudgetId] : [],
       type: '',
       highlight: '',
       dateFrom: from,
@@ -1832,6 +2200,7 @@
     renderBudgetAccounts,
     resetBudgetDeleteConfirm,
     updateBudgetAllocPreview,
+    updateSubBudgetPreview,
     openBudgetItemModal,
     handleBudgetItemSave,
     handleBudgetItemDelete,

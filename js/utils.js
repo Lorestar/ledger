@@ -15,10 +15,10 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.22.2';
-  const SCHEMA_VERSION = 2; // Clean-slate relational schema (7 flat ID-based tables + integer cents)
+  const APP_VERSION = '2.23.0';
+  const SCHEMA_VERSION = 2; // Relational schema (8 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
-  const DB_VERSION = 1;
+  const DB_VERSION = 2;
   const LS_FALLBACK_KEY = 'clear_path_ledger_v2_fallback';
   const PAGE_SIZE = 150; // Progressive rendering chunk size for large transaction lists
 

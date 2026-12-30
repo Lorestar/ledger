@@ -60,7 +60,7 @@
     const headers = [
       'Date', 'Signed Amount', 'Description', 'Vendor',
       'Bank Account', 'Covered By Account', 'Covered Date',
-      'Budget Item', 'Transfer Only', 'Highlighted', 'Notes'
+      'Budget Item', 'Sub-budget Item', 'Transfer Only', 'Highlighted', 'Notes'
     ];
     const lines = [headers.join(',')];
     for (const t of rows) {
@@ -75,6 +75,7 @@
           csvEscape(db.getAccountName(t.coveredByAccountId), { safeText: true }),
           csvEscape(t.coveredDate || ''),
           csvEscape(db.getBudgetName(t.budgetId), { safeText: true }),
+          csvEscape(db.getSubBudgetName(t.subBudgetId), { safeText: true }),
           csvEscape(t.transferOnly ? 'yes' : ''),
           csvEscape(t.highlighted ? 'yes' : ''),
           csvEscape(t.notes, { safeText: true })
@@ -92,7 +93,7 @@
   function buildBudgetsCSV() {
     const { state, db } = CPL;
     const headers = [
-      'Category', 'Sub-category', 'Budget Item', 'Account',
+      'Category', 'Sub-category', 'Budget Item', 'Sub-budget Item', 'Account',
       'Allocation Type', 'Frequency', 'Allocation Value',
       'Goal Date', 'Goal Amount', 'Goal Monthly Spend', 'Highlighted', 'Description'
     ];
@@ -108,6 +109,7 @@
               csvEscape(cat.name, { safeText: true }),
               csvEscape(sub.name, { safeText: true }),
               csvEscape(bud.name, { safeText: true }),
+              '',
               csvEscape(db.getAccountName(bud.accountId), { safeText: true }),
               csvEscape(allocType),
               csvEscape(allocType === 'fixed' ? allocPeriod : ''),
@@ -119,6 +121,25 @@
               csvEscape(bud.description, { safeText: true })
             ].join(',')
           );
+          for (const sb of db.getSubBudgetsForBudget(bud.id)) {
+            lines.push(
+              [
+                csvEscape(cat.name, { safeText: true }),
+                csvEscape(sub.name, { safeText: true }),
+                csvEscape(bud.name, { safeText: true }),
+                csvEscape(sb.name, { safeText: true }),
+                '',
+                '',
+                '',
+                '',
+                csvEscape(sb.goalDate || ''),
+                '',
+                '',
+                csvEscape(sb.highlighted ? 'yes' : ''),
+                csvEscape(sb.description, { safeText: true })
+              ].join(',')
+            );
+          }
         }
       }
     }
@@ -127,8 +148,10 @@
 
   function exportBudgetsCSV() {
     const count = CPL.state.budgets.length;
+    const subCount = CPL.state.subbudgets.length;
     triggerDownload(`clear-path-budgets-${todayISO()}.csv`, buildBudgetsCSV(), 'text/csv;charset=utf-8');
-    showToast(`Exported ${count} budget item${count === 1 ? '' : 's'} to CSV`);
+    const subNote = subCount ? ` & ${subCount} sub-budget${subCount === 1 ? '' : 's'}` : '';
+    showToast(`Exported ${count} budget item${count === 1 ? '' : 's'}${subNote} to CSV`);
   }
 
   function buildMonthBalancesCSV(ym) {
@@ -172,6 +195,7 @@
       categories: state.categories,
       subcategories: state.subcategories,
       budgets: state.budgets,
+      subbudgets: state.subbudgets,
       months: state.months,
       transactions: state.transactions
     };
@@ -322,6 +346,7 @@
       coveredByAccount: findCol(['covered by account', 'covered by', 'covered account', 'covered from']),
       coveredDate: findCol(['covered date', 'covered on', 'cover date']),
       budgetItem: findCol(['budget item', 'budget', 'item']),
+      subBudgetItem: findCol(['sub-budget item', 'sub-budget', 'subbudget item', 'subbudget', 'sub budget item', 'sub budget']),
       transferOnly: findCol(['transfer only', 'transfer_only', 'transfer', 'is transfer']),
       highlighted: findCol(['highlighted', 'highlight', 'flagged', 'flag']),
       notes: findCol(['notes', 'note', 'comment', 'comments', 'reference'])
@@ -342,6 +367,8 @@
     let expenseCount = 0;
     let unknownBudgetCount = 0;
     const unknownBudgetNames = [];
+    let unknownSubBudgetCount = 0;
+    const unknownSubBudgetNames = [];
     let minDate = '';
     let maxDate = '';
     const now = Date.now();
@@ -382,6 +409,19 @@
       const subcategoryId = matchedSub ? matchedSub.id : '';
       const categoryId = matchedSub ? matchedSub.categoryId : '';
 
+      const subBudName = col.subBudgetItem !== -1 ? cleanCsvText(get(col.subBudgetItem)) : '';
+      let subBudgetId = '';
+      if (subBudName && matchedBud) {
+        const matchedSb = db.getSubBudgetByName(matchedBud.id, subBudName);
+        if (matchedSb) {
+          subBudgetId = matchedSb.id;
+        } else {
+          unknownSubBudgetCount++;
+          const label = `${matchedBud.name} › ${subBudName}`;
+          if (unknownSubBudgetNames.length < 5 && !unknownSubBudgetNames.includes(label)) unknownSubBudgetNames.push(label);
+        }
+      }
+
       const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
       const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
       const rawTransfer = cleanCsvText(get(col.transferOnly)).toLowerCase();
@@ -404,6 +444,7 @@
         categoryId,
         subcategoryId,
         budgetId,
+        subBudgetId,
         highlighted,
         transferOnly,
         notes: cleanCsvText(get(col.notes)),
@@ -419,13 +460,21 @@
     }
 
     if (!transactions.length) throw new Error('No valid transaction rows found in CSV');
-    return { transactions, newAccounts, skipped, unknownBudgetCount, unknownBudgetNames, incomeCount, expenseCount, minDate, maxDate };
+    return {
+      transactions, newAccounts, skipped,
+      unknownBudgetCount, unknownBudgetNames,
+      unknownSubBudgetCount, unknownSubBudgetNames,
+      incomeCount, expenseCount, minDate, maxDate
+    };
   }
 
   /*
     Parses a month-independent Budgets CSV (Category, Sub-category, unique Budget Item,
-    Account, Allocation Type, Frequency, Allocation Value, Goal fields, Highlighted, Description).
-    Budget Item names are globally unique across all categories/sub-categories (last row wins).
+    optional Sub-budget Item, Account, Allocation Type, Frequency, Allocation Value,
+    Goal fields, Highlighted, Description).
+    - Blank Sub-budget Item -> Budget Item row (globally unique by Budget Item name; last row wins).
+    - Non-blank Sub-budget Item -> Sub-budget row under that Budget Item (unique per Budget Item;
+      uses Goal Date, Highlighted & Description only; ignores account/allocation columns).
   */
   function parseBudgetsCSV(text) {
     const rows = parseCSVRows(text);
@@ -438,6 +487,7 @@
       category: findCol(['category', 'group']),
       subcategory: findCol(['sub-category', 'subcategory', 'sub category']),
       budgetItem: findCol(['budget item', 'budget', 'item', 'name']),
+      subBudgetItem: findCol(['sub-budget item', 'sub-budget', 'subbudget item', 'subbudget', 'sub budget item', 'sub budget']),
       account: findCol(['account', 'bank account', 'account name']),
       allocType: findCol(['allocation type', 'alloc type', 'mode', 'type']),
       allocPeriod: findCol(['frequency', 'period', 'alloc period']),
@@ -467,6 +517,7 @@
     };
 
     const byKey = new Map();
+    const subByKey = new Map();
     let skipped = 0;
 
     for (let i = 1; i < rows.length; i++) {
@@ -476,8 +527,28 @@
       const catName = cleanCsvText(get(col.category));
       const subName = cleanCsvText(get(col.subcategory)) || 'General';
       const itemName = cleanCsvText(get(col.budgetItem));
-      if (!catName || !itemName) {
+      const subBudgetName = col.subBudgetItem !== -1 ? cleanCsvText(get(col.subBudgetItem)) : '';
+      if (!itemName || (!subBudgetName && !catName)) {
         skipped++;
+        continue;
+      }
+
+      const goalDate = col.goalDate !== -1 ? (parseFlexibleDate(get(col.goalDate)) || '') : '';
+      const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
+      const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
+      const description = cleanCsvText(get(col.description));
+
+      if (subBudgetName) {
+        const sbKey = `${itemName.toLowerCase()}::${subBudgetName.toLowerCase()}`;
+        subByKey.set(sbKey, {
+          catName,
+          subName,
+          itemName,
+          subBudgetName,
+          goalDate,
+          highlighted,
+          description
+        });
         continue;
       }
 
@@ -490,14 +561,10 @@
       const allocCents = allocType === 'fixed' ? toCents(safeAllocNum) : 0;
       const allocPct = allocType === 'fixed' ? 0 : Math.round(safeAllocNum * 100) / 100;
 
-      const goalDate = col.goalDate !== -1 ? (parseFlexibleDate(get(col.goalDate)) || '') : '';
       const parsedGoalAmt = col.goalAmount !== -1 ? parseMoneyCell(get(col.goalAmount)) : NaN;
       const goalAmountCents = Number.isFinite(parsedGoalAmt) ? Math.max(0, toCents(parsedGoalAmt)) : 0;
       const parsedGoalSpend = col.goalSpend !== -1 ? parseMoneyCell(get(col.goalSpend)) : NaN;
       const goalMonthlySpendCents = Number.isFinite(parsedGoalSpend) ? Math.max(0, toCents(parsedGoalSpend)) : 0;
-
-      const rawFlag = cleanCsvText(get(col.highlighted)).toLowerCase();
-      const highlighted = ['yes', 'true', '1', 'y', 'flagged'].includes(rawFlag);
 
       // Budget Item names are globally unique across all categories/sub-categories (last row wins)
       const key = itemName.toLowerCase();
@@ -515,15 +582,16 @@
         goalAmountCents,
         goalMonthlySpendCents,
         highlighted,
-        description: cleanCsvText(get(col.description))
+        description
       });
     }
 
     const parsedRows = Array.from(byKey.values());
-    if (!parsedRows.length) throw new Error('No valid budget rows found in CSV');
+    const parsedSubRows = Array.from(subByKey.values());
+    if (!parsedRows.length && !parsedSubRows.length) throw new Error('No valid budget rows found in CSV');
 
-    // Compute preview stats by globally unique Budget Item name
-    const { state } = CPL;
+    // Compute preview stats by globally unique Budget Item name and per-budget Sub-budget name
+    const { state, db } = CPL;
     const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
 
     let updatedCount = 0;
@@ -531,6 +599,14 @@
     for (const row of parsedRows) {
       if (budByLower.has(row.itemName.toLowerCase())) updatedCount++;
       else addedCount++;
+    }
+
+    let subUpdatedCount = 0;
+    let subAddedCount = 0;
+    for (const sr of parsedSubRows) {
+      const existingBud = budByLower.get(sr.itemName.toLowerCase());
+      if (existingBud && db.getSubBudgetByName(existingBud.id, sr.subBudgetName)) subUpdatedCount++;
+      else subAddedCount++;
     }
 
     const presentCols = {
@@ -547,16 +623,20 @@
 
     return {
       rows: parsedRows,
+      subRows: parsedSubRows,
       presentCols,
       updatedCount,
       addedCount,
+      subUpdatedCount,
+      subAddedCount,
       skipped
     };
   }
 
   function applyBudgetCsvImport(parsed, mode) {
     const { state, db } = CPL;
-    const { rows } = parsed;
+    const rows = parsed.rows || [];
+    const subRows = parsed.subRows || [];
     const present = parsed.presentCols || {
       account: true, allocType: true, allocPeriod: true, allocValue: true,
       goalDate: true, goalAmount: true, goalSpend: true,
@@ -569,21 +649,23 @@
     const catByLower = new Map(state.categories.map((c) => [c.name.toLowerCase(), c]));
     const subByKey = new Map(state.subcategories.map((s) => [`${s.categoryId}:${s.name.toLowerCase()}`, s]));
     const budByLower = new Map(state.budgets.map((b) => [b.name.trim().toLowerCase(), b]));
+    const sbByKey = new Map(state.subbudgets.map((sb) => [`${sb.budgetId}:${sb.name.trim().toLowerCase()}`, sb]));
 
     const nextCats = isReplace ? [] : [...state.categories];
     const nextSubs = isReplace ? [] : [...state.subcategories];
     const nextBuds = isReplace ? [] : [...state.budgets];
+    const nextSubBuds = isReplace ? [] : [...state.subbudgets];
 
     const keptCatIds = new Set(nextCats.map((c) => c.id));
     const keptSubIds = new Set(nextSubs.map((s) => s.id));
     const keptBudIds = new Set(nextBuds.map((b) => b.id));
+    const keptSubBudIds = new Set(nextSubBuds.map((sb) => sb.id));
 
-    for (const row of rows) {
-      // 1. Category
-      const cKey = row.catName.toLowerCase();
+    const ensureCatSub = (catName, subName) => {
+      const cKey = catName.toLowerCase();
       let cat = catByLower.get(cKey);
       if (!cat) {
-        cat = { id: generateId('cat'), name: row.catName, description: '', sortOrder: nextCats.length };
+        cat = { id: generateId('cat'), name: catName, description: '', sortOrder: nextCats.length };
         catByLower.set(cKey, cat);
       }
       if (!keptCatIds.has(cat.id)) {
@@ -591,12 +673,10 @@
         nextCats.push(cat);
         keptCatIds.add(cat.id);
       }
-
-      // 2. Sub-category
-      const sKey = `${cat.id}:${row.subName.toLowerCase()}`;
+      const sKey = `${cat.id}:${subName.toLowerCase()}`;
       let sub = subByKey.get(sKey);
       if (!sub) {
-        sub = { id: generateId('sub'), categoryId: cat.id, name: row.subName, description: '', sortOrder: nextSubs.length };
+        sub = { id: generateId('sub'), categoryId: cat.id, name: subName, description: '', sortOrder: nextSubs.length };
         subByKey.set(sKey, sub);
       }
       if (!keptSubIds.has(sub.id)) {
@@ -604,6 +684,11 @@
         nextSubs.push(sub);
         keptSubIds.add(sub.id);
       }
+      return { cat, sub };
+    };
+
+    for (const row of rows) {
+      const { sub } = ensureCatSub(row.catName, row.subName);
 
       // 3. Budget Item (globally unique by name; updates its Category/Sub-category assignment if moved)
       const bKey = row.itemName.toLowerCase();
@@ -660,9 +745,78 @@
       }
     }
 
+    // 4. Level-4 Sub-budget Items under their parent Budget Item
+    const sbOrderByBud = new Map();
+    for (const sb of nextSubBuds) {
+      sbOrderByBud.set(sb.budgetId, (sbOrderByBud.get(sb.budgetId) || 0) + 1);
+    }
+    for (const sr of subRows) {
+      const bKey = sr.itemName.toLowerCase();
+      let bud = budByLower.get(bKey);
+      if (!bud) {
+        if (!sr.catName) continue;
+        const { sub } = ensureCatSub(sr.catName, sr.subName);
+        bud = {
+          id: generateId('bud'),
+          subcategoryId: sub.id,
+          accountId: db.getDefaultAccountId(),
+          name: sr.itemName,
+          description: '',
+          allocType: 'fixed',
+          allocPeriod: 'month',
+          allocCents: 0,
+          allocPct: 0,
+          defaultPrevCents: 0,
+          goalDate: '',
+          goalAmountCents: 0,
+          goalMonthlySpendCents: 0,
+          highlighted: false,
+          sortOrder: nextBuds.length
+        };
+        budByLower.set(bKey, bud);
+      }
+      if (!keptBudIds.has(bud.id)) {
+        bud.sortOrder = nextBuds.length;
+        nextBuds.push(bud);
+        keptBudIds.add(bud.id);
+      }
+
+      const sbKey = `${bud.id}:${sr.subBudgetName.toLowerCase()}`;
+      let sbud = sbByKey.get(sbKey);
+      if (!sbud) {
+        const order = sbOrderByBud.get(bud.id) || 0;
+        sbud = {
+          id: generateId('sbud'),
+          budgetId: bud.id,
+          name: sr.subBudgetName,
+          description: sr.description,
+          goalDate: sr.goalDate,
+          highlighted: sr.highlighted,
+          sortOrder: order
+        };
+        sbOrderByBud.set(bud.id, order + 1);
+        sbByKey.set(sbKey, sbud);
+      } else {
+        sbud.name = sr.subBudgetName;
+        sbud.budgetId = bud.id;
+        if (isReplace || present.goalDate) sbud.goalDate = sr.goalDate;
+        if (isReplace || present.highlighted) sbud.highlighted = sr.highlighted;
+        if (isReplace || present.description) sbud.description = sr.description;
+      }
+
+      if (!keptSubBudIds.has(sbud.id)) {
+        const order = sbOrderByBud.get(bud.id) || 0;
+        sbud.sortOrder = order;
+        sbOrderByBud.set(bud.id, order + 1);
+        nextSubBuds.push(sbud);
+        keptSubBudIds.add(sbud.id);
+      }
+    }
+
     state.categories = nextCats;
     state.subcategories = nextSubs;
     state.budgets = nextBuds;
+    state.subbudgets = nextSubBuds;
     state.settings.budgetsCustomized = true;
 
     // Single pass over transactions: keep moved budget items' Category/Sub-category in sync & detach removed items on replace
@@ -675,16 +829,24 @@
           t.subcategoryId = linkedSub.id;
           t.categoryId = linkedSub.categoryId;
         }
+        if (isReplace && t.subBudgetId && !keptSubBudIds.has(t.subBudgetId)) {
+          t.subBudgetId = '';
+        }
       } else if (isReplace) {
         if (t.categoryId && !keptCatIds.has(t.categoryId)) {
           t.categoryId = '';
           t.subcategoryId = '';
           t.budgetId = '';
+          t.subBudgetId = '';
         } else if (t.subcategoryId && !keptSubIds.has(t.subcategoryId)) {
           t.subcategoryId = '';
           t.budgetId = '';
+          t.subBudgetId = '';
         } else if (t.budgetId && !keptBudIds.has(t.budgetId)) {
           t.budgetId = '';
+          t.subBudgetId = '';
+        } else if (t.subBudgetId && !keptSubBudIds.has(t.subBudgetId)) {
+          t.subBudgetId = '';
         }
       }
     }
@@ -699,9 +861,10 @@
       }
     }
 
+    const subNote = subRows.length ? ` & ${subRows.length} sub-budget${subRows.length === 1 ? '' : 's'}` : '';
     return isReplace
-      ? `Replaced budgets with ${rows.length} CSV item${rows.length === 1 ? '' : 's'}`
-      : `Updated ${parsed.updatedCount} & added ${parsed.addedCount} budget item${rows.length === 1 ? '' : 's'}`;
+      ? `Replaced budgets with ${rows.length} CSV item${rows.length === 1 ? '' : 's'}${subNote}`
+      : `Updated ${parsed.updatedCount} & added ${parsed.addedCount} budget item${rows.length === 1 ? '' : 's'}${subNote}`;
   }
 
   /*
@@ -992,8 +1155,10 @@
       CPL.state.pendingImport = { kind: 'json', data: parsed };
       const accCount = Array.isArray(parsed.accounts) ? parsed.accounts.length : 0;
       const budCount = Array.isArray(parsed.budgets) ? parsed.budgets.length : 0;
+      const subBudCount = Array.isArray(parsed.subbudgets) ? parsed.subbudgets.length : 0;
+      const subNote = subBudCount ? ` (${subBudCount} sub-budget${subBudCount === 1 ? '' : 's'})` : '';
       $('importPreviewText').textContent =
-        `JSON ready: ${parsed.transactions.length} transactions, ${accCount} accounts, and ${budCount} budgets.`;
+        `JSON ready: ${parsed.transactions.length} transactions, ${accCount} accounts, and ${budCount} budgets${subNote}.`;
       $('importMergeBtn').textContent = 'Merge with existing';
       $('importReplaceBtn').textContent = 'Replace all data';
       showImportPreviewBox();
@@ -1013,9 +1178,12 @@
       const unknownBudNote = parsed.unknownBudgetCount > 0
         ? ` ${parsed.unknownBudgetCount} row${parsed.unknownBudgetCount === 1 ? '' : 's'} had unknown Budget Item${parsed.unknownBudgetNames.length ? ` (${parsed.unknownBudgetNames.join(', ')})` : ''} and will import uncategorized.`
         : '';
+      const unknownSubBudNote = parsed.unknownSubBudgetCount > 0
+        ? ` ${parsed.unknownSubBudgetCount} row${parsed.unknownSubBudgetCount === 1 ? '' : 's'} had unknown Sub-budget Item${parsed.unknownSubBudgetNames.length ? ` (${parsed.unknownSubBudgetNames.join(', ')})` : ''} and will tag to the parent Budget Item only.`
+        : '';
       const encodingNote = utf8EncodingNote(rawText);
       $('importPreviewText').textContent =
-        `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote}${unknownBudNote}${encodingNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
+        `Transactions CSV ready: ${parsed.transactions.length} transaction${parsed.transactions.length === 1 ? '' : 's'} (${parsed.incomeCount} income, ${parsed.expenseCount} expense${parsed.expenseCount === 1 ? '' : 's'})${range}.${skippedNote}${unknownBudNote}${unknownSubBudNote}${encodingNote} Replace only swaps transactions and keeps your budgets, categories & settings.`;
       $('importReplaceBtn').textContent = 'Replace transactions';
 
       const dupBox = $('importDupBox');
@@ -1051,9 +1219,13 @@
       resetImportDupUI();
       CPL.state.pendingImport = { kind: 'budget-csv', data: parsed };
       const skippedNote = parsed.skipped > 0 ? ` ${parsed.skipped} blank/invalid row${parsed.skipped === 1 ? '' : 's'} skipped.` : '';
+      const subCount = (parsed.subRows || []).length;
+      const subNote = subCount > 0
+        ? ` plus ${subCount} sub-budget${subCount === 1 ? '' : 's'} (${parsed.subUpdatedCount || 0} update, ${parsed.subAddedCount || 0} new)`
+        : '';
       const encodingNote = utf8EncodingNote(rawText);
       $('importPreviewText').textContent =
-        `Budgets CSV ready: ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new).${skippedNote}${encodingNote} Your transactions, month balances, accounts & settings are preserved.`;
+        `Budgets CSV ready: ${parsed.rows.length} item${parsed.rows.length === 1 ? '' : 's'} (${parsed.updatedCount} matching existing to update, ${parsed.addedCount} new)${subNote}.${skippedNote}${encodingNote} Your transactions, month balances, accounts & settings are preserved.`;
       $('importMergeBtn').textContent = 'Update & add budgets';
       $('importReplaceBtn').textContent = 'Replace all budgets';
       showImportPreviewBox();
@@ -1121,6 +1293,29 @@
       }
     }
     return { budgets: Array.from(byId.values()), idRemap };
+  }
+
+  function mergeSubBudgetsUniqueByParentName(baseList, incomingList) {
+    const byId = new Map(baseList.map((sb) => [sb.id, sb]));
+    const idByKey = new Map();
+    for (const sb of baseList) {
+      const k = `${sb.budgetId}:${String(sb.name || '').trim().toLowerCase()}`;
+      if (sb.budgetId && sb.name && !idByKey.has(k)) idByKey.set(k, sb.id);
+    }
+    const sbIdRemap = new Map();
+    for (const inc of incomingList || []) {
+      if (!inc || !inc.id || !inc.budgetId) continue;
+      const key = `${inc.budgetId}:${String(inc.name || '').trim().toLowerCase()}`;
+      const existingId = idByKey.get(key);
+      if (existingId && existingId !== inc.id) {
+        sbIdRemap.set(inc.id, existingId);
+        byId.set(existingId, { ...inc, id: existingId });
+      } else {
+        byId.set(inc.id, inc);
+        idByKey.set(key, inc.id);
+      }
+    }
+    return { subbudgets: Array.from(byId.values()), sbIdRemap };
   }
 
   function mergeMonths(baseList, incomingList) {
@@ -1242,12 +1437,14 @@
       }
 
       const importedBuds = (Array.isArray(d.budgets) ? d.budgets : []).map((b, i) => db.sanitizeBudget(b, i)).filter(Boolean);
+      const importedSubBuds = (Array.isArray(d.subbudgets) ? d.subbudgets : []).map((sb, i) => db.sanitizeSubBudget(sb, i)).filter(Boolean);
       const importedTxs = (Array.isArray(d.transactions) ? d.transactions : []).map(db.sanitizeTransaction).filter(Boolean);
 
       if (mode === 'replace') {
         state.categories = importedCats;
         state.subcategories = importedSubs;
         state.budgets = importedBuds;
+        state.subbudgets = importedSubBuds;
         state.months = importedMonths;
         state.transactions = importedTxs;
         if (d.settings && typeof d.settings === 'object') {
@@ -1263,6 +1460,12 @@
         const { budgets: mergedBuds, idRemap } = mergeBudgetsUniqueByName(state.budgets, importedBuds);
         state.budgets = mergedBuds;
 
+        const remappedSubBuds = idRemap.size
+          ? importedSubBuds.map((sb) => (sb.budgetId && idRemap.has(sb.budgetId) ? { ...sb, budgetId: idRemap.get(sb.budgetId) } : sb))
+          : importedSubBuds;
+        const { subbudgets: mergedSubBuds, sbIdRemap } = mergeSubBudgetsUniqueByParentName(state.subbudgets, remappedSubBuds);
+        state.subbudgets = mergedSubBuds;
+
         const remappedMonths = idRemap.size
           ? importedMonths.map((m) => {
             const nextPrev = {};
@@ -1272,8 +1475,13 @@
             return { ...m, prevBalancesCents: nextPrev };
           })
           : importedMonths;
-        const remappedTxs = idRemap.size
-          ? importedTxs.map((t) => (t.budgetId && idRemap.has(t.budgetId) ? { ...t, budgetId: idRemap.get(t.budgetId) } : t))
+        const remappedTxs = (idRemap.size || sbIdRemap.size)
+          ? importedTxs.map((t) => {
+            let next = t;
+            if (next.budgetId && idRemap.has(next.budgetId)) next = { ...next, budgetId: idRemap.get(next.budgetId) };
+            if (next.subBudgetId && sbIdRemap.has(next.subBudgetId)) next = { ...next, subBudgetId: sbIdRemap.get(next.subBudgetId) };
+            return next;
+          })
           : importedTxs;
 
         state.months = mergeMonths(state.months, remappedMonths);

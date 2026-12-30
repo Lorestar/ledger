@@ -187,7 +187,7 @@
             <div id="filterSubcategoryPills" class="filter-account-pills filter-pill-scroll" role="group" aria-labelledby="filterSubcategoriesLabel"></div>
           </div>
           <div class="filter-field filter-field-full">
-            <label for="filterBudgetItemSearch">Budget Items</label>
+            <label for="filterBudgetItemSearch">Budget / Sub-budget Items</label>
             <div id="filterBudgetSelectedPills" class="filter-selected-pills" hidden></div>
             <div id="filterBudgetCombo" class="budget-combo">
               <div class="budget-combo-input-wrap">
@@ -195,7 +195,7 @@
                   id="filterBudgetItemSearch"
                   type="text"
                   class="input budget-combo-input"
-                  placeholder="Type to search and add budget items..."
+                  placeholder="Type to search budget or sub-budget items..."
                   autocomplete="off"
                   role="combobox"
                   aria-autocomplete="list"
@@ -426,6 +426,7 @@
                 <th>Category</th>
                 <th>Sub-category</th>
                 <th>Budget Item</th>
+                <th>Sub-budget</th>
                 <th>Transfer</th>
                 <th>Flagged</th>
                 <th class="col-wider">Notes</th>
@@ -466,6 +467,28 @@
           </table>
         </div>
         <div id="rawBudgetsMoreBar" class="list-more-bar" hidden></div>
+      </section>
+
+      <section class="data-card">
+        <div class="data-card-header">
+          <h3>Sub-budgets (Level 4 Items) <span id="rawSubBudgetCount" class="count-pill tabular">0</span></h3>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Budget Item</th>
+                <th class="col-wide">Sub-budget Item</th>
+                <th>Goal Date</th>
+                <th>Flagged</th>
+                <th class="col-wider">Description</th>
+              </tr>
+            </thead>
+            <tbody id="rawSubBudgetsTableBody"></tbody>
+          </table>
+        </div>
+        <div id="rawSubBudgetsMoreBar" class="list-more-bar" hidden></div>
       </section>
 
       <div class="data-grid-2">
@@ -633,7 +656,7 @@
                   id="txBudgetItemSearch"
                   type="text"
                   class="input budget-combo-input"
-                  placeholder="Type to search or pick a budget item..."
+                  placeholder="Type to search budget or sub-budget item..."
                   autocomplete="off"
                   role="combobox"
                   aria-autocomplete="list"
@@ -646,6 +669,10 @@
               </div>
               <div id="txBudgetItemMenu" class="budget-combo-menu" role="listbox" hidden></div>
             </div>
+          </div>
+          <div id="txSubBudgetField" class="field full" hidden>
+            <label for="txSubBudgetItem">Sub-budget Item (optional)</label>
+            <select id="txSubBudgetItem" class="select"></select>
           </div>
           <div class="field">
             <label for="txCoveredByAccount">Covered by Account (optional)</label>
@@ -716,6 +743,10 @@
           <div class="field full">
             <label for="bulkBudgetItem">Budget Item</label>
             <select id="bulkBudgetItem" class="select"></select>
+          </div>
+          <div class="field full">
+            <label for="bulkSubBudgetItem">Sub-budget Item</label>
+            <select id="bulkSubBudgetItem" class="select"></select>
           </div>
           <div class="field full">
             <label for="bulkVendor">Vendor</label>
@@ -869,10 +900,41 @@
             </label>
           </div>
         </div>
+
+        <!-- Level-4 Sub-budget Item fields (date-only goal, net spent, highlight; no account/allocation/balance) -->
+        <div id="subBudgetFields" class="form-grid" hidden>
+          <div class="field full">
+            <label for="subBudgetParentBudget">Parent Budget Item</label>
+            <select id="subBudgetParentBudget" class="select"></select>
+          </div>
+          <div class="field full">
+            <div id="subBudgetSpendHistoryBox" class="budget-spend-modal-box" hidden></div>
+          </div>
+          <div class="budget-goal-box">
+            <div class="budget-goal-head">
+              <h4>Goal &amp; Bill Date (optional)</h4>
+              <button type="button" id="subBudgetClearGoalBtn" class="btn btn-ghost btn-xs" hidden>Clear date</button>
+            </div>
+            <div class="form-grid">
+              <div class="field full">
+                <label for="subBudgetGoalDate">Goal / Due Date (tracks date only)</label>
+                <input id="subBudgetGoalDate" type="date" class="input" />
+              </div>
+            </div>
+            <div id="subBudgetGoalPreview" class="budget-alloc-preview tabular" hidden></div>
+          </div>
+          <div class="field full">
+            <label class="highlight-toggle-box">
+              <input id="subBudgetHighlighted" type="checkbox" />
+              <span>⚑ Highlight (flag for follow-up / issue to resolve)</span>
+            </label>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" id="deleteBudgetItemBtn" class="btn btn-danger" hidden>Delete</button>
         <div class="footer-right">
+          <button type="button" id="budgetAddSubBudgetBtn" class="btn btn-ghost btn-sm" hidden>+ Sub-budget</button>
           <button type="button" id="budgetViewTxBtn" class="btn btn-ghost btn-sm" hidden>View txns</button>
           <button type="button" id="cancelBudgetBtn" class="btn">Cancel</button>
           <button type="submit" class="btn btn-primary">Save</button>
@@ -1000,7 +1062,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.22.2</span>
+              <span id="aboutVersion" class="tabular mono">v2.23.0</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>
@@ -1060,12 +1122,12 @@
           <div class="csv-help-box">
             <h4>How CSV Export &amp; Import Works</h4>
             <ul class="csv-help-list">
-              <li><strong>Budgets CSV (month-independent):</strong> Defines your unique <em>Budget Item</em> names, their <em>Category</em> &amp; <em>Sub-category</em>, <em>Account</em>, allocation rules, goals, flags &amp; descriptions (calculated and month-specific columns are excluded). Moving a Budget Item to a new Category/Sub-category updates linked transactions automatically.</li>
+              <li><strong>Budgets CSV (month-independent):</strong> Defines your unique <em>Budget Item</em> names, their <em>Category</em> &amp; <em>Sub-category</em>, optional <em>Sub-budget Item</em> rows (when <code>Sub-budget Item</code> is filled, defines a sub-budget under that Budget Item with Description, Goal Date &amp; Highlighted), <em>Account</em>, allocation rules, goals, flags &amp; descriptions. Moving a Budget Item or Sub-budget updates linked transactions automatically.</li>
               <li><strong>Month Balances CSV (selected budget month):</strong> Exports <code>Month</code>, <code>Budget Item</code>, <code>End of Last Month</code>, and <code>Start of This Month (if End of Last Month empty)</code>. On import:
                 <em>End of Last Month</em> is used whenever non-empty (including <code>0</code>); clear it to blank if you want <em>Start of This Month</em> to calculate <code>End of Last Month = Start − Allocated Monthly</code>.
                 For <strong>% of income / remainder</strong> items, set that month's <strong>Monthly Income</strong> (and import Budgets CSV) in the app first.
                 Updates only each listed month's carryovers (never alters other months or default carryovers); unknown Budget Items are skipped.</li>
-              <li><strong>Transactions CSV:</strong> Uses <code>Signed Amount</code> (<code>+</code> income, <code>-</code> expense) and unique <code>Budget Item</code> (auto-fills Category &amp; Sub-category). Import <strong>Budgets CSV first</strong> when restoring into a fresh app.</li>
+              <li><strong>Transactions CSV:</strong> Uses <code>Signed Amount</code> (<code>+</code> income, <code>-</code> expense), unique <code>Budget Item</code> (auto-fills Category &amp; Sub-category), and optional <code>Sub-budget Item</code>. Import <strong>Budgets CSV first</strong> when restoring into a fresh app.</li>
               <li><strong>Excel &amp; Emojis:</strong> Exported CSVs include a UTF-8 BOM so Excel displays emojis properly; keep the format as <strong>CSV UTF-8</strong> when saving from Excel.</li>
             </ul>
           </div>

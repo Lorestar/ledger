@@ -987,7 +987,7 @@ async function run() {
   for (const fn of elements.txBudgetItemSearch.listeners.input || []) {
     fn({ target: elements.txBudgetItemSearch });
   }
-  assert.ok(elements.txBudgetItemMenu.innerHTML.includes('No matching budget items'));
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes('No matching budget or sub-budget items'));
   let escPrevented = false;
   let escStopped = false;
   for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) {
@@ -1044,8 +1044,8 @@ async function run() {
   const csvOutLines = csvOut.slice(1).split('\r\n');
   assert.strictEqual(
     csvOutLines[0],
-    'Date,Signed Amount,Description,Vendor,Bank Account,Covered By Account,Covered Date,Budget Item,Transfer Only,Highlighted,Notes',
-    'Transactions CSV header must exclude Type, Amount, Category, and Sub-category'
+    'Date,Signed Amount,Description,Vendor,Bank Account,Covered By Account,Covered Date,Budget Item,Sub-budget Item,Transfer Only,Highlighted,Notes',
+    'Transactions CSV header must include Sub-budget Item and exclude Type, Amount, Category, and Sub-category'
   );
   assert.ok(csvOutLines[1].includes('-150.00'), 'Expense must export as negative Signed Amount');
   assert.ok(csvOutLines[1].includes('Car Insurance'), 'Export must include unique Budget Item name');
@@ -1231,8 +1231,8 @@ async function run() {
   const budCsvHeader = budCsvOut.slice(1).split('\r\n')[0];
   assert.strictEqual(
     budCsvHeader,
-    'Category,Sub-category,Budget Item,Account,Allocation Type,Frequency,Allocation Value,Goal Date,Goal Amount,Goal Monthly Spend,Highlighted,Description',
-    'Budgets CSV header must exclude Month, Allocated Monthly, % of Income, End of Last Month, Month Activity, and Live Balance'
+    'Category,Sub-category,Budget Item,Sub-budget Item,Account,Allocation Type,Frequency,Allocation Value,Goal Date,Goal Amount,Goal Monthly Spend,Highlighted,Description',
+    'Budgets CSV header must include Sub-budget Item and exclude Month, Allocated Monthly, % of Income, End of Last Month, Month Activity, and Live Balance'
   );
   assert.ok(html.includes('How CSV Export &amp; Import Works'), 'Settings Backup & Data must explain CSV behavior clearly');
 
@@ -1756,6 +1756,318 @@ async function run() {
   assert.ok(b1Row.includes('$350.00'), 'Dec net spent should display $350.00');
   assert.ok(b2Row.includes('spend-zero-pill'), 'Budget item whose net spend is $0 across all 3 months should show zero-spend pill');
   console.log('✓ Budget item net spent (expenses + income, excl. transfers) passed');
+
+  // 4y. Level-4 Sub-budget items (per-parent uniqueness, date-only goals, direct/total spent split, tx tagging, filters, bulk edit, CSV/JSON/Raw)
+  CPL.state.subbudgets = [];
+  CPL.state.budgetCollapsedSubBudgetIds.clear();
+  CPL.state.budgetOnlyHighlighted = false;
+  CPL.state.budgetHideZero = false;
+  CPL.state.settings.budgetSort = 'manual';
+  CPL.state.settings.budgetViewMode = 'descriptions';
+  CPL.state.budgetMonth = '2026-12';
+  mfBudA1.highlighted = false;
+  mfBudA2.highlighted = false;
+  mfBudB1.highlighted = false;
+  CPL.db.rebuildIndexes();
+
+  // 1) Create sub-budgets via modal + verify per-parent uniqueness (duplicate within same parent rejected; same name under different parent allowed)
+  CPL.budget.openBudgetItemModal({ mode: 'add-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id });
+  assert.strictEqual(elements.subBudgetFields.hidden, false, 'Sub-budget fields must be visible in add-subbudget mode');
+  assert.strictEqual(elements.budgetAllocFields.hidden, true, 'Budget item allocation/account fields must be hidden in add-subbudget mode');
+  elements.budgetItemName.value = 'Registration';
+  elements.budgetItemDesc.value = 'Annual vehicle rego';
+  elements.subBudgetGoalDate.value = '2027-01-15';
+  elements.subBudgetHighlighted.checked = true;
+  CPL.budget.updateSubBudgetPreview();
+  assert.ok(elements.subBudgetGoalPreview.innerHTML.includes('Dec 2026 1 → Jan 2027 1') && elements.subBudgetGoalPreview.innerHTML.includes('Next mo'), 'Sub-budget date-only goal preview should calculate target month from start of month');
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  const sbRego = CPL.db.getSubBudgetByName(mfBudA1.id, 'Registration');
+  assert.ok(sbRego && sbRego.id.startsWith('sbud_'), 'Sub-budget should be created with sbud_ prefix');
+  assert.strictEqual(sbRego.goalDate, '2027-01-15');
+  assert.strictEqual(sbRego.highlighted, true);
+
+  // Add second sub-budget under mfBudA1
+  CPL.budget.openBudgetItemModal({ mode: 'add-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id });
+  elements.budgetItemName.value = 'Annual Fee';
+  elements.budgetItemDesc.value = '';
+  elements.subBudgetGoalDate.value = '';
+  elements.subBudgetHighlighted.checked = false;
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  const sbFee1 = CPL.db.getSubBudgetByName(mfBudA1.id, 'Annual Fee');
+  assert.ok(sbFee1);
+
+  // Reject duplicate name within the same parent (case-insensitive)
+  const sbCountBeforeDup = CPL.state.subbudgets.length;
+  CPL.budget.openBudgetItemModal({ mode: 'add-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id });
+  elements.budgetItemName.value = 'registration';
+  makeEl('toast').textContent = '';
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  assert.strictEqual(CPL.state.subbudgets.length, sbCountBeforeDup, 'Duplicate sub-budget name under same parent must be blocked');
+  assert.ok(makeEl('toast').textContent.includes('already exists'), 'Toast must explain per-parent uniqueness');
+  CPL.utils.closeDialog(elements.budgetDialog);
+
+  // Allow same name 'Annual Fee' under a DIFFERENT parent Budget Item (mfBudA2)
+  CPL.budget.openBudgetItemModal({ mode: 'add-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA2.id });
+  elements.budgetItemName.value = 'Annual Fee';
+  elements.subBudgetGoalDate.value = '';
+  elements.subBudgetHighlighted.checked = false;
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  const sbFee2 = CPL.db.getSubBudgetByName(mfBudA2.id, 'Annual Fee');
+  assert.ok(sbFee2 && sbFee2.id !== sbFee1.id, 'Same sub-budget name under a different Budget Item must be allowed');
+
+  // 2) Direct vs sub-budget vs combined Total net spend + transfer-only exclusion + date-only goal
+  CPL.state.transactions = [
+    // Direct on mfBudA1 in Dec: $120 expense
+    CPL.db.sanitizeTransaction({ id: 'tx_sb_dir', date: '2026-12-02', type: 'expense', amountCents: 12000, description: 'Weekly groceries', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: '' }),
+    // On sbRego in Dec: $250 expense - $50 refund = $200 net; plus $90 transferOnly ignored
+    CPL.db.sanitizeTransaction({ id: 'tx_sb_rego1', date: '2026-12-06', type: 'expense', amountCents: 25000, description: 'VicRoads rego', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbRego.id }),
+    CPL.db.sanitizeTransaction({ id: 'tx_sb_rego2', date: '2026-12-07', type: 'income', amountCents: 5000, description: 'Rego rebate', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbRego.id }),
+    CPL.db.sanitizeTransaction({ id: 'tx_sb_rego_xfer', date: '2026-12-08', type: 'expense', amountCents: 9000, description: 'Internal transfer', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbRego.id, transferOnly: true }),
+    // On sbFee1 in Dec: $30 expense
+    CPL.db.sanitizeTransaction({ id: 'tx_sb_fee1', date: '2026-12-10', type: 'expense', amountCents: 3000, description: 'Membership renewal', accountId: cAcc1.id, categoryId: mfCatA.id, subcategoryId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbFee1.id })
+  ];
+  CPL.db.rebuildIndexes();
+
+  const sbSnap = CPL.budget.computeBudgetSnapshot('2026-12');
+  const sbParent = sbSnap.bucketsById.get(mfBudA1.id);
+  const sbRegoSnap = sbSnap.subBudgetsById.get(sbRego.id);
+  const sbFee1Snap = sbSnap.subBudgetsById.get(sbFee1.id);
+
+  // Total Dec = $120 direct + $200 rego + $30 fee = $350 (88% of $400)
+  assert.strictEqual(sbParent.spendHistory[2].spentCents, 35000, 'Parent total Dec spent must combine direct + all sub-budgets (excl. transfers)');
+  assert.strictEqual(sbParent.spendHistory[2].pct, 88);
+  assert.strictEqual(sbParent.directSpendHistory[2].spentCents, 12000, 'Parent direct Dec spent must exclude sub-budget transactions');
+  assert.strictEqual(sbParent.subBudgetsCombinedSpendHistory[2].spentCents, 23000, 'Sub-budgets combined Dec spent must sum all child sub-budgets');
+  assert.strictEqual(sbRegoSnap.spendHistory[2].spentCents, 20000, 'Registration sub-budget Dec net spent should be $200');
+  assert.strictEqual(sbFee1Snap.spendHistory[2].spentCents, 3000, 'Annual Fee sub-budget Dec net spent should be $30');
+  assert.ok(sbRegoSnap.goal && sbRegoSnap.goal.monthDiff === 1 && sbRegoSnap.goal.urgency === 'next' && !sbRegoSnap.goal.hasAmount, 'Sub-budget date-only goal should track urgency without amount');
+
+  // Desc view: renders both Total (incl. sub-budgets) and Direct (budget item only) + indented sub-budget rows
+  CPL.state.settings.budgetViewMode = 'descriptions';
+  CPL.budget.renderBudgetList(sbSnap);
+  const descSbHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(descSbHtml.includes('Total (incl. sub-budgets)'), 'Desc view must label combined total spend when sub-budgets exist');
+  assert.ok(descSbHtml.includes('Direct (budget item only)'), 'Desc view must show separate Direct spend when parent has direct transactions');
+  assert.ok(descSbHtml.includes(`data-subbudget-id="${sbRego.id}"`), 'Desc view must render indented sub-budget row');
+  assert.ok(descSbHtml.includes('Annual vehicle rego'), 'Desc view must display sub-budget description');
+  assert.ok(descSbHtml.includes('$200.00'), 'Desc view must show sub-budget 3-month net spent');
+
+  // Standard view: shows sub-budget rows with this mo spent & goal date pill; collapse toggle hides them and shows summary pill
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.budget.renderBudgetList(sbSnap);
+  const stdSbHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(stdSbHtml.includes(`data-subbudget-id="${sbRego.id}"`), 'Standard view must show sub-budgets expanded by default');
+  assert.ok(stdSbHtml.includes('$200.00') && stdSbHtml.includes('this mo'), 'Standard view must show sub-budget this-month net spent');
+
+  // Toggle collapse on mfBudA1
+  const toggleBtnTarget = {
+    dataset: { budgetAction: 'toggle-subbudgets', budgetId: mfBudA1.id },
+    closest: (sel) => (sel === '[data-budget-action]' ? toggleBtnTarget : null)
+  };
+  for (const fn of elements.budgetListContainer.listeners.click || []) fn({ target: toggleBtnTarget });
+  assert.strictEqual(CPL.state.budgetCollapsedSubBudgetIds.has(mfBudA1.id), true, 'Clicking toggle-subbudgets collapses child rows');
+  const collapsedHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(!collapsedHtml.includes(`data-subbudget-id="${sbRego.id}"`), 'Collapsed parent must hide child sub-budget rows');
+  assert.ok(collapsedHtml.includes('2 sub-budgets'), 'Collapsed parent must show count summary pill');
+  // Toggle again to re-expand
+  for (const fn of elements.budgetListContainer.listeners.click || []) fn({ target: toggleBtnTarget });
+  assert.strictEqual(CPL.state.budgetCollapsedSubBudgetIds.has(mfBudA1.id), false);
+
+  // Minimal view: hides child rows and shows compact summary pill + soonest due date
+  CPL.state.settings.budgetViewMode = 'minimal';
+  CPL.budget.renderBudgetList(sbSnap);
+  const minSbHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(!minSbHtml.includes(`data-subbudget-id="${sbRego.id}"`), 'Minimal view must hide expanded sub-budget rows');
+  assert.ok(minSbHtml.includes('2 sub-budgets'), 'Minimal view must show sub-budget count pill on parent');
+
+  // 3) Highlight filter includes parent when only a child sub-budget is highlighted, and Amount sort orders sub-budgets by this month's spent
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.state.budgetOnlyHighlighted = true;
+  CPL.budget.renderBudgetList(sbSnap);
+  const hlHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(hlHtml.includes(`data-budget-id="${mfBudA1.id}"`), 'Highlighted filter must include parent with highlighted sub-budget');
+  assert.ok(hlHtml.includes(`data-subbudget-id="${sbRego.id}"`), 'Highlighted filter must show highlighted sub-budget');
+  assert.ok(!hlHtml.includes(`data-subbudget-id="${sbFee1.id}"`), 'Highlighted filter must hide non-highlighted sibling when parent is not highlighted');
+  CPL.state.budgetOnlyHighlighted = false;
+
+  CPL.state.settings.budgetSort = 'amount';
+  // Swap sortOrder so sbFee1 would be first manually, then verify Amount sort puts sbRego ($200) before sbFee1 ($30)
+  sbFee1.sortOrder = 0;
+  sbRego.sortOrder = 1;
+  CPL.db.rebuildIndexes();
+  CPL.budget.renderBudgetList();
+  const amtSortHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(
+    amtSortHtml.indexOf(`data-subbudget-id="${sbRego.id}"`) < amtSortHtml.indexOf(`data-subbudget-id="${sbFee1.id}"`),
+    'Amount sort must place higher-spent sub-budget ($200) before lower-spent ($30)'
+  );
+  CPL.state.settings.budgetSort = 'manual';
+
+  // 4) Transactions modal: searching a sub-budget auto-fills Category, Sub-category, Budget Item & Sub-budget, and Description autofill prioritizes sub-budget descriptions
+  CPL.app.openTxModal(null);
+  elements.txBudgetItemSearch.value = 'regis';
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) fn({ target: elements.txBudgetItemSearch });
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes(`data-subbudget-id="${sbRego.id}"`), 'Tx budget combobox must surface matching sub-budget');
+  for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) {
+    fn({ key: 'Enter', preventDefault() {}, stopPropagation() {} });
+  }
+  assert.strictEqual(elements.txBudgetItem.value, mfBudA1.id, 'Selecting sub-budget must set parent Budget Item');
+  assert.strictEqual(elements.txSubBudgetItem.value, sbRego.id, 'Selecting sub-budget must set #txSubBudgetItem');
+  assert.strictEqual(elements.txSubBudgetField.hidden, false, 'Sub-budget dropdown field must be visible when parent has sub-budgets');
+  assert.strictEqual(elements.txCategory.value, mfCatA.id);
+  assert.strictEqual(elements.txSubcategory.value, mfSubA1.id);
+
+  // Description autofill prioritizes sbRego descriptions before direct/sibling descriptions
+  const regoDescSug = CPL.app.getTxDescSuggestions(mfBudA1.id, '', sbRego.id);
+  assert.ok(regoDescSug.length >= 2);
+  assert.ok(
+    ['VicRoads rego', 'Rego rebate', 'Internal transfer'].includes(regoDescSug[0].text),
+    'Description autofill must rank descriptions from the selected sub-budget ahead of parent/sibling descriptions'
+  );
+  CPL.utils.closeDialog(elements.txDialog);
+
+  // Transaction list display: Budget Item › Sub-budget when Full path OFF, full 4-level path when ON
+  CPL.state.filters.categoryIds = [];
+  CPL.state.filters.subcategoryIds = [];
+  CPL.state.filters.budgetIds = [];
+  CPL.state.filters.subBudgetIds = [];
+  CPL.state.filters.accountIds = [];
+  CPL.state.filters.query = '';
+  CPL.state.settings.txShowFullCategory = false;
+  CPL.app.switchView('transactions');
+  const shortTxHtml = elements.txListContainer.innerHTML;
+  assert.ok(
+    shortTxHtml.includes('title="Food &amp; Dining › Groceries › Supermarket › Registration"') &&
+    shortTxHtml.includes('<span class="tx-cat-parent">Supermarket<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">Registration</span>'),
+    'Short path must show Budget Item › Sub-budget with full 4-level tooltip'
+  );
+  CPL.state.settings.txShowFullCategory = true;
+  CPL.app.switchView('transactions');
+  const fullTxHtml = elements.txListContainer.innerHTML;
+  assert.ok(
+    fullTxHtml.includes('Food &amp; Dining<span class="tx-cat-sep" aria-hidden="true">›</span>Groceries<span class="tx-cat-sep" aria-hidden="true">›</span>Supermarket<span class="tx-cat-sep" aria-hidden="true">›</span></span><span class="tx-cat-leaf">Registration</span>'),
+    'Full path must show all 4 levels'
+  );
+  CPL.state.settings.txShowFullCategory = false;
+
+  // 5) Hierarchical sub-budget filter in #filterBudgetCombo, chips, search & jumpToBucketTransactions
+  elements.filterBudgetItemSearch.value = 'regis';
+  for (const fn of elements.filterBudgetItemSearch.listeners.input || []) fn({ target: elements.filterBudgetItemSearch });
+  assert.ok(elements.filterBudgetItemMenu.innerHTML.includes(`data-subbudget-id="${sbRego.id}"`));
+  // First select parent Budget Item -> matches all 5 txns under mfBudA1
+  CPL.state.filters.budgetIds = [mfBudA1.id];
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 5);
+  // Now narrow by clicking sbRego in filter menu -> matches only the 3 txns tagged to sbRego!
+  const fSubTarget = {
+    dataset: { itemKind: 'subbudget', subbudgetId: sbRego.id, budgetId: mfBudA1.id },
+    closest: (sel) => (sel === 'button[data-budget-id]' ? fSubTarget : null)
+  };
+  for (const fn of elements.filterBudgetItemMenu.listeners.click || []) fn({ target: fSubTarget });
+  assert.deepStrictEqual([...CPL.state.filters.subBudgetIds], [sbRego.id]);
+  assert.deepStrictEqual(
+    Array.from(CPL.app.getFilteredTransactions(), (t) => t.id).sort(),
+    ['tx_sb_rego1', 'tx_sb_rego2', 'tx_sb_rego_xfer'],
+    'Selecting a sub-budget alongside its parent Budget Item must narrow to that sub-budget'
+  );
+  assert.ok(elements.activeFilterChips.innerHTML.includes('Sub-budget: Supermarket › Registration'));
+  // Dismissing the sub-budget chip restores all 5 parent Budget Item transactions
+  dismissChip('subBudgetId', sbRego.id);
+  assert.deepStrictEqual([...CPL.state.filters.subBudgetIds], []);
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 5);
+
+  // Free-text search matches sub-budget name
+  CPL.state.filters.budgetIds = [];
+  CPL.state.filters.query = 'registration';
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 3, 'Search query must match sub-budget item names');
+  CPL.state.filters.query = '';
+
+  // jumpToBucketTransactions in edit-subbudget mode filters to subBudgetIds: [sbRego.id]
+  CPL.state.budgetEdit = { mode: 'edit-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbRego.id };
+  CPL.budget.jumpToBucketTransactions();
+  assert.deepStrictEqual([...CPL.state.filters.subBudgetIds], [sbRego.id]);
+  assert.strictEqual(CPL.app.getFilteredTransactions().length, 3);
+  CPL.state.filters.subBudgetIds = [];
+
+  // 6) Bulk Edit #bulkSubBudgetItem updates subBudgetId cleanly
+  CPL.state.selectedIds = new Set(['tx_sb_dir']);
+  for (const fn of elements.bulkEditBtn.listeners.click || []) fn({});
+  elements.bulkCategory.value = mfCatA.id;
+  for (const fn of elements.bulkCategory.listeners.change || []) fn({ target: elements.bulkCategory });
+  elements.bulkSubcategory.value = mfSubA1.id;
+  for (const fn of elements.bulkSubcategory.listeners.change || []) fn({ target: elements.bulkSubcategory });
+  elements.bulkBudgetItem.value = mfBudA1.id;
+  for (const fn of elements.bulkBudgetItem.listeners.change || []) fn({ target: elements.bulkBudgetItem });
+  elements.bulkSubBudgetItem.value = sbFee1.id;
+  await (elements.bulkEditForm.listeners.submit[0])({ preventDefault() {} });
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_dir').subBudgetId, sbFee1.id, 'Bulk edit must assign selected subBudgetId');
+
+  // 7) Moving a sub-budget to another Budget Item updates linked txns' budgetId/subcategoryId/categoryId; deleting clears only subBudgetId
+  CPL.budget.openBudgetItemModal({ mode: 'edit-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbRego.id });
+  elements.subBudgetParentBudget.value = mfBudB1.id; // Move from Food & Dining > Groceries > Supermarket to Transport > Vehicle > Fuel & Tolls
+  await CPL.budget.handleBudgetItemSave({ preventDefault() {} });
+  assert.strictEqual(CPL.idx.subBudgetsById.get(sbRego.id).budgetId, mfBudB1.id, 'Moved sub-budget must point to new parent Budget Item');
+  const movedRegoTx = CPL.idx.txById.get('tx_sb_rego1');
+  assert.strictEqual(movedRegoTx.budgetId, mfBudB1.id, 'Moving sub-budget must update tagged tx budgetId');
+  assert.strictEqual(movedRegoTx.subcategoryId, mfSubB1.id, 'Moving sub-budget must update tagged tx subcategoryId');
+  assert.strictEqual(movedRegoTx.categoryId, mfCatB.id, 'Moving sub-budget must update tagged tx categoryId');
+
+  // Delete sbFee1 (two-step confirm) -> detaches subBudgetId on tx_sb_fee1 & tx_sb_dir while keeping budgetId = mfBudA1.id
+  CPL.budget.openBudgetItemModal({ mode: 'edit-subbudget', catId: mfCatA.id, subId: mfSubA1.id, budgetId: mfBudA1.id, subBudgetId: sbFee1.id });
+  await CPL.budget.handleBudgetItemDelete(); // Step 1 arm
+  await CPL.budget.handleBudgetItemDelete(); // Step 2 delete
+  assert.strictEqual(CPL.idx.subBudgetsById.has(sbFee1.id), false, 'Deleted sub-budget must be removed');
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_fee1').subBudgetId, '', 'Deleting sub-budget must clear tx subBudgetId');
+  assert.strictEqual(CPL.idx.txById.get('tx_sb_fee1').budgetId, mfBudA1.id, 'Deleting sub-budget must preserve parent budgetId on tx');
+
+  // 8) Budgets CSV, Transactions CSV, JSON merge & Raw Data round-trip
+  const sbBudCsv = CPL.csv.buildBudgetsCSV();
+  assert.ok(sbBudCsv.includes('Transport,Vehicle,Fuel & Tolls,Registration'), 'Budgets CSV must export sub-budget rows under their parent Budget Item');
+  const parsedSbBudCsv = CPL.csv.parseBudgetsCSV(sbBudCsv);
+  assert.ok(parsedSbBudCsv.subRows.some((r) => r.itemName === 'Fuel & Tolls' && r.subBudgetName === 'Registration' && r.goalDate === '2027-01-15'));
+
+  // Import a new Sub-budget row via Budgets CSV merge
+  const addSbCsv = [
+    'Category,Sub-category,Budget Item,Sub-budget Item,Goal Date,Highlighted,Description',
+    'Transport,Vehicle,Fuel & Tolls,Roadside Assist,2027-06-01,Yes,RACV cover'
+  ].join('\n');
+  const parsedAddSbCsv = CPL.csv.parseBudgetsCSV(addSbCsv);
+  assert.strictEqual(parsedAddSbCsv.subAddedCount, 1);
+  CPL.csv.applyBudgetCsvImport(parsedAddSbCsv, 'merge');
+  CPL.db.rebuildIndexes();
+  const importedRoadside = CPL.db.getSubBudgetByName(mfBudB1.id, 'Roadside Assist');
+  assert.ok(importedRoadside && importedRoadside.goalDate === '2027-06-01' && importedRoadside.highlighted === true && importedRoadside.description === 'RACV cover', 'Budgets CSV merge must create new Sub-budget rows cleanly');
+
+  const sbTxCsv = CPL.csv.buildTransactionsCSV([CPL.idx.txById.get('tx_sb_rego1')]);
+  assert.ok(sbTxCsv.includes('Fuel & Tolls,Registration'), 'Transactions CSV must export Budget Item and Sub-budget Item');
+  const parsedSbTxCsv = CPL.csv.parseTransactionsCSV(sbTxCsv);
+  assert.strictEqual(parsedSbTxCsv.transactions[0].budgetId, mfBudB1.id);
+  assert.strictEqual(parsedSbTxCsv.transactions[0].subBudgetId, sbRego.id, 'Transactions CSV import must resolve Sub-budget Item ID');
+
+  // JSON import (merge) preserves and remaps colliding sub-budget IDs cleanly
+  CPL.state.pendingImport = {
+    kind: 'json',
+    data: {
+      accounts: [],
+      categories: [{ id: 'cat_ext', name: 'Food & Dining', sortOrder: 0 }],
+      subcategories: [{ id: 'sub_ext', categoryId: 'cat_ext', name: 'Groceries', sortOrder: 0 }],
+      budgets: [{ id: 'bud_ext', subcategoryId: 'sub_ext', name: 'Supermarket', allocType: 'fixed', allocPeriod: 'month', allocCents: 40000 }],
+      subbudgets: [{ id: 'sbud_ext_new', budgetId: 'bud_ext', name: 'Bakery Box', goalDate: '2027-03-01', highlighted: true }],
+      months: [],
+      transactions: [{ id: 'tx_ext_sb', date: '2026-12-15', type: 'expense', amountCents: 1800, description: 'Sourdough', budgetId: 'bud_ext', subBudgetId: 'sbud_ext_new' }],
+      settings: {}
+    }
+  };
+  await CPL.csv.applyImport('merge');
+  const mergedBakery = CPL.db.getSubBudgetByName(mfBudA1.id, 'Bakery Box');
+  assert.ok(mergedBakery, 'JSON merge must attach imported sub-budget to existing matching parent Budget Item');
+  assert.strictEqual(CPL.idx.txById.get('tx_ext_sb').subBudgetId, mergedBakery.id, 'JSON merge must remap tx subBudgetId cleanly');
+
+  // Raw Data tab renders Sub-budgets section & Sub-budget tx column
+  CPL.app.switchView('data');
+  assert.ok(elements.rawSubBudgetsTableBody.innerHTML.includes('Registration'), 'Raw Data must render Sub-budgets table');
+  assert.ok(elements.rawSubBudgetsTableBody.innerHTML.includes('Bakery Box'), 'Raw Data must include merged sub-budget');
+  assert.ok(elements.rawTxTableBody.innerHTML.includes('Registration'), 'Raw Transactions table must show Sub-budget column');
+  console.log('✓ Level-4 Sub-budget items (CRUD, goals, direct/total spent, tx tagging, filters, bulk edit, CSV/JSON & Raw Data) passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }
