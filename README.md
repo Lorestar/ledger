@@ -1,54 +1,71 @@
-# Clear Path Ledger (`v2.24.0`)
+# Clear Path Ledger
 
-A lightweight, offline-first, light-mode personal finance and 4-level budget web app built with **100% vanilla HTML, CSS, and JavaScript** — zero dependencies, zero build tools, works on Android, desktop browsers, GitHub Pages, a local NAS, or double-clicked directly from disk (`file://`).
+A private, offline-first personal budget and transaction tracker in a clean light-mode design. No accounts, no servers, and nothing to install — it works on Android, desktop browsers, GitHub Pages, a local NAS, or directly from a folder on your computer.
 
-## Key Features
+## Getting Started
 
-- **Transactions**: Weekday-grouped date headers with multi-item day subtotals, bold customizable left-side vendor circle icons (border, background & letter colors editable via color picker or hex code in Settings → Vendors), budget-item-only display (`Budget Item › Sub-budget`) with a `Full path` toggle (`Category › Sub-category › Budget Item › Sub-budget`), optional covered-by account & date tracking (`DD/MM X > Y`), optional account short forms toggled onto transaction & covered-by pills, multi-select Account, Category, and Sub-category filter pills (with an `Include covered by` toggle), searchable multi-select **Budget Item / Sub-budget filter autocomplete** (smart hierarchical narrowing), searchable **Budget Item & Sub-budget autocomplete** (auto-fills Category, Sub-category, Sub-budget & allocated-account badge) and **sub-budget / budget-item-scoped Description autofill** (prioritizes previous descriptions used on the same sub-budget, then the parent budget item, ranked by match, frequency & recency) in Add/Edit Transaction, dismissible active filter chips, yellow `⚑ Highlight` flags, `⇄ Transfer only` tagging, multi-select bulk edit (with a single searchable Budget / Sub-budget combobox) & delete, and `/` (search) + `n` (new transaction) desktop shortcuts.
-- **4-Level Budgets**: `Category → Sub-category → Budget Item → Sub-budget Item` (globally unique Budget Item names; per-parent unique Sub-budget names). Budget Items drive bank account allocation, Fixed (weekly `×365.25÷84`, monthly, yearly `÷12`), `% of income`, and `% of remainder` allocations, formula inputs (`120+45.50`), month-to-month rollover, moving items between sub-categories, Goal & Bill Planner (anchored to start of month → start of goal month), and 3-column chronological net spend history (expenses + income, excluding transfer-only items) with per-month % mini bars. Optional **Sub-budget Items** sit indented beneath their parent Budget Item for transaction tagging, date-only Goal & Bill countdowns, and 3-month net spent tracking (with parent Budget Items showing both combined Total spend and Direct-only spend when both exist, per-budget collapse/expand toggle, and compact summary pills in `Minimal` or collapsed view). Also includes Manual / A–Z / Amount sorting for both budgets and accounts, collapsible Breakdown Chart & single-line Account Totals (with optional per-account colors and short-form pill toggle), and a 4-level Detail toggle (`Minimal · Standard · Desc · Details`).
-- **Portable & Private**: Full JSON backup/restore (with schema sanitizers and backward-compatible sub-budget support) plus 3 clean, Excel-ready UTF-8 BOM CSVs (preserving emojis):
-  - **Transactions CSV** (`Date, Signed Amount, Description, Vendor, Bank Account, Covered By Account, Covered Date, Budget Item, Sub-budget Item, Transfer Only, Highlighted, Notes`, with multiset duplicate detection & preview),
-  - **Budgets CSV** (month-independent definitions including optional Level-4 `Sub-budget Item` rows, without calculated or monthly columns), and
-  - **Month Balances CSV** (`Month, Budget Item, End of Last Month, Start of This Month (if End of Last Month empty)` — updating only per-month `prevBalancesCents`).
-  Also includes per-account ordering (Manual / A–Z / Amount), short forms & colors in Settings → Accounts, and global Spacing & Density (`Compact · Normal`, default `Normal`).
+- **Open it:** Visit your hosted link (such as GitHub Pages or a local NAS), or double-click `index.html` in a local folder.
+- **Use it on Android:** Open the hosted link in Chrome, tap **⋮ → Add to Home screen**, and it runs like a full-screen offline app.
+- **First launch:** Clear Path Ledger opens on **Welcome** when fresh, jumps to **Budgets** once you customize your budget, and opens straight to **Transactions** once you add your first entry.
 
-## File Architecture
+## How Budgeting Works
 
-| File | Responsibility |
-|---|---|
-| `index.html` | Semantic page layout, CSP meta tag, 3 tabs (`Welcome`, `Budgets`, `Transactions`), and 4 native `<dialog>` modals |
-| `styles.css` | Light-mode design tokens (`:root`), flat crisp chrome, global `body.density-*` spacing, `content-visibility: auto`, and responsive mobile layout |
-| `js/utils.js` | Shared `window.CPL` namespace, constants, exact integer-cents math, formula parser, date helpers, and XSS-safe DOM helpers |
-| `js/db.js` | Relational **IndexedDB v2** (`clear_path_ledger_v2`) with 8 flat tables, `localStorage` fallback, `O(1)` `Map` indexes, sanitizers, and atomic writes |
-| `js/budget.js` | Memoized 4-level two-pass budget engine (`bucketsById` & `subBudgetsById` `Map`s), goal planner, direct/total 3-month spend history, rollover, SVG Donut + Bar chart, and targeted list/chart rendering |
-| `js/csv.js` | RFC 4180 CSV parser & formula-safe exporter (Transactions, Budgets & Month Balances CSVs) plus Schema v2 JSON backup import/export |
-| `js/app.js` | Memoized search/filtering, active filter chips, weekday-grouped pagination, multi-select bulk edit, and unified event delegation |
-| `sw.js` | Service Worker (`ledger-v58`) for full offline PWA support |
-| `manifest.json` & `icon.svg` | PWA metadata and Clear Path Ledger icon |
-| `tests/run.js` | Zero-dependency Node verification suite (syntax, DOM-ID integrity, CSS audit, and unit tests) |
-| `scripts/bundle.js` | Zero-dependency bundler that generates a single-file standalone HTML preview |
+Budgets are organized into up to 4 levels:
 
-## Relational Database Schema (`clear_path_ledger_v2`)
+`Category → Sub-category → Budget Item → Sub-budget Item`
 
-All money values are stored as exact **integer cents** and records link via stable prefixed **IDs** (`acc_`, `cat_`, `sub_`, `bud_`, `sbud_`, `tx_`) so renaming any account, category, sub-category, budget, or sub-budget is a single-record update:
+For example: `Transport → Vehicle → Car Costs → Rego / Insurance`.
 
-1. `accounts` — `{ id, name, shortName, color, sortOrder }`
-2. `categories` — `{ id, name, description, sortOrder }`
-3. `subcategories` — `{ id, categoryId, name, description, sortOrder }`
-4. `budgets` — `{ id, subcategoryId, accountId, name, description, allocType, allocPeriod, allocCents, allocPct, defaultPrevCents, goalDate, goalAmountCents, goalMonthlySpendCents, highlighted, sortOrder }`
-5. `subbudgets` *(indexed by `budgetId`)* — `{ id, budgetId, name, description, goalDate, highlighted, sortOrder }`
-6. `months` — `{ ym, incomeCents, prevBalancesCents }`
-7. `transactions` *(indexed by `date`, `accountId`, `budgetId`, `subBudgetId`)* — `{ id, date, type, amountCents, description, vendor, accountId, coveredByAccountId, coveredDate, categoryId, subcategoryId, budgetId, subBudgetId, notes, highlighted, transferOnly, createdAt, updatedAt }`
-8. `settings` — `{ key, value }`
+- **Budget Items** are the core envelopes (names must be unique across the whole app). Each one connects to a **Bank Account** and uses one of three monthly allocation modes:
+  - **Fixed amount** (per week, month, or year — weekly and yearly amounts automatically convert to a monthly figure),
+  - **% of monthly income**, or
+  - **% of remainder** (a share of whatever is left after fixed and `% of income` items).
+- **Quick math:** Income, allocation, balance, and goal fields accept formulas like `120+45.50` or `(1200+300)/12`.
+- **Goals & Bill Planner:** Add a due date, a target amount, or both (plus optional expected monthly spend) to see how far ahead or behind you are and the ideal monthly amount to stay on track.
+- **3-month spend history:** Shows net spend (expenses minus refunds, excluding transfer-only entries) over the last three months with mini progress bars.
+- **Sub-budget Items (optional):** Nested under a Budget Item to tag individual items, track their own spend, and set date-only due dates. They never split the parent's bank account, monthly allocation, or live balance.
+- **Month tools:** Use **Roll over** to carry last month's ending live balances into the new month, expand **Budget Breakdown** (chart) or **Account Totals**, sort budgets or accounts (**Manual**, **A–Z**, or **Amount ↓**), and switch detail levels (**Minimal · Standard · Desc · Details**).
 
-## Development & Verification
+## Tracking Transactions
 
-No build step or `npm install` is needed. With Node.js (v18+):
+- **Add an entry:** Tap **Add Transaction** (or the **+** button on mobile). Search for a **Budget Item** or **Sub-budget Item** and Clear Path Ledger automatically fills the Category, Sub-category, and shows the linked bank account.
+- **Description suggestions:** Typing a description suggests past entries, prioritizing ones previously used on the same sub-budget or budget item.
+- **Search & filters:** Filter by Bank Account (with **Include covered by**), Category, Sub-category, Budget/Sub-budget, Type, Highlight status, or Date range. Dismiss active filters using the chips below the search bar.
+- **Helpful tags:**
+  - **Covered by:** Record when one account paid for something covered by another account (shows as `DD/MM X > Y`).
+  - **⚑ Highlight:** Flag an item or budget for follow-up.
+  - **⇄ Transfer only:** Exclude internal transfers from monthly spend stats.
+- **Bulk edit:** Tap **Select** to update or delete multiple transactions at once.
+- **Desktop shortcuts:** Press `/` to search, or `n` to add a transaction.
+
+## Settings & Customization
+
+Open **Settings** in the top-right corner to adjust:
+
+- **Accounts:** Add, rename, reorder, set optional short names for compact pills, and pick subtle account tint colors.
+- **Vendors:** Customize the border, background, and letter colors for each vendor's circle icon.
+- **Display:** Switch row spacing (**Normal** or **Compact**), toggle the **Full path** category label, show notes inline, include amounts in search, and choose your currency symbol.
+
+## Backups & Spreadsheets
+
+Under **Settings → Backup & Data**, you can export or import:
+
+- **JSON Backup (recommended for backups):** Saves everything in one file (accounts, budgets, sub-budgets, months, transactions, and settings). Import to **Merge** with existing data or **Replace** everything on another device.
+- **Budgets CSV:** Month-independent budget definitions, including optional Sub-budget Item rows.
+- **Month Balances CSV:** Per-month carryover balances (`End of Last Month` or `Start of This Month`) for the selected budget month.
+- **Transactions CSV:** Everyday entries using a signed amount (`+` income, `-` expense) and unique Budget Item name, with likely-duplicate detection on import.
+
+> **Tip:** When restoring from CSVs into a fresh app, import **Budgets CSV first**, then **Month Balances CSV**, then **Transactions CSV**. Exported CSVs include a UTF-8 BOM so emojis display properly in Excel — keep **CSV UTF-8** when saving.
+
+## Privacy & Offline Use
+
+Everything you enter stays on your device inside your browser's local storage (IndexedDB, with a `localStorage` fallback). Nothing is sent to any server. Because browser data can be lost if you clear site data or switch devices, save a **JSON Backup** periodically.
+
+## For Developers
+
+Clear Path Ledger is built with vanilla HTML, CSS, and classic `<script defer>` JavaScript with zero runtime dependencies. See [ARCHITECTURE.md](ARCHITECTURE.md) for the file map and schema, and [GEMINI.md](GEMINI.md) for project conventions.
 
 ```bash
-# Run syntax, DOM-ID, CSS, and unit tests
-node tests/run.js
-
-# Build a single-file standalone HTML bundle (optional)
-node scripts/bundle.js ./dist/ledger-app.html
+node tests/run.js                          # Verify syntax, DOM IDs, CSS, and tests
+node scripts/bundle.js ./dist/ledger-app.html  # Build a single-file HTML bundle
 ```

@@ -4,10 +4,13 @@
   ============================================================================
   Loaded last via <script defer>. Coordinates:
     1. Fast search & filtering (zero per-row Intl.NumberFormat allocations)
-    2. Active-view rendering + progressive "Show more" pagination (150/chunk)
-    3. Multi-select & bulk edit
-    4. Add/Edit Transaction modal & Manage/Settings/Reset modal
-    5. Clean, sectioned event delegation & app startup (init)
+    2. Shared searchable combobox & filter-pill helpers
+    3. Active-view rendering + progressive "Show more" pagination (150/chunk)
+    4. Multi-select & bulk edit (shared Budget / Sub-budget combobox)
+    5. Add/Edit Transaction modal & budget-scoped description autofill
+    6. Settings dialog (Accounts, Vendors, Display, Currency, Backup & Reset)
+    7. Sectioned event delegation & keyboard shortcuts
+    8. Startup (init)
   ============================================================================
 */
 (() => {
@@ -99,6 +102,9 @@
     let activeCats = null;
     let activeSubs = null;
     let activeBuds = null;
+    // Hierarchical narrowing: selecting a child (e.g. Sub-category or Budget Item) narrows its
+    // selected ancestor branch instead of widening matches, while keeping unrelated selected
+    // branches additive (OR across distinct branches).
     if (hasHierarchyFilter) {
       const narrowedCats = new Set();
       const narrowedSubs = new Set();

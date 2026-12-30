@@ -6,6 +6,9 @@
   - Transactions CSV uses Signed Amount (+ income, - expense) and globally
     unique Budget Item names (Category & Sub-category are derived automatically
     from the Budgets hierarchy, avoiding redundant/mutually exclusive columns).
+  - Budgets CSV stores month-independent 4-level definitions (including optional
+    Sub-budget Item rows) without calculated or monthly columns.
+  - Month Balances CSV imports/exports per-month carryover balances only.
   - Smart relational matching: maps CSV account and unique budget item names
     (case-insensitive) directly to relational IDs, and auto-creates any new
     Bank Account names encountered in the CSV.

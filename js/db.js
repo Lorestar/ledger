@@ -6,21 +6,9 @@
 
   Instead of nesting everything inside one blob and linking transactions by
   copied text names, all data lives in 8 flat, ID-indexed tables:
-    1. accounts       -> { id, name, shortName, color, sortOrder }
-    2. categories     -> { id, name, description, sortOrder }
-    3. subcategories  -> { id, categoryId, name, description, sortOrder }
-    4. budgets        -> { id, subcategoryId, accountId, name, description,
-                           allocType, allocPeriod, allocCents, allocPct,
-                           defaultPrevCents, goalDate, goalAmountCents,
-                           goalMonthlySpendCents, highlighted, sortOrder }
-    5. subbudgets     -> { id, budgetId, name, description, goalDate,
-                           highlighted, sortOrder }
-    6. months         -> { ym, incomeCents, prevBalancesCents: { [budgetId]: cents } }
-    7. transactions   -> { id, date, type, amountCents, description, vendor,
-                           accountId, coveredByAccountId, coveredDate,
-                           categoryId, subcategoryId, budgetId, subBudgetId,
-                           notes, highlighted, transferOnly, createdAt, updatedAt }
-    8. settings       -> { key, value }
+    accounts, categories, subcategories, budgets, subbudgets,
+    months, transactions, settings
+  (See ARCHITECTURE.md for the full field-by-field schema.)
 
   WHY THIS DESIGN IS SO MUCH CLEANER & FASTER:
     - Renaming an Account, Category, Sub-category, Budget Item, or Sub-budget
@@ -193,7 +181,7 @@
     state.dataVersion++;
   }
 
-  // O(1) display-name & color resolvers used everywhere in UI, Search, Raw Data, and CSV Export
+  // O(1) display-name & color resolvers used everywhere in UI, Search, and CSV Export
   const getAccountName = (id) => idx.accountsById.get(id)?.name || '';
   const getAccountShortName = (id) => String(idx.accountsById.get(id)?.shortName || '').trim();
   const getAccountPillLabel = (id) => {

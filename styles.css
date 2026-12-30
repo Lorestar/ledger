@@ -12,7 +12,7 @@
   CSS Custom Properties ("Design Tokens")
   Why define colors/radii/shadows in :root instead of repeating hex codes?
   Changing --primary in one place updates buttons, active tabs, toggles,
-  and progress bars everywhere — and makes adding a dark theme later trivial.
+  and progress bars everywhere.
 */
 :root {
   --bg: #f6f7f9;
@@ -830,7 +830,7 @@ dialog.modal::backdrop {
   color: #92400e;
 }
 
-/* Searchable Budget Item Autocomplete Combobox (Transaction Modal) */
+/* Searchable Budget / Sub-budget Autocomplete Combobox (Transaction, Filter & Bulk Edit) */
 .budget-combo {
   position: relative;
 }

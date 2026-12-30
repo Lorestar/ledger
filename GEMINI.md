@@ -20,7 +20,7 @@ Permanent project guardrails for all sessions in this repository.
 - Use `.tabular` (`font-variant-numeric: tabular-nums`) on financial figures and dates.
 - CSV exports must include a UTF-8 BOM (`\uFEFF`) so emojis render cleanly in Excel.
 - Preserve existing comments/docstrings unrelated to your change.
-- On every user-facing release, bump `APP_VERSION` (`js/utils.js`), `#aboutVersion` (`index.html`), and `CACHE_NAME` (`sw.js`).
+- On every user-facing/runtime release (not doc/comment-only edits), bump `APP_VERSION` (`js/utils.js`), `#aboutVersion` (`index.html`), and `CACHE_NAME` (`sw.js`). Do not duplicate version or cache strings in `README.md` or `ARCHITECTURE.md`.
 
 ## 4. Privacy & Data Safety
 - **Never read, open, parse, print, or commit real user bank exports or personal financial CSV/JSON files** (e.g., files in uploads, Downloads, or outside `tests/`).
@@ -28,5 +28,5 @@ Permanent project guardrails for all sessions in this repository.
 
 ## 5. Verification, Handoff & Git Workflow
 - Always run `node tests/run.js` and ensure all checks (syntax, DOM-ID integrity, CSS audit, functional tests) pass before committing.
-- Push changes to the `setup-ledger` branch via `git push origin main:setup-ledger` (do not push directly to `main`).
-- Before ending a feature/update session, update `ARCHITECTURE.md` (keeping it under ~100 lines) if schema, file structure, or state changed.
+- Push changes to the `setup-ledger` branch via `git push origin HEAD:setup-ledger` (do not push directly to `main`).
+- Before ending a feature/update session, update `ARCHITECTURE.md` (evergreen AI reference under ~100 lines, no volatile version/test counts) if schema, file structure, or state changed; update `README.md` (plain-English beginner user guide) only when user-facing workflows change.

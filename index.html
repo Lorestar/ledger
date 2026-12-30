@@ -6,13 +6,13 @@
   ZERO BUILD TOOLS · ZERO DEPENDENCIES · WORKS ON PC, ANDROID, NAS & file://
 
   FILE MAP:
-    index.html   — Semantic page structure, views, and popup dialogs (HTML)
-    styles.css   — Light-mode design tokens, layout, and mobile styles (CSS)
+    index.html   — Page structure, views, and popup dialogs (HTML)
+    styles.css   — Light-mode theme, layout, and mobile styles (CSS)
     js/utils.js  — Shared namespace (window.CPL), integer-cents math, dates, DOM helpers
-    js/db.js     — Relational IndexedDB v2 (8 flat tables) + localStorage fallback + O(1) Maps
-    js/budget.js — 4-level two-pass budget engine (memoized), rollover & SVG donut/bar chart
-    js/csv.js    — RFC 4180 CSV parser/exporter & JSON backup import/export
-    js/app.js    — View rendering (progressive pagination), modals, events & startup
+    js/db.js     — Local database (IndexedDB with localStorage fallback) & lookup maps
+    js/budget.js — 4-level budget engine, rollover, goals & chart
+    js/csv.js    — CSV export/import (Transactions, Budgets, Month Balances) & JSON backup
+    js/app.js    — View rendering, search/filters, modals, events & startup
     sw.js        — Service worker for offline PWA caching
 
   WHY <script defer> INSTEAD OF <script type="module">?
@@ -608,7 +608,7 @@
     </form>
   </dialog>
 
-  <!-- Add / Edit Category, Sub-category, or Budget Item Dialog -->
+  <!-- Add / Edit Category, Sub-category, Budget Item, or Sub-budget Item Dialog -->
   <dialog id="budgetDialog" class="modal" aria-labelledby="budgetModalTitle">
     <div class="modal-header">
       <h2 id="budgetModalTitle">Edit Budget</h2>
@@ -628,7 +628,7 @@
           </div>
         </div>
 
-        <!-- Level-3 Budget Item fields (hidden when adding/editing a Category or Sub-category) -->
+        <!-- Level-3 Budget Item fields (shown only when adding/editing a Budget Item) -->
         <div id="budgetAllocFields" class="form-grid">
           <div class="field full">
             <label for="budgetItemSubcategory">Category › Sub-category</label>

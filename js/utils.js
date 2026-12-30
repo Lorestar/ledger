@@ -301,7 +301,7 @@
     return String(str ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
   }
 
-  // Readable prefixed IDs (e.g. "tx_a1b2c3d4", "bud_...") make Raw Data & JSON easy to inspect
+  // Readable prefixed IDs (e.g. "tx_a1b2c3d4", "bud_...") make JSON backups & debugging easy to inspect
   function generateId(prefix = 'id') {
     const rand =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'

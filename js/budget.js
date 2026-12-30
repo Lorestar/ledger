@@ -12,7 +12,7 @@
 
   PERFORMANCE OPTIMIZATION (MEMOIZATION):
     `computeBudgetSnapshot(ym)` caches its result keyed by `(ym, dataVersion)`.
-    Toggling Compact, Details, Hide $0, Collapse All, or switching the chart
+    Toggling Minimal/Standard/Desc/Details, Hide $0, Collapse All, or switching the chart
     between Category / Sub-category / Account reuses the cached snapshot in <1ms!
   ============================================================================
 */
@@ -547,7 +547,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // 2. Rollover Confirmation & Monthly Income Helpers
+  // 3. Rollover Confirmation & Monthly Income Helpers
   // -------------------------------------------------------------------------
   function formatAllocBadge(allocType, allocCentsRaw, allocPct, allocPeriod, monthlyCents) {
     if (allocType === 'pct_income') return allocPct ? `${Number(allocPct.toFixed(2))}% income` : '';
@@ -654,7 +654,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // 3. Chart, Account Totals & 3-Level Budgets List Rendering
+  // 4. Chart, Account Totals & 4-Level Budgets List Rendering
   // -------------------------------------------------------------------------
   function renderBudgetChart(snap = null) {
     const collapsed = Boolean(CPL.state.settings.budgetChartCollapsed);
@@ -1381,7 +1381,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // 4. Add / Edit / Delete Budget Modal (6 Modes, Relational IDs)
+  // 5. Add / Edit / Delete Budget Modal (8 Modes, Relational IDs)
   // -------------------------------------------------------------------------
   function resetBudgetDeleteConfirm() {
     CPL.state.confirmingBudgetDelete = false;
