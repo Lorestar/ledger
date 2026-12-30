@@ -2581,6 +2581,43 @@ async function run() {
   assert.strictEqual(v1Env.sandbox.CPL.state.transactions[0].id, 'tx_v1', 'v1->v2 upgrade must preserve existing transactions');
   console.log('✓ IndexedDB smoke test (fresh v2 schema, v1->v2 upgrade, atomic CRUD & store-scope guard) passed');
 
+  // 5. Mobile bottom navigation bar & version sync checks
+  const appTopMatch = html.match(/<div class="app-top">([\s\S]*?)<\/div>\s*<main class="main-wrap">/);
+  assert.ok(appTopMatch, 'Expected <div class="app-top"> wrapping header and nav before <main class="main-wrap">');
+  const appTopHtml = appTopMatch[1];
+  const headerCloseIdx = appTopHtml.indexOf('</header>');
+  const navOpenIdx = appTopHtml.indexOf('<nav class="nav-bar"');
+  assert.ok(headerCloseIdx > 0 && navOpenIdx > headerCloseIdx, '<nav class="nav-bar"> must be a sibling after </header> inside .app-top');
+
+  const navBlockMatch = appTopHtml.match(/<nav class="nav-bar"[\s\S]*?<\/nav>/);
+  assert.ok(navBlockMatch, 'Expected <nav class="nav-bar"> block inside .app-top');
+  const navIconSvgs = [...navBlockMatch[0].matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]);
+  assert.strictEqual(navIconSvgs.length, 3, 'Expected 3 decorative inline SVG icons in .nav-bar');
+  for (const svgTag of navIconSvgs) {
+    assert.ok(svgTag.includes('class="nav-icon"'), `Expected class="nav-icon" on nav SVG: ${svgTag}`);
+    assert.ok(svgTag.includes('aria-hidden="true"'), `Expected aria-hidden="true" on nav SVG: ${svgTag}`);
+  }
+
+  const mobileStart = css.indexOf('@media (max-width: 600px)');
+  const reducedMotionStart = css.indexOf('@media (prefers-reduced-motion: reduce)');
+  assert.ok(mobileStart > 0 && reducedMotionStart > mobileStart, 'Expected @media (max-width: 600px) block before prefers-reduced-motion');
+  const mobileCss = css.slice(mobileStart, reducedMotionStart);
+  assert.ok(/\.app-top\s*\{[^}]*display:\s*contents/.test(mobileCss), 'Mobile .app-top must set display: contents');
+  assert.ok(/\.app-header\s*\{[^}]*position:\s*sticky/.test(mobileCss), 'Mobile .app-header must stay position: sticky');
+  assert.ok(/\.nav-bar\s*\{[^}]*position:\s*fixed[^}]*bottom:\s*0/.test(mobileCss), 'Mobile .nav-bar must be position: fixed; bottom: 0');
+  assert.ok(/\.nav-bar\s*\{[^}]*env\(safe-area-inset-bottom/.test(mobileCss), 'Mobile .nav-bar must respect env(safe-area-inset-bottom)');
+  assert.ok(/\.nav-inner\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(mobileCss), 'Mobile .nav-inner must use 3 equal-width columns');
+  assert.ok(/\.nav-btn\s*\{[^}]*min-height:\s*var\(--mobile-nav-height\)/.test(mobileCss), 'Mobile .nav-btn must use var(--mobile-nav-height)');
+  assert.ok(/\.nav-btn\.active\s*\{[^}]*border-top-color:\s*var\(--primary\)/.test(mobileCss), 'Mobile .nav-btn.active must highlight top border with var(--primary)');
+  assert.ok(/\.fab\s*\{[^}]*var\(--mobile-nav-height\)/.test(mobileCss), 'Mobile .fab must clear var(--mobile-nav-height)');
+  assert.ok(/\.toast\s*\{[^}]*var\(--mobile-nav-height\)/.test(mobileCss), 'Mobile .toast must clear var(--mobile-nav-height)');
+  assert.ok(/\.main-wrap\s*\{[^}]*var\(--mobile-nav-height\)/.test(mobileCss), 'Mobile .main-wrap must pad bottom past var(--mobile-nav-height)');
+
+  const aboutVersionMatch = html.match(/id="aboutVersion"[^>]*>([^<]+)</);
+  assert.ok(aboutVersionMatch, 'Expected #aboutVersion element in index.html');
+  assert.strictEqual(aboutVersionMatch[1].trim(), `v${CPL.config.APP_VERSION}`, '#aboutVersion must match APP_VERSION');
+  console.log('✓ Mobile bottom navigation bar & version sync checks passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 
