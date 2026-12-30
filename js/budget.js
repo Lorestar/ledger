@@ -1238,13 +1238,16 @@
         <div class="budget-item-block">
           <div class="budget-row${rowGoalCls}${rowHighlightCls}" role="button" tabindex="0" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
             <div class="budget-row-top">
-              <div class="budget-row-title">
-                <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
-                ${flagHtml}
-                ${accountHtml}
-                ${formatGoalPill(b.goal)}
-                ${subSummaryHtml}
-                ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+              <div class="budget-row-main">
+                <div class="budget-row-title">
+                  <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
+                  ${flagHtml}
+                  ${accountHtml}
+                  ${formatGoalPill(b.goal)}
+                  ${subSummaryHtml}
+                  ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+                </div>
+                ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
               </div>
               <div class="budget-row-figures tabular">
                 <div class="budget-row-alloc-col" title="Monthly budget allocation">
@@ -1257,7 +1260,6 @@
                 </div>
               </div>
             </div>
-            ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
             ${showDetails ? formatGoalDetails(b.goal) : ''}
             ${showDetails ? `
               <div class="budget-metrics tabular">

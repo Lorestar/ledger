@@ -2217,13 +2217,19 @@ body.density-compact .budget-account-tile {
   justify-content: space-between;
   gap: 8px;
 }
+.budget-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  flex: 1;
+}
 .budget-row-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 3px 6px;
   min-width: 0;
-  flex: 1;
 }
 .budget-row-name {
   font-size: 0.88rem;
