@@ -27,7 +27,7 @@ function makeClassList() {
   };
 }
 
-function createSandbox() {
+function createSandbox(opts = {}) {
   const elements = {};
   const docListeners = {};
 
@@ -54,6 +54,7 @@ function createSandbox() {
         appendChild(child) { this.children.push(child); return child; },
         setAttribute(k, v) { this.attrs[k] = String(v); },
         getAttribute(k) { return this.attrs[k]; },
+        removeAttribute(k) { delete this.attrs[k]; },
         addEventListener(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); },
         contains() { return false; },
         focus() { this._focused = true; },
@@ -108,6 +109,7 @@ function createSandbox() {
     Blob: function () {},
     URL: { createObjectURL: () => '', revokeObjectURL: () => '' }
   };
+  if (opts.indexedDB) sandbox.indexedDB = opts.indexedDB;
   sandbox.window = sandbox;
   vm.createContext(sandbox);
 
@@ -2228,6 +2230,356 @@ async function run() {
   CPL.app.switchView('welcome');
   assert.ok(elements.welcomeMeta.textContent.includes('sub-budget'), 'Welcome meta should include sub-budget count');
   console.log('✓ v2.24.0 fixes (Bulk Edit combobox, CSV replace orphan fix, highlight goal scoping, JSON merge reconciliation & perf) passed');
+
+  // 5. v2.24.4 quality & a11y fixes
+  // 5a) Income input focus/blur without edit does NOT create a months record or set budgetsCustomized;
+  //     invalid formula on blur resets value and shows formula error toast
+  CPL.state.months = [];
+  CPL.state.settings.budgetsCustomized = false;
+  CPL.state.settings.defaultIncomeCents = 0;
+  CPL.state.budgetMonth = '2027-03';
+  elements.budgetMonthlyIncomeInput.value = '';
+  for (const fn of elements.budgetMonthlyIncomeInput.listeners.blur || []) {
+    await fn({ target: elements.budgetMonthlyIncomeInput });
+  }
+  assert.strictEqual(CPL.state.months.length, 0, 'Blurring untouched income input must not create a months record');
+  assert.strictEqual(CPL.state.settings.budgetsCustomized, false, 'Blurring untouched income input must not set budgetsCustomized');
+
+  elements.budgetMonthlyIncomeInput.value = '2500+';
+  for (const fn of elements.budgetMonthlyIncomeInput.listeners.input || []) {
+    fn({ target: elements.budgetMonthlyIncomeInput });
+  }
+  for (const fn of elements.budgetMonthlyIncomeInput.listeners.blur || []) {
+    await fn({ target: elements.budgetMonthlyIncomeInput });
+  }
+  assert.strictEqual(elements.budgetMonthlyIncomeInput.value, '', 'Invalid income formula should reset input cleanly');
+  assert.ok(/formula syntax/i.test(elements.toast.textContent), 'Invalid income formula on blur must show error toast');
+
+  // 5b) Currency sanitization strips HTML-breaking characters and falls back cleanly
+  assert.strictEqual(CPL.utils.sanitizeCurrencySymbol('<b>$'), 'b$');
+  assert.strictEqual(CPL.utils.sanitizeCurrencySymbol('<>"\'&'), '$');
+  assert.strictEqual(CPL.db.sanitizeSettings({ currency: '<A$>' }).currency, 'A$');
+  elements.customCurrencyInput.value = '<£&';
+  for (const fn of elements.saveCurrencyBtn.listeners.click || []) fn({});
+  assert.strictEqual(CPL.state.settings.currency, '£', '#saveCurrencyBtn must sanitize currency symbol');
+  assert.strictEqual(elements.customCurrencyInput.value, '£');
+  // Restore '$' for consistency
+  elements.customCurrencyInput.value = '$';
+  for (const fn of elements.saveCurrencyBtn.listeners.click || []) fn({});
+
+  // 5c) CSV import sortOrder: sequential 0,1,2 for new sub-budgets & monotonic max+1 for new accounts after deletion
+  CPL.state.accounts = [
+    CPL.db.sanitizeAccount({ id: 'acc_gap_1', name: 'Primary', sortOrder: 0 }),
+    CPL.db.sanitizeAccount({ id: 'acc_gap_2', name: 'Reserve', sortOrder: 5 })
+  ];
+  CPL.state.categories = [CPL.db.sanitizeCategory({ id: 'cat_so', name: 'Cars', sortOrder: 0 })];
+  CPL.state.subcategories = [CPL.db.sanitizeSubcategory({ id: 'sub_so', categoryId: 'cat_so', name: 'Upkeep', sortOrder: 0 })];
+  CPL.state.budgets = [CPL.db.sanitizeBudget({ id: 'bud_so', subcategoryId: 'sub_so', accountId: 'acc_gap_1', name: 'Auto Fund', sortOrder: 0 })];
+  CPL.state.subbudgets = [];
+  CPL.db.rebuildIndexes();
+  const parsedTxNewAcc = CPL.csv.parseTransactionsCSV([
+    'Date,Signed Amount,Description,Bank Account',
+    '2026-12-22,-15.00,Coffee,New Card A',
+    '2026-12-23,-20.00,Lunch,New Card B'
+  ].join('\n'));
+  assert.strictEqual(parsedTxNewAcc.newAccounts.length, 2);
+  assert.strictEqual(parsedTxNewAcc.newAccounts[0].sortOrder, 6, 'New CSV account must get max existing sortOrder + 1');
+  assert.strictEqual(parsedTxNewAcc.newAccounts[1].sortOrder, 7, 'Subsequent new CSV accounts must increment monotonically');
+
+  const parsedSubSeqCsv = CPL.csv.parseBudgetsCSV([
+    'Category,Sub-category,Budget Item,Sub-budget Item',
+    'Cars,Upkeep,Auto Fund,Tyres',
+    'Cars,Upkeep,Auto Fund,Service',
+    'Cars,Upkeep,Auto Fund,Wipers'
+  ].join('\n'));
+  CPL.csv.applyBudgetCsvImport(parsedSubSeqCsv, 'merge');
+  CPL.db.rebuildIndexes();
+  const createdSbs = CPL.db.getSubBudgetsForBudget('bud_so').map((sb) => sb.sortOrder);
+  assert.deepStrictEqual([...createdSbs], [0, 1, 2], 'New sub-budgets from Budgets CSV must receive sequential 0,1,2 sortOrder');
+
+  // 5d) Combobox aria-activedescendant & currency preset aria-pressed
+  elements.txBudgetItemSearch.value = 'Tyres';
+  for (const fn of elements.txBudgetItemSearch.listeners.input || []) fn({ target: elements.txBudgetItemSearch });
+  assert.strictEqual(elements.txBudgetItemSearch.getAttribute('aria-activedescendant'), 'txBudgetItemMenu-opt-0');
+  assert.ok(elements.txBudgetItemMenu.innerHTML.includes('id="txBudgetItemMenu-opt-0"'), 'Active option must have matching DOM id');
+  for (const fn of elements.txBudgetItemSearch.listeners.keydown || []) fn({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+  assert.strictEqual(elements.txBudgetItemSearch.getAttribute('aria-activedescendant'), undefined, 'Closing combobox must clear aria-activedescendant');
+
+  const origQsa = sandbox.document.querySelectorAll;
+  const chipUsd = makeEl('__chipUsd'); chipUsd.dataset.currency = '$';
+  const chipAud = makeEl('__chipAud'); chipAud.dataset.currency = 'A$';
+  sandbox.document.querySelectorAll = (sel) => (sel === '#currencyPresets .chip-btn' ? [chipUsd, chipAud] : origQsa(sel));
+  CPL.state.settings.currency = 'A$';
+  CPL.app.openManageModal('display');
+  assert.strictEqual(chipUsd.getAttribute('aria-pressed'), 'false');
+  assert.strictEqual(chipAud.getAttribute('aria-pressed'), 'true');
+  CPL.utils.closeDialog(elements.manageDialog);
+  sandbox.document.querySelectorAll = origQsa;
+  CPL.state.settings.currency = '$';
+
+  // 5e) Multi-device JSON merge deduplicates Accounts, Categories & Sub-categories by name and remaps all 6 FKs
+  CPL.state.accounts = [
+    CPL.db.sanitizeAccount({ id: 'dev1_acc_chk', name: 'Checking', shortName: 'CHK', color: '#2563eb', sortOrder: 0 })
+  ];
+  CPL.state.categories = [
+    CPL.db.sanitizeCategory({ id: 'dev1_cat_food', name: 'Food', description: 'Local desc', sortOrder: 0 })
+  ];
+  CPL.state.subcategories = [
+    CPL.db.sanitizeSubcategory({ id: 'dev1_sub_groc', categoryId: 'dev1_cat_food', name: 'Groceries', sortOrder: 0 })
+  ];
+  CPL.state.budgets = [
+    CPL.db.sanitizeBudget({ id: 'dev1_bud_sup', subcategoryId: 'dev1_sub_groc', accountId: 'dev1_acc_chk', name: 'Supermarket', allocCents: 40000, sortOrder: 0 })
+  ];
+  CPL.state.subbudgets = [
+    CPL.db.sanitizeSubBudget({ id: 'dev1_sb_fresh', budgetId: 'dev1_bud_sup', name: 'Fresh Produce', sortOrder: 0 })
+  ];
+  CPL.state.transactions = [];
+  CPL.state.months = [];
+  CPL.db.rebuildIndexes();
+  CPL.state.pendingImport = {
+    kind: 'json',
+    data: {
+      accounts: [
+        { id: 'dev2_acc_chk', name: 'checking', shortName: '', color: '', sortOrder: 2 },
+        { id: 'dev2_acc_sav', name: 'Savings', shortName: 'SAV', color: '#059669', sortOrder: 1 }
+      ],
+      categories: [{ id: 'dev2_cat_food', name: 'FOOD', description: '', sortOrder: 3 }],
+      subcategories: [{ id: 'dev2_sub_groc', categoryId: 'dev2_cat_food', name: 'groceries', description: 'Incoming desc', sortOrder: 2 }],
+      budgets: [{ id: 'dev2_bud_sup', subcategoryId: 'dev2_sub_groc', accountId: 'dev2_acc_chk', name: 'supermarket', allocCents: 45000 }],
+      subbudgets: [{ id: 'dev2_sb_fresh', budgetId: 'dev2_bud_sup', name: 'fresh produce' }],
+      months: [{ ym: '2026-12', incomeCents: 300000, prevBalancesCents: { dev2_bud_sup: 5000 } }],
+      transactions: [
+        {
+          id: 'tx_md_1', date: '2026-12-20', type: 'expense', amountCents: 4200, description: 'Apples',
+          accountId: 'dev2_acc_chk', coveredByAccountId: 'dev2_acc_sav',
+          categoryId: 'dev2_cat_food', subcategoryId: 'dev2_sub_groc',
+          budgetId: 'dev2_bud_sup', subBudgetId: 'dev2_sb_fresh'
+        },
+        {
+          id: 'tx_md_2', date: '2026-12-21', type: 'expense', amountCents: 1800, description: 'Partial cat only',
+          accountId: 'dev2_acc_chk', categoryId: 'dev2_cat_food', subcategoryId: 'dev2_sub_groc', budgetId: '', subBudgetId: ''
+        }
+      ],
+      settings: {}
+    }
+  };
+  await CPL.csv.applyImport('merge');
+  assert.strictEqual(CPL.state.accounts.length, 2, 'JSON merge must not duplicate Checking');
+  assert.strictEqual(CPL.idx.accountsById.get('dev1_acc_chk').color, '#2563eb', 'Colliding account must keep existing color when incoming is blank');
+  assert.strictEqual(CPL.idx.accountsById.get('dev1_acc_chk').shortName, 'CHK', 'Colliding account must keep existing shortName when incoming is blank');
+  assert.strictEqual(CPL.state.categories.length, 1, 'JSON merge must not duplicate Food category');
+  assert.strictEqual(CPL.idx.categoriesById.get('dev1_cat_food').description, 'Local desc', 'Colliding category must preserve local description when incoming is blank');
+  assert.strictEqual(CPL.state.subcategories.length, 1, 'JSON merge must not duplicate Groceries sub-category');
+  assert.strictEqual(CPL.idx.subcategoriesById.get('dev1_sub_groc').description, 'Incoming desc', 'Colliding sub-category should accept incoming non-empty description');
+  assert.strictEqual(CPL.state.budgets.length, 1, 'JSON merge must not duplicate Supermarket budget');
+  assert.strictEqual(CPL.state.subbudgets.length, 1, 'JSON merge must not duplicate Fresh Produce sub-budget');
+  const mdTx1 = CPL.idx.txById.get('tx_md_1');
+  assert.strictEqual(mdTx1.accountId, 'dev1_acc_chk');
+  assert.strictEqual(mdTx1.coveredByAccountId, 'dev2_acc_sav');
+  assert.strictEqual(mdTx1.categoryId, 'dev1_cat_food');
+  assert.strictEqual(mdTx1.subcategoryId, 'dev1_sub_groc');
+  assert.strictEqual(mdTx1.budgetId, 'dev1_bud_sup');
+  assert.strictEqual(mdTx1.subBudgetId, 'dev1_sb_fresh');
+  const mdTx2 = CPL.idx.txById.get('tx_md_2');
+  assert.strictEqual(mdTx2.accountId, 'dev1_acc_chk');
+  assert.strictEqual(mdTx2.categoryId, 'dev1_cat_food');
+  assert.strictEqual(mdTx2.subcategoryId, 'dev1_sub_groc');
+
+  // 5f) Budget row ARIA structure: no role="button" wrapper around nested <button>s
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.budget.renderBudgetList();
+  const ariaBudgetHtml = elements.budgetListContainer.innerHTML;
+  assert.ok(!/class="budget-row[^"]*"\s+role="button"/.test(ariaBudgetHtml), '.budget-row div must not have role="button"');
+  assert.ok(ariaBudgetHtml.includes('<button type="button" class="budget-row-name budget-row-name-btn" data-budget-action="edit-item"'), 'Budget item name must be a native edit-item button');
+  assert.ok(ariaBudgetHtml.includes('class="budget-row-live-col"') && ariaBudgetHtml.includes('class="budget-row-live-actions"'), 'Budget row live column & actions must remain siblings');
+  assert.ok(html.includes('id="currencyPresets" role="group" aria-label="Currency presets"'), 'index.html #currencyPresets must expose ARIA group semantics');
+  assert.ok(css.includes('.budget-row-name-btn::after'), 'styles.css must include stretched-link overlay for .budget-row-name-btn');
+  console.log('✓ v2.24.4 quality & a11y fixes (income blur, currency sanitize, sortOrder, ARIA, multi-device JSON merge) passed');
+
+  // 6. In-memory IndexedDB smoke test (fresh v2 creation, v1->v2 migration, CRUD & store-scope guard)
+  function createMockIndexedDB({ initialVersion = 0, seedStores = {} } = {}) {
+    let dbVersion = initialVersion;
+    const storeDefs = new Map();
+    const storeData = new Map();
+    for (const [name, def] of Object.entries(seedStores)) {
+      storeDefs.set(name, { keyPath: def.keyPath, indexes: new Set(def.indexes || []) });
+      const rows = new Map();
+      for (const r of def.rows || []) rows.set(r[def.keyPath], JSON.parse(JSON.stringify(r)));
+      storeData.set(name, rows);
+    }
+    const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+    const makeTx = (storeNames, mode, isUpgrade = false) => {
+      const allowed = new Set(Array.isArray(storeNames) ? storeNames : [storeNames]);
+      let pendingOps = 0;
+      let finishScheduled = false;
+      const maybeComplete = () => {
+        if (finishScheduled && pendingOps === 0 && typeof tx.oncomplete === 'function') {
+          tx.oncomplete({});
+        }
+      };
+      const tx = {
+        error: null,
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+        objectStore(name) {
+          if (!isUpgrade && !allowed.has(name)) {
+            throw new Error(`NotFoundError: Store "${name}" is not in transaction scope`);
+          }
+          const def = storeDefs.get(name);
+          const rows = storeData.get(name);
+          if (!def || !rows) throw new Error(`NotFoundError: Store "${name}" does not exist`);
+          const schedule = (fn) => {
+            const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+            pendingOps++;
+            setTimeout(() => {
+              try {
+                req.result = fn();
+                if (typeof req.onsuccess === 'function') req.onsuccess({ target: req });
+              } catch (err) {
+                req.error = err;
+                tx.error = err;
+                if (typeof req.onerror === 'function') req.onerror({ target: req });
+                if (typeof tx.onerror === 'function') tx.onerror({ target: tx });
+              } finally {
+                pendingOps--;
+                maybeComplete();
+              }
+            }, 0);
+            return req;
+          };
+          return {
+            indexNames: { contains: (idxName) => def.indexes.has(idxName) },
+            createIndex(idxName) { def.indexes.add(idxName); },
+            getAll() { return schedule(() => Array.from(rows.values()).map(clone)); },
+            put(rec) {
+              if (mode === 'readonly') throw new Error('ReadOnlyError');
+              return schedule(() => {
+                const key = rec[def.keyPath];
+                rows.set(key, clone(rec));
+                return key;
+              });
+            },
+            delete(key) {
+              if (mode === 'readonly') throw new Error('ReadOnlyError');
+              return schedule(() => { rows.delete(key); });
+            },
+            clear() {
+              if (mode === 'readonly') throw new Error('ReadOnlyError');
+              return schedule(() => { rows.clear(); });
+            }
+          };
+        }
+      };
+      tx._finish = () => {
+        finishScheduled = true;
+        setTimeout(maybeComplete, 0);
+      };
+      return tx;
+    };
+
+    const api = {
+      _storeDefs: storeDefs,
+      _storeData: storeData,
+      open(_name, targetVersion) {
+        const req = { result: null, error: null, onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, transaction: null };
+        const db = {
+          get objectStoreNames() {
+            return { contains: (n) => storeDefs.has(n) };
+          },
+          createObjectStore(name, { keyPath }) {
+            storeDefs.set(name, { keyPath, indexes: new Set() });
+            storeData.set(name, new Map());
+            return {
+              indexNames: { contains: (idxName) => storeDefs.get(name).indexes.has(idxName) },
+              createIndex(idxName) { storeDefs.get(name).indexes.add(idxName); }
+            };
+          },
+          transaction(storeNames, mode) {
+            const tx = makeTx(storeNames, mode, false);
+            tx._finish();
+            return tx;
+          },
+          close() {},
+          onversionchange: null
+        };
+        setTimeout(() => {
+          if (targetVersion > dbVersion) {
+            dbVersion = targetVersion;
+            const upgradeTx = makeTx([], 'versionchange', true);
+            req.result = db;
+            req.transaction = upgradeTx;
+            if (typeof req.onupgradeneeded === 'function') req.onupgradeneeded({ target: req });
+          }
+          req.result = db;
+          if (typeof req.onsuccess === 'function') req.onsuccess({ target: req });
+        }, 0);
+        return req;
+      }
+    };
+    return api;
+  }
+
+  // Fresh v2 IndexedDB creation + full CRUD round-trip
+  const freshIdb = createMockIndexedDB();
+  const idbEnv = createSandbox({ indexedDB: freshIdb });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.strictEqual(idbEnv.sandbox.CPL.state.usingFallback, false, 'App should use IndexedDB when available');
+  assert.deepStrictEqual(
+    Array.from(freshIdb._storeDefs.keys()).sort(),
+    ['accounts', 'budgets', 'categories', 'months', 'settings', 'subbudgets', 'subcategories', 'transactions']
+  );
+  assert.ok(freshIdb._storeDefs.get('subcategories').indexes.has('by_category'));
+  assert.ok(freshIdb._storeDefs.get('budgets').indexes.has('by_subcategory'));
+  assert.ok(freshIdb._storeDefs.get('budgets').indexes.has('by_account'));
+  assert.ok(freshIdb._storeDefs.get('subbudgets').indexes.has('by_budget'));
+  assert.ok(freshIdb._storeDefs.get('transactions').indexes.has('by_date'));
+  assert.ok(freshIdb._storeDefs.get('transactions').indexes.has('by_account'));
+  assert.ok(freshIdb._storeDefs.get('transactions').indexes.has('by_budget'));
+  assert.ok(freshIdb._storeDefs.get('transactions').indexes.has('by_subbudget'));
+
+  const idbDb = idbEnv.sandbox.CPL.db;
+  assert.strictEqual(await idbDb.putRecord('transactions', { id: 'idb_tx_1', date: '2026-12-01', type: 'expense', amountCents: 1234 }), true);
+  assert.strictEqual(await idbDb.putMany('transactions', [
+    { id: 'idb_tx_2', date: '2026-12-02', type: 'expense', amountCents: 500 },
+    { id: 'idb_tx_3', date: '2026-12-03', type: 'income', amountCents: 9000 }
+  ]), true);
+  assert.strictEqual(await idbDb.saveSetting('currency', 'A$'), true);
+  assert.strictEqual(await idbDb.saveSettings({ density: 'compact', showNotes: true }), true);
+  assert.strictEqual(await idbDb.runAtomic(['settings'], (tx) => tx.objectStore('settings').put({ key: 'budgetsCustomized', value: true })), true);
+  // Confirm store-scope guard rejects out-of-scope access cleanly
+  const outOfScopeOk = await idbDb.runAtomic(['accounts'], (tx) => tx.objectStore('transactions').put({ id: 'bad' }));
+  assert.strictEqual(outOfScopeOk, false, 'runAtomic must reject writes to stores outside transaction scope');
+  assert.strictEqual(await idbDb.deleteRecord('transactions', 'idb_tx_1'), true);
+  assert.strictEqual(await idbDb.deleteMany('transactions', ['idb_tx_2']), true);
+  const reloaded = await idbDb.loadAll();
+  assert.strictEqual(reloaded.transactions.length, 1);
+  assert.strictEqual(reloaded.transactions[0].id, 'idb_tx_3');
+  assert.strictEqual(reloaded.settings.currency, 'A$');
+  assert.strictEqual(reloaded.settings.density, 'compact');
+  assert.strictEqual(reloaded.settings.budgetsCustomized, true);
+
+  // v1 -> v2 upgrade preserves existing rows and adds subbudgets store + by_subbudget index
+  const v1Idb = createMockIndexedDB({
+    initialVersion: 1,
+    seedStores: {
+      accounts: { keyPath: 'id', rows: [{ id: 'acc_v1', name: 'Old Checking', sortOrder: 0 }] },
+      categories: { keyPath: 'id', rows: [] },
+      subcategories: { keyPath: 'id', indexes: ['by_category'], rows: [] },
+      budgets: { keyPath: 'id', indexes: ['by_subcategory', 'by_account'], rows: [] },
+      months: { keyPath: 'ym', rows: [] },
+      transactions: { keyPath: 'id', indexes: ['by_date', 'by_account', 'by_budget'], rows: [{ id: 'tx_v1', date: '2026-11-01', type: 'expense', amountCents: 2500 }] },
+      settings: { keyPath: 'key', rows: [{ key: 'initialized', value: true }] }
+    }
+  });
+  const v1Env = createSandbox({ indexedDB: v1Idb });
+  await new Promise((r) => setTimeout(r, 40));
+  assert.strictEqual(v1Env.sandbox.CPL.state.usingFallback, false);
+  assert.ok(v1Idb._storeDefs.has('subbudgets'), 'v1->v2 upgrade must create subbudgets store');
+  assert.ok(v1Idb._storeDefs.get('transactions').indexes.has('by_subbudget'), 'v1->v2 upgrade must add by_subbudget index');
+  assert.strictEqual(v1Env.sandbox.CPL.state.accounts[0].name, 'Old Checking', 'v1->v2 upgrade must preserve existing accounts');
+  assert.strictEqual(v1Env.sandbox.CPL.state.transactions[0].id, 'tx_v1', 'v1->v2 upgrade must preserve existing transactions');
+  console.log('✓ IndexedDB smoke test (fresh v2 schema, v1->v2 upgrade, atomic CRUD & store-scope guard) passed');
 
   console.log('\nAll Clear Path Ledger tests passed!');
 }

@@ -269,6 +269,7 @@
     const { state, db } = CPL;
     const accIdByLower = new Map(state.accounts.map((a) => [a.name.toLowerCase(), a.id]));
     const newAccounts = targetNewList || [];
+    let nextOrder = state.accounts.reduce((m, a) => Math.max(m, Number(a.sortOrder) || 0), -1) + 1;
     const resolve = (name, { allowEmpty = false } = {}) => {
       if (!name) return allowEmpty ? '' : db.getDefaultAccountId();
       const key = name.toLowerCase();
@@ -278,7 +279,7 @@
         name,
         shortName: '',
         color: '',
-        sortOrder: state.accounts.length + (targetNewList ? 0 : newAccounts.length)
+        sortOrder: nextOrder++
       };
       if (targetNewList) targetNewList.push(created);
       else newAccounts.push(created);
@@ -758,7 +759,7 @@
     const existingSubById = new Map(state.subcategories.map((s) => [s.id, s]));
     const sbOrderByBud = new Map();
     for (const sb of nextSubBuds) {
-      sbOrderByBud.set(sb.budgetId, (sbOrderByBud.get(sb.budgetId) || 0) + 1);
+      sbOrderByBud.set(sb.budgetId, Math.max(sbOrderByBud.get(sb.budgetId) || 0, (Number(sb.sortOrder) || 0) + 1));
     }
     for (const sr of subRows) {
       const bKey = sr.itemName.toLowerCase();
@@ -813,7 +814,6 @@
       const sbKey = `${bud.id}:${sr.subBudgetName.toLowerCase()}`;
       let sbud = sbByKey.get(sbKey);
       if (!sbud) {
-        const order = sbOrderByBud.get(bud.id) || 0;
         sbud = {
           id: generateId('sbud'),
           budgetId: bud.id,
@@ -821,9 +821,8 @@
           description: sr.description,
           goalDate: sr.goalDate,
           highlighted: sr.highlighted,
-          sortOrder: order
+          sortOrder: 0
         };
-        sbOrderByBud.set(bud.id, order + 1);
         sbByKey.set(sbKey, sbud);
       } else {
         sbud.name = sr.subBudgetName;
@@ -1289,66 +1288,38 @@
     return Array.from(map.values());
   }
 
-  // Enforces global Budget Item name uniqueness during JSON merge, remapping colliding incoming IDs to the existing ID
-  function mergeBudgetsUniqueByName(baseList, incomingList) {
-    const byId = new Map(baseList.map((b) => [b.id, b]));
-    const idByNameLower = new Map();
-    for (const b of baseList) {
-      const k = String(b.name || '').trim().toLowerCase();
-      if (k && !idByNameLower.has(k)) idByNameLower.set(k, b.id);
+  // Enforces unique natural keys (e.g. lowercase name or parentId:name) during JSON merge, remapping colliding incoming IDs
+  function mergeUniqueByKey(baseList, incomingList, getKey, onCollide = null) {
+    const byId = new Map(baseList.map((r) => [r.id, r]));
+    const idByKey = new Map();
+    for (const r of baseList) {
+      const k = getKey(r);
+      if (k && !idByKey.has(k)) idByKey.set(k, r.id);
     }
     const idRemap = new Map();
 
     for (const inc of incomingList || []) {
       if (!inc || !inc.id) continue;
-      const nameKey = String(inc.name || '').trim().toLowerCase();
-      const existingByNameId = nameKey ? idByNameLower.get(nameKey) : null;
-      if (existingByNameId && existingByNameId !== inc.id) {
-        idRemap.set(inc.id, existingByNameId);
-        byId.set(existingByNameId, { ...inc, id: existingByNameId });
+      const key = getKey(inc);
+      const existingByKeyId = key ? idByKey.get(key) : null;
+      if (existingByKeyId && existingByKeyId !== inc.id) {
+        idRemap.set(inc.id, existingByKeyId);
+        const existingRec = byId.get(existingByKeyId);
+        const merged = onCollide ? onCollide(existingRec, inc) : { ...inc, id: existingByKeyId };
+        byId.set(existingByKeyId, merged);
       } else {
         const prev = byId.get(inc.id);
         if (prev) {
-          const prevKey = String(prev.name || '').trim().toLowerCase();
-          if (prevKey && prevKey !== nameKey && idByNameLower.get(prevKey) === inc.id) {
-            idByNameLower.delete(prevKey);
-          }
-        }
-        byId.set(inc.id, inc);
-        if (nameKey) idByNameLower.set(nameKey, inc.id);
-      }
-    }
-    return { budgets: Array.from(byId.values()), idRemap };
-  }
-
-  function mergeSubBudgetsUniqueByParentName(baseList, incomingList) {
-    const byId = new Map(baseList.map((sb) => [sb.id, sb]));
-    const idByKey = new Map();
-    for (const sb of baseList) {
-      const k = `${sb.budgetId}:${String(sb.name || '').trim().toLowerCase()}`;
-      if (sb.budgetId && sb.name && !idByKey.has(k)) idByKey.set(k, sb.id);
-    }
-    const sbIdRemap = new Map();
-    for (const inc of incomingList || []) {
-      if (!inc || !inc.id || !inc.budgetId) continue;
-      const key = `${inc.budgetId}:${String(inc.name || '').trim().toLowerCase()}`;
-      const existingId = idByKey.get(key);
-      if (existingId && existingId !== inc.id) {
-        sbIdRemap.set(inc.id, existingId);
-        byId.set(existingId, { ...inc, id: existingId });
-      } else {
-        const prev = byId.get(inc.id);
-        if (prev) {
-          const prevKey = `${prev.budgetId}:${String(prev.name || '').trim().toLowerCase()}`;
-          if (prevKey !== key && idByKey.get(prevKey) === inc.id) {
+          const prevKey = getKey(prev);
+          if (prevKey && prevKey !== key && idByKey.get(prevKey) === inc.id) {
             idByKey.delete(prevKey);
           }
         }
         byId.set(inc.id, inc);
-        idByKey.set(key, inc.id);
+        if (key) idByKey.set(key, inc.id);
       }
     }
-    return { subbudgets: Array.from(byId.values()), sbIdRemap };
+    return { list: Array.from(byId.values()), idRemap };
   }
 
   function mergeMonths(baseList, incomingList) {
@@ -1463,10 +1434,22 @@
       const importedMonths = (Array.isArray(d.months) ? d.months : []).map(db.sanitizeMonth).filter(Boolean);
 
       // Update accounts first so budgets & transactions with missing accountId resolve against the restored accounts
+      let accIdRemap = new Map();
       if (mode === 'replace') {
         state.accounts = importedAccounts.length ? importedAccounts : state.accounts;
       } else {
-        state.accounts = mergeById(state.accounts, importedAccounts);
+        const resAcc = mergeUniqueByKey(
+          state.accounts,
+          importedAccounts,
+          (a) => String(a.name || '').trim().toLowerCase(),
+          (cur, inc) => ({
+            ...cur,
+            shortName: inc.shortName || cur.shortName || '',
+            color: inc.color || cur.color || ''
+          })
+        );
+        state.accounts = resAcc.list;
+        accIdRemap = resAcc.idRemap;
       }
 
       const importedBuds = (Array.isArray(d.budgets) ? d.budgets : []).map((b, i) => db.sanitizeBudget(b, i)).filter(Boolean);
@@ -1488,30 +1471,74 @@
         }
         toastMsg = 'Backup restored';
       } else {
-        state.categories = mergeById(state.categories, importedCats);
-        state.subcategories = mergeById(state.subcategories, importedSubs);
-        const { budgets: mergedBuds, idRemap } = mergeBudgetsUniqueByName(state.budgets, importedBuds);
+        const { list: mergedCats, idRemap: catIdRemap } = mergeUniqueByKey(
+          state.categories,
+          importedCats,
+          (c) => String(c.name || '').trim().toLowerCase(),
+          (cur, inc) => ({
+            ...cur,
+            description: inc.description || cur.description || ''
+          })
+        );
+        state.categories = mergedCats;
+
+        const remappedSubs = catIdRemap.size
+          ? importedSubs.map((s) => (s.categoryId && catIdRemap.has(s.categoryId) ? { ...s, categoryId: catIdRemap.get(s.categoryId) } : s))
+          : importedSubs;
+        const { list: mergedSubs, idRemap: subIdRemap } = mergeUniqueByKey(
+          state.subcategories,
+          remappedSubs,
+          (s) => (s.categoryId && String(s.name || '').trim() ? `${s.categoryId}:${String(s.name).trim().toLowerCase()}` : ''),
+          (cur, inc) => ({
+            ...cur,
+            description: inc.description || cur.description || ''
+          })
+        );
+        state.subcategories = mergedSubs;
+
+        const remappedBuds = (accIdRemap.size || subIdRemap.size)
+          ? importedBuds.map((b) => {
+            let next = b;
+            if (next.accountId && accIdRemap.has(next.accountId)) next = { ...next, accountId: accIdRemap.get(next.accountId) };
+            if (next.subcategoryId && subIdRemap.has(next.subcategoryId)) next = { ...next, subcategoryId: subIdRemap.get(next.subcategoryId) };
+            return next;
+          })
+          : importedBuds;
+        const { list: mergedBuds, idRemap: budIdRemap } = mergeUniqueByKey(
+          state.budgets,
+          remappedBuds,
+          (b) => String(b.name || '').trim().toLowerCase()
+        );
         state.budgets = mergedBuds;
 
-        const remappedSubBuds = idRemap.size
-          ? importedSubBuds.map((sb) => (sb.budgetId && idRemap.has(sb.budgetId) ? { ...sb, budgetId: idRemap.get(sb.budgetId) } : sb))
+        const remappedSubBuds = budIdRemap.size
+          ? importedSubBuds.map((sb) => (sb.budgetId && budIdRemap.has(sb.budgetId) ? { ...sb, budgetId: budIdRemap.get(sb.budgetId) } : sb))
           : importedSubBuds;
-        const { subbudgets: mergedSubBuds, sbIdRemap } = mergeSubBudgetsUniqueByParentName(state.subbudgets, remappedSubBuds);
+        const { list: mergedSubBuds, idRemap: sbIdRemap } = mergeUniqueByKey(
+          state.subbudgets,
+          remappedSubBuds,
+          (sb) => (sb.budgetId && String(sb.name || '').trim() ? `${sb.budgetId}:${String(sb.name).trim().toLowerCase()}` : '')
+        );
         state.subbudgets = mergedSubBuds;
 
-        const remappedMonths = idRemap.size
+        const remappedMonths = budIdRemap.size
           ? importedMonths.map((m) => {
             const nextPrev = {};
             for (const [bid, cents] of Object.entries(m.prevBalancesCents || {})) {
-              nextPrev[idRemap.get(bid) || bid] = cents;
+              nextPrev[budIdRemap.get(bid) || bid] = cents;
             }
             return { ...m, prevBalancesCents: nextPrev };
           })
           : importedMonths;
-        const remappedTxs = (idRemap.size || sbIdRemap.size)
+        const hasTxRemap = accIdRemap.size || catIdRemap.size || subIdRemap.size || budIdRemap.size || sbIdRemap.size;
+        const remappedTxs = hasTxRemap
           ? importedTxs.map((t) => {
             let next = t;
-            if (next.budgetId && idRemap.has(next.budgetId)) next = { ...next, budgetId: idRemap.get(next.budgetId) };
+            if (next.accountId && accIdRemap.has(next.accountId)) next = { ...next, accountId: accIdRemap.get(next.accountId) };
+            if (next.coveredByAccountId && accIdRemap.has(next.coveredByAccountId)) next = { ...next, coveredByAccountId: accIdRemap.get(next.coveredByAccountId) };
+            if (next.categoryId && catIdRemap.has(next.categoryId)) next = { ...next, categoryId: catIdRemap.get(next.categoryId) };
+            if (next.subcategoryId && subIdRemap.has(next.subcategoryId)) next = { ...next, subcategoryId: subIdRemap.get(next.subcategoryId) };
+            if (next.budgetId && budIdRemap.has(next.budgetId)) next = { ...next, budgetId: budIdRemap.get(next.budgetId) };
             if (next.subBudgetId && sbIdRemap.has(next.subBudgetId)) next = { ...next, subBudgetId: sbIdRemap.get(next.subBudgetId) };
             return next;
           })
@@ -1520,16 +1547,20 @@
         state.months = mergeMonths(state.months, remappedMonths);
         state.transactions = mergeById(state.transactions, remappedTxs);
 
-        // Keep every budget-linked transaction's Category/Sub-category in sync with the merged Budget Item
+        // Keep every budget- or subcategory-linked transaction's hierarchy consistent with the merged tree
         const mergedBudById = new Map(state.budgets.map((b) => [b.id, b]));
         const mergedSubById = new Map(state.subcategories.map((s) => [s.id, s]));
         for (const t of state.transactions) {
-          if (!t.budgetId) continue;
-          const b = mergedBudById.get(t.budgetId);
-          const s = b ? mergedSubById.get(b.subcategoryId) : null;
-          if (s) {
-            t.subcategoryId = s.id;
-            t.categoryId = s.categoryId;
+          if (t.budgetId) {
+            const b = mergedBudById.get(t.budgetId);
+            const s = b ? mergedSubById.get(b.subcategoryId) : null;
+            if (s) {
+              t.subcategoryId = s.id;
+              t.categoryId = s.categoryId;
+            }
+          } else if (t.subcategoryId) {
+            const s = mergedSubById.get(t.subcategoryId);
+            if (s) t.categoryId = s.categoryId;
           }
         }
 

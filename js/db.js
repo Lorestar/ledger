@@ -31,7 +31,8 @@
     compareAlpha,
     normalizeVendorKey,
     normalizeHexInput,
-    sanitizeHexColor
+    sanitizeHexColor,
+    sanitizeCurrencySymbol
   } = CPL.utils;
 
   const STORES = ['accounts', 'categories', 'subcategories', 'budgets', 'subbudgets', 'months', 'transactions', 'settings'];
@@ -657,7 +658,6 @@
 
   function sanitizeSettings(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    const rawCurrency = typeof src.currency === 'string' ? src.currency.trim().slice(0, 5) : '';
     const viewMode = ['minimal', 'standard', 'descriptions', 'details'].includes(src.budgetViewMode)
       ? src.budgetViewMode
       : src.budgetViewMode === 'compact'
@@ -666,7 +666,7 @@
     const budgetSort = src.budgetSort === 'alpha' || src.budgetSort === 'amount' ? src.budgetSort : 'manual';
     const accountSort = src.accountSort === 'alpha' || src.accountSort === 'amount' ? src.accountSort : 'manual';
     return {
-      currency: rawCurrency || DEFAULT_SETTINGS.currency,
+      currency: sanitizeCurrencySymbol(src.currency, DEFAULT_SETTINGS.currency),
       density: src.density === 'compact' ? 'compact' : 'normal',
       showNotes: src.showNotes !== undefined ? Boolean(src.showNotes) : DEFAULT_SETTINGS.showNotes,
       txShowFullCategory: src.txShowFullCategory !== undefined ? Boolean(src.txShowFullCategory) : DEFAULT_SETTINGS.txShowFullCategory,

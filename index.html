@@ -865,12 +865,12 @@
 
         <div class="settings-section">
           <h3>Currency Symbol</h3>
-          <div class="currency-presets" id="currencyPresets">
-            <button type="button" class="chip-btn" data-currency="$">$</button>
-            <button type="button" class="chip-btn" data-currency="A$">A$</button>
-            <button type="button" class="chip-btn" data-currency="€">€</button>
-            <button type="button" class="chip-btn" data-currency="£">£</button>
-            <button type="button" class="chip-btn" data-currency="¥">¥</button>
+          <div class="currency-presets" id="currencyPresets" role="group" aria-label="Currency presets">
+            <button type="button" class="chip-btn" data-currency="$" aria-pressed="false">$</button>
+            <button type="button" class="chip-btn" data-currency="A$" aria-pressed="false">A$</button>
+            <button type="button" class="chip-btn" data-currency="€" aria-pressed="false">€</button>
+            <button type="button" class="chip-btn" data-currency="£" aria-pressed="false">£</button>
+            <button type="button" class="chip-btn" data-currency="¥" aria-pressed="false">¥</button>
           </div>
           <div class="manage-add-row">
             <input id="customCurrencyInput" type="text" maxlength="5" class="input" aria-label="Custom currency symbol" placeholder="Custom symbol" />
@@ -883,7 +883,7 @@
           <div class="about-rows">
             <div class="about-row">
               <span class="text-muted">App Version</span>
-              <span id="aboutVersion" class="tabular mono">v2.24.3</span>
+              <span id="aboutVersion" class="tabular mono">v2.24.4</span>
             </div>
             <div class="about-row">
               <span class="text-muted">Storage</span>

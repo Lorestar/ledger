@@ -2238,6 +2238,21 @@ body.density-compact .budget-account-tile {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+.budget-row-name-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  border-radius: 4px;
+}
+.budget-row-name-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
 .budget-alloc-pill {
   display: inline-flex;
   align-items: center;
@@ -2725,6 +2740,8 @@ body.density-compact .spend-month-val { font-size: 0.71rem; }
   gap: 2px;
 }
 .budget-row-live-actions {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;

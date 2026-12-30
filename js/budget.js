@@ -613,7 +613,7 @@
 
   async function setMonthlyIncome(ym, rawInput) {
     const parsed = typeof rawInput === 'number' ? { ok: true, value: rawInput } : evalMathFormula(rawInput);
-    if (!parsed.ok) return { cents: getMonthIncomeCents(ym), saved: false };
+    if (!parsed.ok) return { cents: getMonthIncomeCents(ym), saved: false, ok: false };
     const cents = Math.max(0, toCents(parsed.value));
     const monthRec = getOrCreateMonthRecord(ym);
     monthRec.incomeCents = cents;
@@ -627,7 +627,7 @@
       settingsStore.put({ key: 'budgetsCustomized', value: true });
     });
     renderBudgets();
-    return { cents, saved };
+    return { cents, saved, ok: true };
   }
 
   function getBudgetSortMode() {
@@ -1236,11 +1236,11 @@
 
       return `
         <div class="budget-item-block">
-          <div class="budget-row${rowGoalCls}${rowHighlightCls}" role="button" tabindex="0" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
+          <div class="budget-row${rowGoalCls}${rowHighlightCls}">
             <div class="budget-row-top">
               <div class="budget-row-main">
                 <div class="budget-row-title">
-                  <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
+                  <button type="button" class="budget-row-name budget-row-name-btn" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">${escapeHtml(b.itemName)}</button>
                   ${flagHtml}
                   ${accountHtml}
                   ${formatGoalPill(b.goal)}

@@ -30,6 +30,7 @@
     getVendorInitial,
     normalizeHexInput,
     sanitizeHexColor,
+    sanitizeCurrencySymbol,
     getAccountTint,
     accountTintStyleAttr,
     generateId,
@@ -304,7 +305,15 @@
     return ranked.map((r) => r.entry);
   }
 
-  function updateComboActiveUI(menuId, activeIdx, { attrName = 'comboIdx', dataSel = 'button[data-combo-idx]', syncAriaSelected = false } = {}) {
+  function syncComboActiveDescendant(inputId, menuId, activeIdx) {
+    const inputEl = $(inputId);
+    if (!inputEl) return;
+    if (activeIdx >= 0) inputEl.setAttribute('aria-activedescendant', `${menuId}-opt-${activeIdx}`);
+    else if (typeof inputEl.removeAttribute === 'function') inputEl.removeAttribute('aria-activedescendant');
+    else inputEl.setAttribute('aria-activedescendant', '');
+  }
+
+  function updateComboActiveUI(menuId, activeIdx, { inputId = null, attrName = 'comboIdx', dataSel = 'button[data-combo-idx]', syncAriaSelected = false } = {}) {
     const menu = $(menuId);
     if (!menu) return;
     menu.querySelectorAll(dataSel).forEach((btn) => {
@@ -313,17 +322,19 @@
       if (syncAriaSelected) btn.setAttribute('aria-selected', String(active));
       if (active && typeof btn.scrollIntoView === 'function') btn.scrollIntoView({ block: 'nearest' });
     });
+    if (inputId) syncComboActiveDescendant(inputId, menuId, activeIdx);
   }
 
-  function renderBudgetComboOptionHtml(e, { flatIdx, isSelected = false, isActive = false, showCheck = false }) {
+  function renderBudgetComboOptionHtml(e, { flatIdx, isSelected = false, isActive = false, showCheck = false, idPrefix = '' }) {
     const isSub = e.kind === 'subbudget';
     const checkHtml = showCheck && isSelected ? '<span class="budget-combo-option-check" aria-hidden="true">✓</span>' : '';
     const subTagHtml = isSub ? '<span class="budget-combo-sub-tag">Sub</span>' : '';
+    const idAttr = idPrefix ? ` id="${escapeHtml(idPrefix)}-opt-${flatIdx}"` : '';
     const accHtml = e.accountName
       ? `<span class="budget-combo-option-acc"${accountTintStyleAttr(e.accountColor)}>${escapeHtml(e.accountName)}</span>`
       : '';
     return `
-      <button
+      <button${idAttr}
         type="button"
         class="budget-combo-option${isSub ? ' is-subbudget' : ''}${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
         role="option"
@@ -565,6 +576,7 @@
     const selectedSubBudSet = new Set(CPL.state.filters.subBudgetIds || []);
     if (!flat.length) {
       filterBudgetComboActiveIdx = -1;
+      syncComboActiveDescendant('filterBudgetItemSearch', 'filterBudgetItemMenu', -1);
       menu.innerHTML = '<div class="budget-combo-empty">No matching budget or sub-budget items</div>';
       return;
     }
@@ -577,11 +589,18 @@
       if (sec.label) parts.push(`<div class="budget-combo-group-label">${escapeHtml(sec.label)}</div>`);
       for (const e of sec.items) {
         const isSelected = e.kind === 'subbudget' ? selectedSubBudSet.has(e.subBudgetId) : selectedBudSet.has(e.budgetId);
-        parts.push(renderBudgetComboOptionHtml(e, { flatIdx, isSelected, isActive: flatIdx === filterBudgetComboActiveIdx, showCheck: true }));
+        parts.push(renderBudgetComboOptionHtml(e, {
+          flatIdx,
+          isSelected,
+          isActive: flatIdx === filterBudgetComboActiveIdx,
+          showCheck: true,
+          idPrefix: 'filterBudgetItemMenu'
+        }));
         flatIdx++;
       }
     }
     menu.innerHTML = parts.join('');
+    syncComboActiveDescendant('filterBudgetItemSearch', 'filterBudgetItemMenu', filterBudgetComboActiveIdx);
   }
 
   function openFilterBudgetCombo({ useInputValue = true } = {}) {
@@ -605,6 +624,7 @@
     }
     const searchEl = $('filterBudgetItemSearch');
     if (searchEl) searchEl.setAttribute('aria-expanded', 'false');
+    syncComboActiveDescendant('filterBudgetItemSearch', 'filterBudgetItemMenu', -1);
   }
 
   function toggleFilterBudgetOrSub(filterKey, id, indexMap, { keepOpen = true } = {}) {
@@ -1214,6 +1234,7 @@
 
     if (!flat.length) {
       bulkBudgetComboActiveIdx = -1;
+      syncComboActiveDescendant('bulkBudgetItemSearch', 'bulkBudgetItemMenu', -1);
       menu.innerHTML = '<div class="budget-combo-empty">No matching budget or sub-budget items</div>';
       return;
     }
@@ -1227,6 +1248,7 @@
         const isSelected = curAction === item.action;
         parts.push(`
           <button
+            id="bulkBudgetItemMenu-opt-${i}"
             type="button"
             class="budget-combo-option${isSelected ? ' is-selected' : ''}${isActive ? ' is-active' : ''}"
             role="option"
@@ -1245,10 +1267,11 @@
         const isSelected = curAction === '__set__' && (isSub
           ? (Boolean(curSubBudId) && item.subBudgetId === curSubBudId)
           : (!curSubBudId && item.budgetId === curBudId));
-        parts.push(renderBudgetComboOptionHtml(item, { flatIdx: i, isSelected, isActive }));
+        parts.push(renderBudgetComboOptionHtml(item, { flatIdx: i, isSelected, isActive, idPrefix: 'bulkBudgetItemMenu' }));
       }
     }
     menu.innerHTML = parts.join('');
+    syncComboActiveDescendant('bulkBudgetItemSearch', 'bulkBudgetItemMenu', bulkBudgetComboActiveIdx);
   }
 
   function openBulkBudgetCombo({ useInputValue = false } = {}) {
@@ -1295,6 +1318,7 @@
     }
     const searchEl = $('bulkBudgetItemSearch');
     if (searchEl) searchEl.setAttribute('aria-expanded', 'false');
+    syncComboActiveDescendant('bulkBudgetItemSearch', 'bulkBudgetItemMenu', -1);
     syncBulkBudgetComboInput();
   }
 
@@ -1543,6 +1567,7 @@
     const selectedSubBudId = $('txSubBudgetItem')?.value || '';
     if (!flat.length) {
       txBudgetComboActiveIdx = -1;
+      syncComboActiveDescendant('txBudgetItemSearch', 'txBudgetItemMenu', -1);
       menu.innerHTML = '<div class="budget-combo-empty">No matching budget or sub-budget items</div>';
       return;
     }
@@ -1564,11 +1589,17 @@
         const isSelected = e.kind === 'subbudget'
           ? (Boolean(selectedSubBudId) && e.subBudgetId === selectedSubBudId)
           : (!selectedSubBudId && e.budgetId === selectedBudId);
-        parts.push(renderBudgetComboOptionHtml(e, { flatIdx, isSelected, isActive: flatIdx === txBudgetComboActiveIdx }));
+        parts.push(renderBudgetComboOptionHtml(e, {
+          flatIdx,
+          isSelected,
+          isActive: flatIdx === txBudgetComboActiveIdx,
+          idPrefix: 'txBudgetItemMenu'
+        }));
         flatIdx++;
       }
     }
     menu.innerHTML = parts.join('');
+    syncComboActiveDescendant('txBudgetItemSearch', 'txBudgetItemMenu', txBudgetComboActiveIdx);
   }
 
   function openTxBudgetCombo({ useInputValue = false } = {}) {
@@ -1659,6 +1690,7 @@
     }
     const searchEl = $('txBudgetItemSearch');
     if (searchEl) searchEl.setAttribute('aria-expanded', 'false');
+    syncComboActiveDescendant('txBudgetItemSearch', 'txBudgetItemMenu', -1);
     syncTxBudgetComboInput();
   }
 
@@ -1818,6 +1850,7 @@
     }
     const inputEl = $('txDescription');
     if (inputEl) inputEl.setAttribute('aria-expanded', 'false');
+    syncComboActiveDescendant('txDescription', 'txDescMenu', -1);
   }
 
   function openTxDescCombo(rawQuery = undefined) {
@@ -1848,6 +1881,7 @@
           : '';
         return `
           <button
+            id="txDescMenu-opt-${idx}"
             type="button"
             class="budget-combo-option"
             role="option"
@@ -1870,6 +1904,7 @@
       menu.hidden = false;
     }
     if (inputEl) inputEl.setAttribute('aria-expanded', 'true');
+    syncComboActiveDescendant('txDescription', 'txDescMenu', -1);
   }
 
   function resetDeleteConfirm() {
@@ -2030,12 +2065,12 @@
     const manageSel = $('accountSortSelect');
     if (budgetSel) budgetSel.value = clean;
     if (manageSel) manageSel.value = clean;
-    await CPL.db.saveSetting('accountSort', clean);
+    const saved = await CPL.db.saveSetting('accountSort', clean);
     renderManageAccounts();
     renderFilterDropdowns();
     renderAll();
     const label = clean === 'alpha' ? 'A–Z' : clean === 'amount' ? 'Amount ↓' : 'Manual';
-    showToast(`Accounts sorted: ${label}`);
+    if (saved) showToast(`Accounts sorted: ${label}`);
   }
 
   let confirmingRemoveAccountId = null;
@@ -2099,17 +2134,17 @@
       .join('');
   }
 
-  const pendingAccountColorIds = new Set();
+  const pendingAccountUpdateIds = new Set();
 
-  async function flushAccountColorWrites() {
-    persistAccountColorDebounced.cancel();
-    if (!pendingAccountColorIds.size) return true;
+  async function flushAccountUpdates() {
+    persistAccountUpdatesDebounced.cancel();
+    if (!pendingAccountUpdateIds.size) return true;
     const dirty = [];
-    for (const id of pendingAccountColorIds) {
+    for (const id of pendingAccountUpdateIds) {
       const acc = CPL.idx.accountsById.get(id);
       if (acc) dirty.push(acc);
     }
-    pendingAccountColorIds.clear();
+    pendingAccountUpdateIds.clear();
     if (!dirty.length) return true;
     CPL.db.rebuildIndexes();
     const saved = await CPL.db.putMany('accounts', dirty);
@@ -2118,8 +2153,8 @@
     return saved;
   }
 
-  const persistAccountColorDebounced = debounce(() => {
-    flushAccountColorWrites();
+  const persistAccountUpdatesDebounced = debounce(() => {
+    flushAccountUpdates();
   }, 180);
 
   function handleAccountShortUpdate(inputEl, { immediate = false } = {}) {
@@ -2131,9 +2166,9 @@
     if (immediate) inputEl.value = clean;
     if ((acc.shortName || '') === clean) return;
     acc.shortName = clean;
-    pendingAccountColorIds.add(acc.id);
-    if (immediate) flushAccountColorWrites();
-    else persistAccountColorDebounced();
+    pendingAccountUpdateIds.add(acc.id);
+    if (immediate) flushAccountUpdates();
+    else persistAccountUpdatesDebounced();
   }
 
   function applyAccountColor(row, hexColor, { immediate = false } = {}) {
@@ -2158,9 +2193,9 @@
     const clearBtn = row.querySelector('button[data-action="clear-account-color"]');
     if (clearBtn) clearBtn.hidden = !clean;
 
-    pendingAccountColorIds.add(acc.id);
-    if (immediate) flushAccountColorWrites();
-    else persistAccountColorDebounced();
+    pendingAccountUpdateIds.add(acc.id);
+    if (immediate) flushAccountUpdates();
+    else persistAccountUpdatesDebounced();
   }
 
   function handleAccountColorUpdate(inputEl, { immediate = false } = {}) {
@@ -2288,7 +2323,7 @@
       clearTimeout(removeAccountTimer);
       removeAccountTimer = null;
       confirmingRemoveAccountId = null;
-      pendingAccountColorIds.delete(accId);
+      pendingAccountUpdateIds.delete(accId);
 
       state.accounts = state.accounts.filter((a) => a.id !== accId);
       const fallbackAccId = state.accounts[0].id;
@@ -2607,7 +2642,9 @@
     const cur = CPL.state.settings.currency || '$';
     $('customCurrencyInput').value = cur;
     document.querySelectorAll('#currencyPresets .chip-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.currency === cur);
+      const active = btn.dataset.currency === cur;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
     });
   }
 
@@ -2641,8 +2678,8 @@
   async function handleResetAllData() {
     if ($('resetConfirmInput').value.trim().toUpperCase() !== 'RESET') return;
     const { state, db } = CPL;
-    persistAccountColorDebounced.cancel();
-    pendingAccountColorIds.clear();
+    persistAccountUpdatesDebounced.cancel();
+    pendingAccountUpdateIds.clear();
     persistVendorStylesDebounced.cancel();
     vendorStylesDirty = false;
     db.seedDefaults();
@@ -2797,7 +2834,7 @@
       getItems: () => txBudgetComboItems,
       getActiveIdx: () => txBudgetComboActiveIdx,
       setActiveIdx: (v) => { txBudgetComboActiveIdx = v; },
-      updateActiveUI: () => updateComboActiveUI('txBudgetItemMenu', txBudgetComboActiveIdx),
+      updateActiveUI: () => updateComboActiveUI('txBudgetItemMenu', txBudgetComboActiveIdx, { inputId: 'txBudgetItemSearch' }),
       onSelect: (chosen) => selectTxBudgetItem(chosen.budgetId, { subBudgetId: chosen.subBudgetId || '' })
     });
     budgetMenu.addEventListener('mousedown', (e) => {
@@ -2851,7 +2888,7 @@
       getActiveIdx: () => txDescComboActiveIdx,
       setActiveIdx: (v) => { txDescComboActiveIdx = v; },
       updateActiveUI: () => updateComboActiveUI('txDescMenu', txDescComboActiveIdx, {
-        attrName: 'descIdx', dataSel: 'button[data-desc-idx]', syncAriaSelected: true
+        inputId: 'txDescription', attrName: 'descIdx', dataSel: 'button[data-desc-idx]', syncAriaSelected: true
       }),
       onSelect: (chosen) => {
         descInput.value = chosen.text;
@@ -2920,7 +2957,7 @@
       getItems: () => bulkBudgetComboItems,
       getActiveIdx: () => bulkBudgetComboActiveIdx,
       setActiveIdx: (v) => { bulkBudgetComboActiveIdx = v; },
-      updateActiveUI: () => updateComboActiveUI('bulkBudgetItemMenu', bulkBudgetComboActiveIdx),
+      updateActiveUI: () => updateComboActiveUI('bulkBudgetItemMenu', bulkBudgetComboActiveIdx, { inputId: 'bulkBudgetItemSearch' }),
       onSelect: applyBulkComboChoice
     });
     bulkMenu.addEventListener('mousedown', (e) => {
@@ -3120,7 +3157,7 @@
       getItems: () => filterBudgetComboItems,
       getActiveIdx: () => filterBudgetComboActiveIdx,
       setActiveIdx: (v) => { filterBudgetComboActiveIdx = v; },
-      updateActiveUI: () => updateComboActiveUI('filterBudgetItemMenu', filterBudgetComboActiveIdx),
+      updateActiveUI: () => updateComboActiveUI('filterBudgetItemMenu', filterBudgetComboActiveIdx, { inputId: 'filterBudgetItemSearch' }),
       onSelect: (chosen) => {
         if (chosen.kind === 'subbudget') toggleFilterBudgetOrSub('subBudgetIds', chosen.subBudgetId, CPL.idx.subBudgetsById);
         else toggleFilterBudgetOrSub('budgetIds', chosen.budgetId, CPL.idx.budgetsById);
@@ -3309,19 +3346,25 @@
       B.renderBudgetChart();
     });
 
+    let incomeInputDirty = false;
     const saveIncomeDebounced = debounce((ym, rawVal) => {
       B.setMonthlyIncome(ym, rawVal);
     }, 160);
     $('budgetMonthlyIncomeInput').addEventListener('input', (e) => {
+      incomeInputDirty = true;
       saveIncomeDebounced(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
     });
     $('budgetMonthlyIncomeInput').addEventListener('blur', async (e) => {
       saveIncomeDebounced.cancel();
-      const { cents } = await B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
+      if (!incomeInputDirty) return;
+      incomeInputDirty = false;
+      const { cents, ok } = await B.setMonthlyIncome(CPL.state.budgetMonth || currentMonthISO(), e.target.value);
       e.target.value = cents ? centsToFixed(cents) : '';
+      if (!ok) showToast('Check monthly income formula syntax');
     });
     $('budgetUseActualBtn').addEventListener('click', async () => {
       saveIncomeDebounced.cancel();
+      incomeInputDirty = false;
       const ym = CPL.state.budgetMonth || currentMonthISO();
       const snap = B.computeBudgetSnapshot(ym);
       const { cents, saved } = await B.setMonthlyIncome(ym, snap.actualIncomeCents / 100);
@@ -3345,13 +3388,6 @@
       } else {
         B.openBudgetItemModal({ mode: action, catId, subId, budgetId, subBudgetId: subbudgetId });
       }
-    });
-    $('budgetListContainer').addEventListener('keydown', (e) => {
-      if ((e.key !== 'Enter' && e.key !== ' ') || e.target.tagName === 'BUTTON') return;
-      const row = e.target.closest('.budget-row[data-budget-action]');
-      if (!row) return;
-      e.preventDefault();
-      row.click();
     });
 
     $('budgetAllocType').addEventListener('change', () => B.updateBudgetAllocPreview('alloc'));
@@ -3385,7 +3421,7 @@
 
   function bindManageEvents() {
     bindDialog($('manageDialog'), ['closeManageModalBtn', 'doneManageBtn'], () => {
-      flushAccountColorWrites();
+      flushAccountUpdates();
       flushVendorStyleWrites();
       closeResetBox();
       resetAccountRemoveConfirm();
@@ -3531,7 +3567,8 @@
       if (btn) updateSetting('currency', btn.dataset.currency, `Currency set to ${btn.dataset.currency}`);
     });
     $('saveCurrencyBtn').addEventListener('click', () => {
-      const clean = $('customCurrencyInput').value.trim().slice(0, 5) || '$';
+      const clean = sanitizeCurrencySymbol($('customCurrencyInput').value);
+      $('customCurrencyInput').value = clean;
       updateSetting('currency', clean, `Currency set to ${clean}`);
     });
 

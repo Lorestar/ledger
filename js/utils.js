@@ -15,7 +15,7 @@
   // -------------------------------------------------------------------------
   // 1. Config & Defaults
   // -------------------------------------------------------------------------
-  const APP_VERSION = '2.24.3';
+  const APP_VERSION = '2.24.4';
   const SCHEMA_VERSION = 2; // Relational schema (8 flat ID-based tables + integer cents)
   const DB_NAME = 'clear_path_ledger_v2';
   const DB_VERSION = 2;
@@ -590,6 +590,11 @@
     return normalizeHexInput(val, { allowShort: true }) || fallback;
   }
 
+  function sanitizeCurrencySymbol(raw, fallback = DEFAULT_SETTINGS.currency) {
+    const clean = String(raw ?? '').replace(/[<>&"']/g, '').trim().slice(0, 5);
+    return clean || fallback;
+  }
+
   // Memoized pastel tint + soft border cache (accounts reuse only a few distinct hex colors)
   const accountTintCache = new Map();
 
@@ -659,6 +664,7 @@
     getVendorInitial,
     normalizeHexInput,
     sanitizeHexColor,
+    sanitizeCurrencySymbol,
     getAccountTint,
     accountTintStyleAttr,
     generateId,
