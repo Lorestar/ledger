@@ -3340,6 +3340,13 @@
         B.openBudgetItemModal({ mode: action, catId, subId, budgetId, subBudgetId: subbudgetId });
       }
     });
+    $('budgetListContainer').addEventListener('keydown', (e) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.target.tagName === 'BUTTON') return;
+      const row = e.target.closest('.budget-row[data-budget-action]');
+      if (!row) return;
+      e.preventDefault();
+      row.click();
+    });
 
     $('budgetAllocType').addEventListener('change', () => B.updateBudgetAllocPreview('alloc'));
     $('budgetAllocPeriod').addEventListener('change', () => B.updateBudgetAllocPreview('alloc'));

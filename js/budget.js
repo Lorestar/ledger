@@ -1225,48 +1225,48 @@
         }
       }
 
-      const sideActionsHtml = !isMinimal
-        ? `<div class="budget-row-side-actions">
+      const liveActionsHtml = !isMinimal
+        ? `<div class="budget-row-live-actions">
             ${visibleSubs.length > 0
-              ? `<button type="button" class="budget-row-side-btn" data-budget-action="toggle-subbudgets" data-budget-id="${escapeHtml(b.id)}" aria-expanded="${String(!isSubsCollapsed)}" title="${isSubsCollapsed ? 'Show sub-budgets' : 'Hide sub-budgets'}" aria-label="${isSubsCollapsed ? 'Show sub-budgets' : 'Hide sub-budgets'}">${isSubsCollapsed ? '▸' : '▾'}</button>`
+              ? `<button type="button" class="budget-row-mini-btn" data-budget-action="toggle-subbudgets" data-budget-id="${escapeHtml(b.id)}" aria-expanded="${String(!isSubsCollapsed)}" title="${isSubsCollapsed ? 'Show sub-budgets' : 'Hide sub-budgets'}" aria-label="${isSubsCollapsed ? 'Show sub-budgets' : 'Hide sub-budgets'}">${isSubsCollapsed ? '▸' : '▾'}</button>`
               : ''}
-            <button type="button" class="budget-row-side-btn" data-budget-action="add-subbudget" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}" title="Add sub-budget item" aria-label="Add sub-budget item">+</button>
+            <button type="button" class="budget-row-mini-btn" data-budget-action="add-subbudget" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}" title="Add sub-budget item" aria-label="Add sub-budget item">+</button>
           </div>`
         : '';
 
       return `
         <div class="budget-item-block">
-          <div class="budget-row-wrap">
-            <button type="button" class="budget-row${rowGoalCls}${rowHighlightCls}" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
-              <div class="budget-row-top">
-                <div class="budget-row-title">
-                  <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
-                  ${flagHtml}
-                  ${accountHtml}
-                  ${formatGoalPill(b.goal)}
-                  ${subSummaryHtml}
-                  ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+          <div class="budget-row${rowGoalCls}${rowHighlightCls}" role="button" tabindex="0" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">
+            <div class="budget-row-top">
+              <div class="budget-row-title">
+                <span class="budget-row-name">${escapeHtml(b.itemName)}</span>
+                ${flagHtml}
+                ${accountHtml}
+                ${formatGoalPill(b.goal)}
+                ${subSummaryHtml}
+                ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
+              </div>
+              <div class="budget-row-figures tabular">
+                <div class="budget-row-alloc-col" title="Monthly budget allocation">
+                  <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
+                  ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
                 </div>
-                <div class="budget-row-figures tabular">
-                  <div class="budget-row-alloc-col" title="Monthly budget allocation">
-                    <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
-                    ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
-                  </div>
+                <div class="budget-row-live-col">
                   <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
+                  ${liveActionsHtml}
                 </div>
               </div>
-              ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
-              ${showDetails ? formatGoalDetails(b.goal) : ''}
-              ${showDetails ? `
-                <div class="budget-metrics tabular">
-                  <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
-                  <span>Budget/mo: <strong>${formatMoneyCents(b.monthlyAllocCents)}</strong></span>
-                  <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
-                </div>
-              ` : ''}
-              ${showDesc ? formatBudgetSpendBlockHtml(b) : ''}
-            </button>
-            ${sideActionsHtml}
+            </div>
+            ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+            ${showDetails ? formatGoalDetails(b.goal) : ''}
+            ${showDetails ? `
+              <div class="budget-metrics tabular">
+                <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
+                <span>Budget/mo: <strong>${formatMoneyCents(b.monthlyAllocCents)}</strong></span>
+                <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
+              </div>
+            ` : ''}
+            ${showDesc ? formatBudgetSpendBlockHtml(b) : ''}
           </div>
           ${showSubList ? `<div class="subbudget-list">${visibleSubs.map(renderSubBudgetRow).join('')}</div>` : ''}
         </div>

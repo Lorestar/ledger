@@ -1563,8 +1563,12 @@ async function run() {
   const grocRowIdx = listHtmlDesc.indexOf(`data-budget-id="${fixedBud.id}"`);
   const pctRowIdx = listHtmlDesc.indexOf(`data-budget-id="${pctBud.id}"`);
   assert.ok(grocRowIdx > -1 && pctRowIdx > -1);
-  const grocRowHtml = listHtmlDesc.slice(grocRowIdx, listHtmlDesc.indexOf('</button>', grocRowIdx));
-  const pctRowHtml = listHtmlDesc.slice(pctRowIdx, listHtmlDesc.indexOf('</button>', pctRowIdx));
+  const sliceBudgetBlock = (src, startIdx) => {
+    const next = src.indexOf('<div class="budget-item-block">', startIdx);
+    return next === -1 ? src.slice(startIdx) : src.slice(startIdx, next);
+  };
+  const grocRowHtml = sliceBudgetBlock(listHtmlDesc, grocRowIdx);
+  const pctRowHtml = sliceBudgetBlock(listHtmlDesc, pctRowIdx);
   assert.ok(grocRowHtml.includes('spend-month-grid'), 'Budget item with non-zero spend in any of the 3 months must show 3-column grid');
   assert.ok(!grocRowHtml.includes('spend-zero-pill'), 'Budget item with non-zero spend must not show zero-spend pill');
   assert.ok(pctRowHtml.includes('<span class="spend-zero-pill tabular">$0 last 2 months &amp; this month</span>'), 'All-$0 budget item must show compact grey pill');
@@ -1742,8 +1746,8 @@ async function run() {
   const netHtml = elements.budgetListContainer.innerHTML;
   const b1Idx = netHtml.indexOf(`data-budget-id="${mfBudA1.id}"`);
   const b2Idx = netHtml.indexOf(`data-budget-id="${mfBudA2.id}"`);
-  const b1Row = netHtml.slice(b1Idx, netHtml.indexOf('</button>', b1Idx));
-  const b2Row = netHtml.slice(b2Idx, netHtml.indexOf('</button>', b2Idx));
+  const b1Row = sliceBudgetBlock(netHtml, b1Idx);
+  const b2Row = sliceBudgetBlock(netHtml, b2Idx);
   assert.ok(b1Row.includes('-$30.00'), 'Negative net month should display -$30.00');
   assert.ok(b1Row.includes('(-7%)'), 'Negative net month should display (-7%)');
   assert.ok(b1Row.includes('style="width:0%"'), 'Negative net month mini bar must clamp to 0% width');
@@ -2212,7 +2216,15 @@ async function run() {
   await CPL.app.setAccountSort('alpha');
   assert.strictEqual(CPL.state.dataVersion, dvBeforeSort, 'setAccountSort should not unnecessarily bump dataVersion');
 
-  // 8) Welcome meta includes sub-budget count
+  // 8) Welcome meta includes sub-budget count & budget item + button sits under Live balance column
+  CPL.app.switchView('budgets');
+  CPL.budget.renderBudgetList();
+  assert.ok(
+    elements.budgetListContainer.innerHTML.includes('class="budget-row-live-col"') &&
+    elements.budgetListContainer.innerHTML.includes('class="budget-row-live-actions"') &&
+    !elements.budgetListContainer.innerHTML.includes('budget-row-side-actions'),
+    'Budget item + button should sit inside .budget-row-live-col under the live total'
+  );
   CPL.app.switchView('welcome');
   assert.ok(elements.welcomeMeta.textContent.includes('sub-budget'), 'Welcome meta should include sub-budget count');
   console.log('✓ v2.24.0 fixes (Bulk Edit combobox, CSV replace orphan fix, highlight goal scoping, JSON merge reconciliation & perf) passed');

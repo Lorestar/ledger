@@ -1848,6 +1848,7 @@ body.density-compact .budget-sub-header h4 { font-size: 0.78rem; }
   display: flex;
   flex-direction: column;
   gap: 4px;
+  cursor: pointer;
   transition: background-color 0.12s ease;
 }
 body.density-compact .budget-row {
@@ -2708,41 +2709,46 @@ body.density-compact .spend-month-val { font-size: 0.71rem; }
   border-bottom: 1px solid var(--border);
 }
 .budget-item-block:last-child { border-bottom: none; }
-.budget-item-block > .budget-row-wrap {
-  display: flex;
-  align-items: stretch;
-}
-.budget-item-block > .budget-row-wrap > .budget-row {
-  flex: 1;
-  min-width: 0;
+.budget-item-block > .budget-row {
   border-bottom: none;
 }
-.budget-row-side-actions {
+.budget-row-live-col {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 2px;
-  padding-right: 6px;
-  flex-shrink: 0;
 }
-.budget-row-side-btn {
-  border: 1px solid transparent;
-  background: transparent;
+.budget-row-live-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.budget-row-mini-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
   color: var(--text-muted);
-  border-radius: 6px;
-  min-width: 24px;
-  height: 24px;
+  border-radius: 5px;
+  min-width: 20px;
+  height: 18px;
   padding: 0 5px;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
-.budget-row-side-btn:hover {
+.budget-row-mini-btn:hover {
   background: var(--bg);
-  border-color: var(--border);
+  border-color: var(--border-strong);
   color: var(--text);
+}
+body.density-compact .budget-row-mini-btn {
+  min-width: 18px;
+  height: 16px;
+  font-size: 0.68rem;
 }
 .subbudget-summary-pill {
   display: inline-flex;
@@ -2921,7 +2927,7 @@ body.density-compact .subbudget-row-name {
   .budget-view-toggle .seg-btn { min-height: 36px; padding: 0 6px; font-size: 0.76rem; }
   .btn-xs { min-height: 34px; padding: 0 10px; }
   .btn-icon { min-width: 34px; min-height: 34px; padding: 0; font-size: 0.92rem; }
-  .budget-row-side-btn { min-width: 34px; height: 34px; font-size: 0.86rem; }
+  .budget-row-mini-btn { min-width: 24px; height: 22px; font-size: 0.76rem; }
   .more-menu-item { padding: 10px 12px; font-size: 0.85rem; }
   .inline-toggle { min-height: 34px; }
   .filter-chip { min-height: 32px; padding: 3px 10px; }
