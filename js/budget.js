@@ -762,7 +762,6 @@
     const card = $('budgetAccountsCard');
     const toggleBtn = $('toggleBudgetAccountsBtn');
     const sortSel = $('budgetAccountSortSelect');
-    const hint = $('budgetAccountsHint');
     const grid = $('budgetAccountsGrid');
     if (card) card.classList.toggle('is-collapsed', collapsed);
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(!collapsed));
@@ -770,37 +769,53 @@
       sortSel.value = CPL.db.getAccountSortMode();
       sortSel.hidden = collapsed;
     }
-    if (hint) hint.hidden = collapsed;
     if (grid) grid.hidden = collapsed;
     if (collapsed) return;
 
     const s = snap || computeBudgetSnapshot(CPL.state.budgetMonth || currentMonthISO());
     if (!s.accountTotals.length) {
+      grid.classList.remove('has-last-mo');
       grid.innerHTML = '<div class="grid-empty-cell hint-text">Add bank accounts in Settings to allocate budgets by account.</div>';
       return;
     }
-    grid.innerHTML = s.accountTotals
+
+    const viewMode = getBudgetViewMode();
+    const isMinimal = viewMode === 'minimal';
+    const showDetails = viewMode === 'details';
+    grid.classList.toggle('has-last-mo', showDetails);
+
+    const headerHtml = `
+      <div class="budget-account-head" aria-hidden="true">
+        <span>Account</span>
+        <div class="budget-account-cols">
+          ${showDetails ? '<span>Last mo</span>' : ''}
+          <span>Monthly</span>
+          <span>Live</span>
+        </div>
+      </div>
+    `;
+    const rowsHtml = s.accountTotals
       .map((a) => {
         const liveCls = a.liveCents < 0 ? 'expense-txt' : a.liveCents > 0 ? 'income-txt' : 'text-muted';
-        const incPct = formatIncomePct(a.allocCents, s.manualIncomeCents);
+        const incPct = !isMinimal ? formatIncomePct(a.allocCents, s.manualIncomeCents) : '';
         const tintAttr = accountTintStyleAttr(a.accountColor, { includeText: false, includeLeftAccent: true });
         const hasColorCls = tintAttr ? ' has-color' : '';
         return `
           <div class="budget-account-tile${hasColorCls}"${tintAttr}>
             <div class="budget-account-main">
-              <div class="budget-account-tile-top">
-                <span class="budget-account-name" title="${escapeHtml(a.accountName)}">${escapeHtml(a.accountName)}</span>
-                <span class="count-pill tabular">${a.itemCount}</span>
-              </div>
-              <div class="budget-account-sub tabular">
-                ${formatMoneyCents(a.allocCents)}/mo${incPct ? ` (${incPct})` : ''} · Last mo ${formatMoneyCents(a.prevCents)}
-              </div>
+              <span class="budget-account-name" title="${escapeHtml(a.accountName)}">${escapeHtml(a.accountName)}</span>
+              <span class="count-pill tabular" title="${a.itemCount} budget item${a.itemCount === 1 ? '' : 's'}">${a.itemCount}</span>
             </div>
-            <div class="budget-account-live tabular ${liveCls}">${formatMoneyCents(a.liveCents)}</div>
+            <div class="budget-account-cols tabular">
+              ${showDetails ? `<span class="budget-account-prev" title="End of last month">${formatMoneyCents(a.prevCents)}</span>` : ''}
+              <span class="budget-account-alloc" title="Monthly budget allocation">${formatMoneyCents(a.allocCents)}${incPct ? ` <span class="budget-account-pct">${escapeHtml(incPct)}</span>` : ''}</span>
+              <span class="budget-account-live ${liveCls}" title="Target live balance (sum of budgets)">${formatMoneyCents(a.liveCents)}</span>
+            </div>
           </div>
         `;
       })
       .join('');
+    grid.innerHTML = headerHtml + rowsHtml;
   }
 
   function formatSpendHistoryHtml(history, label = '', { compactZero = false, showBar = true, extraClass = '' } = {}) {

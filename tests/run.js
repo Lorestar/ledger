@@ -2726,6 +2726,72 @@ async function run() {
   CPL.db.rebuildIndexes();
   console.log('✓ v2.24.7 Details view deduplication (alloc pill, metrics & Option B goals) passed');
 
+  // 7. v2.24.8 Compact 1-line aligned Account Totals (Option 1: Last mo only in Details)
+  assert.ok(!html.includes('id="budgetAccountsHint"'), 'Removed #budgetAccountsHint should not exist in index.html');
+  assert.ok(!css.includes('.budget-account-sub'), 'Removed .budget-account-sub CSS should not remain');
+  assert.ok(!css.includes('.budget-account-tile-top'), 'Removed .budget-account-tile-top CSS should not remain');
+  assert.ok(css.includes('.budget-account-head') && css.includes('.budget-account-cols'), 'Expected aligned Account Totals header/column CSS');
+
+  const atPrevBudgets = CPL.state.budgets;
+  const atPrevMonth = CPL.state.budgetMonth;
+  const atPrevViewMode = CPL.state.settings.budgetViewMode;
+  const atPrevCollapsed = CPL.state.settings.budgetAccountsCollapsed;
+  const atPrevMonths = CPL.state.months;
+
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.settings.budgetAccountsCollapsed = false;
+  CPL.state.settings.budgetViewMode = 'standard';
+  CPL.state.months = [{ ym: '2026-12', incomeCents: 400000, prevBalancesCents: {} }];
+  const atSub = CPL.db.getSubcategoriesForCat(CPL.state.categories[0].id)[0];
+  const atAcc = CPL.state.accounts[0];
+  CPL.state.budgets = [
+    CPL.db.sanitizeBudget({
+      id: 'bud_at_1',
+      subcategoryId: atSub.id,
+      name: 'Account Totals Item',
+      accountId: atAcc.id,
+      allocType: 'fixed',
+      allocPeriod: 'month',
+      allocCents: 100000,
+      defaultPrevCents: 25000,
+      sortOrder: 0
+    })
+  ];
+  CPL.db.rebuildIndexes();
+  CPL.budget.renderBudgetAccounts();
+  const atStdHtml = elements.budgetAccountsGrid.innerHTML;
+  assert.ok(atStdHtml.includes('budget-account-head') && atStdHtml.includes('<span>Account</span>') && atStdHtml.includes('<span>Monthly</span>') && atStdHtml.includes('<span>Live</span>'), 'Standard Account Totals must render Account, Monthly, and Live column headers');
+  assert.ok(!atStdHtml.includes('Last mo') && !atStdHtml.includes('budget-account-prev'), 'Standard Account Totals must omit Last mo column');
+  assert.strictEqual(elements.budgetAccountsGrid.classList.contains('has-last-mo'), false, 'Standard Account Totals grid must not set has-last-mo');
+  assert.ok(atStdHtml.includes('budget-account-pct') && atStdHtml.includes('25%'), 'Standard Account Totals must show % of income');
+
+  const detailsBtnTarget = {
+    dataset: { budgetView: 'details' },
+    closest: (sel) => (sel === '.seg-btn' ? detailsBtnTarget : null)
+  };
+  for (const fn of elements.budgetViewModeControl.listeners.click || []) await fn({ target: detailsBtnTarget });
+  const atDetHtml = elements.budgetAccountsGrid.innerHTML;
+  assert.strictEqual(elements.budgetAccountsGrid.classList.contains('has-last-mo'), true, 'Details Account Totals grid must set has-last-mo');
+  assert.ok(atDetHtml.includes('<span>Last mo</span>') && atDetHtml.includes('budget-account-prev') && atDetHtml.includes('$250.00'), 'Details Account Totals must show Last mo column');
+
+  const minimalBtnTarget = {
+    dataset: { budgetView: 'minimal' },
+    closest: (sel) => (sel === '.seg-btn' ? minimalBtnTarget : null)
+  };
+  for (const fn of elements.budgetViewModeControl.listeners.click || []) await fn({ target: minimalBtnTarget });
+  const atMinHtml = elements.budgetAccountsGrid.innerHTML;
+  assert.strictEqual(elements.budgetAccountsGrid.classList.contains('has-last-mo'), false, 'Minimal Account Totals grid must clear has-last-mo');
+  assert.ok(!atMinHtml.includes('Last mo') && !atMinHtml.includes('budget-account-prev'), 'Minimal Account Totals must omit Last mo column');
+  assert.ok(!atMinHtml.includes('budget-account-pct'), 'Minimal Account Totals must omit % of income');
+
+  CPL.state.budgets = atPrevBudgets;
+  CPL.state.budgetMonth = atPrevMonth;
+  CPL.state.settings.budgetViewMode = atPrevViewMode;
+  CPL.state.settings.budgetAccountsCollapsed = atPrevCollapsed;
+  CPL.state.months = atPrevMonths;
+  CPL.db.rebuildIndexes();
+  console.log('✓ v2.24.8 Compact 1-line Account Totals (Option 1) passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

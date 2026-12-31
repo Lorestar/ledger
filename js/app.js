@@ -3298,6 +3298,7 @@
       const mode = btn.dataset.budgetView;
       CPL.state.settings.budgetViewMode = mode;
       await CPL.db.saveSetting('budgetViewMode', mode);
+      B.renderBudgetAccounts();
       B.renderBudgetList();
     });
     $('toggleBudgetChartBtn').addEventListener('click', async () => {

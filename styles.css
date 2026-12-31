@@ -2030,10 +2030,10 @@ body.density-compact .budget-live { font-size: 0.85rem; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 10px 14px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 .budget-accounts-card.is-collapsed,
 .budget-chart-card.is-collapsed {
@@ -2051,58 +2051,99 @@ body.density-compact .budget-live { font-size: 0.85rem; }
 .budget-accounts-grid {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
 }
+body.density-compact .budget-accounts-grid { gap: 2px; }
+.budget-account-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 1px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+body.density-compact .budget-account-head { padding: 0 8px 1px; }
 .budget-account-tile {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 7px 11px;
+  padding: 4px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 .budget-account-tile.has-color {
   border-left-width: 3px;
 }
 body.density-compact .budget-account-tile {
-  padding: 5px 10px;
+  padding: 3px 8px;
 }
 .budget-account-main {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
-.budget-account-tile-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
 .budget-account-name {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.budget-account-live {
-  font-size: 0.94rem;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  white-space: nowrap;
+body.density-compact .budget-account-name { font-size: 0.79rem; }
+.budget-account-cols {
+  display: grid;
+  grid-template-columns: 122px 92px;
+  align-items: baseline;
+  gap: 10px;
   flex-shrink: 0;
   text-align: right;
 }
-.budget-account-sub {
-  font-size: 0.72rem;
+.budget-accounts-grid.has-last-mo .budget-account-cols {
+  grid-template-columns: 86px 122px 92px;
+}
+body.density-compact .budget-account-cols {
+  grid-template-columns: 112px 84px;
+  gap: 8px;
+}
+body.density-compact .budget-accounts-grid.has-last-mo .budget-account-cols {
+  grid-template-columns: 78px 112px 84px;
+}
+.budget-account-prev {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.budget-account-alloc {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.budget-account-pct {
+  font-size: 0.68rem;
+  font-weight: 500;
   color: var(--text-muted);
 }
+.budget-account-live {
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+body.density-compact .budget-account-prev { font-size: 0.73rem; }
+body.density-compact .budget-account-alloc { font-size: 0.77rem; }
+body.density-compact .budget-account-live { font-size: 0.82rem; }
 
 /* Budget Breakdown Chart (SVG Donut + Ranked Horizontal Bars) */
 .budget-chart-card {
@@ -3073,6 +3114,14 @@ body.density-compact .budget-list.view-standard .subbudget-row {
   .spend-month-head { font-size: 0.64rem; }
   .spend-month-val { font-size: 0.66rem; gap: 2px; }
   .spend-month-pct { font-size: 0.61rem; }
+  .budget-account-head { padding: 0 8px 1px; }
+  .budget-account-tile { padding: 4px 8px; gap: 6px; }
+  .budget-account-cols { grid-template-columns: 96px 74px; gap: 6px; }
+  .budget-accounts-grid.has-last-mo .budget-account-cols { grid-template-columns: 64px 70px 72px; gap: 5px; }
+  .budget-accounts-grid.has-last-mo .budget-account-pct { display: none; }
+  .budget-account-prev { font-size: 0.71rem; }
+  .budget-account-alloc { font-size: 0.75rem; }
+  .budget-account-live { font-size: 0.8rem; }
   .toast { bottom: calc(var(--mobile-nav-height) + 82px + env(safe-area-inset-bottom, 0px)); }
 
   dialog.modal {
