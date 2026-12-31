@@ -1252,27 +1252,23 @@
         <div class="budget-item-block">
           <div class="budget-row${rowGoalCls}${rowHighlightCls}">
             <div class="budget-row-top">
-              <div class="budget-row-main">
-                <div class="budget-row-title">
-                  <button type="button" class="budget-row-name budget-row-name-btn" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">${escapeHtml(b.itemName)}</button>
-                  ${flagHtml}
-                  ${accountHtml}
-                  ${formatGoalPill(b.goal)}
-                  ${subSummaryHtml}
-                  ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
-                </div>
-                ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
+              <div class="budget-row-title">
+                <button type="button" class="budget-row-name budget-row-name-btn" data-budget-action="edit-item" data-cat-id="${escapeHtml(b.catId)}" data-sub-id="${escapeHtml(b.subId)}" data-budget-id="${escapeHtml(b.id)}">${escapeHtml(b.itemName)}</button>
+                ${flagHtml}
+                ${accountHtml}
+                ${formatGoalPill(b.goal)}
+                ${subSummaryHtml}
+                ${badge ? `<span class="budget-alloc-pill">${escapeHtml(badge)}</span>` : ''}
               </div>
-              <div class="budget-row-figures tabular">
-                <div class="budget-row-alloc-col" title="Monthly budget allocation">
-                  <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
-                  ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
-                </div>
-                <div class="budget-row-live-col">
-                  <div class="budget-live ${liveCls}" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
-                  ${liveActionsHtml}
-                </div>
+              <div class="budget-row-alloc-col tabular" title="Monthly budget allocation">
+                <span class="budget-row-alloc-amt">${formatMoneyCents(b.monthlyAllocCents)}<span class="budget-mo-suffix">/mo</span></span>
+                ${incPct ? `<span class="budget-row-alloc-pct">${escapeHtml(incPct)}</span>` : ''}
               </div>
+              <div class="budget-row-live-col">
+                <div class="budget-live ${liveCls} tabular" title="Live balance">${formatMoneyCents(b.liveCents)}</div>
+                ${liveActionsHtml}
+              </div>
+              ${showDesc && b.description ? `<div class="budget-row-desc">${escapeHtml(b.description)}</div>` : ''}
             </div>
             ${showDetails ? formatGoalDetails(b.goal) : ''}
             ${showDetails ? `

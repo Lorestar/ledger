@@ -1666,11 +1666,25 @@ dialog.modal::backdrop {
 }
 
 .budget-list {
+  --budget-alloc-col: 130px;
+  --budget-live-col: 86px;
+  --budget-col-gap: 10px;
   display: flex;
   flex-direction: column;
   gap: 9px;
 }
-body.density-compact .budget-list { gap: 6px; }
+.budget-list.view-minimal {
+  --budget-alloc-col: 92px;
+}
+body.density-compact .budget-list {
+  --budget-alloc-col: 120px;
+  --budget-live-col: 78px;
+  --budget-col-gap: 8px;
+  gap: 6px;
+}
+body.density-compact .budget-list.view-minimal {
+  --budget-alloc-col: 82px;
+}
 
 /* Subtle column header aligned directly over the right-hand Monthly / Live columns */
 .budget-col-head {
@@ -1869,21 +1883,23 @@ body.density-compact .budget-row {
 
 .budget-row-figures {
   display: grid;
-  grid-template-columns: 94px 86px;
+  grid-template-columns: var(--budget-alloc-col) var(--budget-live-col);
   align-items: baseline;
-  gap: 10px;
+  gap: var(--budget-col-gap);
   flex-shrink: 0;
   text-align: right;
 }
-body.density-compact .budget-row-figures {
-  grid-template-columns: 82px 78px;
-  gap: 8px;
-}
 .budget-row-alloc-col {
+  grid-column: 2;
+  grid-row: 1;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.15;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  line-height: 1.25;
+  padding-top: 1px;
+  white-space: nowrap;
+  text-align: right;
 }
 .budget-row-alloc-amt {
   font-size: 0.83rem;
@@ -1900,12 +1916,14 @@ body.density-compact .budget-row-figures {
   display: none;
 }
 .budget-row-alloc-pct {
-  font-size: 0.67rem;
+  font-size: 0.68rem;
+  font-weight: 500;
   color: var(--text-muted);
   white-space: nowrap;
 }
 body.density-compact .budget-row-name { font-size: 0.83rem; }
 body.density-compact .budget-row-alloc-amt { font-size: 0.81rem; }
+body.density-compact .budget-row-alloc-pct { font-size: 0.65rem; }
 body.density-compact .budget-live { font-size: 0.85rem; }
 
 .budget-account-pill {
@@ -2262,19 +2280,15 @@ body.density-compact .budget-account-live { font-size: 0.82rem; }
 }
 .reset-warning-banner strong { display: block; margin-bottom: 2px; }
 .budget-row-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.budget-row-main {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-width: 0;
-  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--budget-alloc-col) var(--budget-live-col);
+  column-gap: var(--budget-col-gap);
+  row-gap: 0;
+  align-items: start;
 }
 .budget-row-title {
+  grid-column: 1;
+  grid-row: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2327,6 +2341,15 @@ body.density-compact .budget-account-live { font-size: 0.82rem; }
   font-size: 0.77rem;
   color: var(--text-muted);
   line-height: 1.35;
+}
+.budget-row-top > .budget-row-desc {
+  grid-column: 1 / 3;
+  grid-row: 2;
+  min-width: 0;
+  margin-top: 2px;
+}
+body.density-compact .budget-row-top > .budget-row-desc {
+  margin-top: 1px;
 }
 .budget-metrics {
   display: flex;
@@ -2817,10 +2840,13 @@ body.density-compact .spend-month-val { font-size: 0.71rem; }
   border-bottom: none;
 }
 .budget-row-live-col {
+  grid-column: 3;
+  grid-row: 1 / span 2;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
+  text-align: right;
 }
 .budget-row-live-actions {
   position: relative;
@@ -3105,8 +3131,17 @@ body.density-compact .budget-list.view-standard .subbudget-row {
   .filter-chip { min-height: 32px; padding: 3px 10px; }
   .account-filter-pill { min-height: 34px; padding: 4px 12px; }
   .budget-group-info { flex-direction: column; align-items: flex-start; gap: 1px; }
-  .budget-row-figures { grid-template-columns: 78px 74px; gap: 6px; }
-  body.density-compact .budget-row-figures { grid-template-columns: 70px 68px; gap: 6px; }
+  .budget-list { --budget-alloc-col: 108px; --budget-live-col: 74px; --budget-col-gap: 6px; }
+  .budget-list.view-minimal { --budget-alloc-col: 78px; }
+  body.density-compact .budget-list { --budget-alloc-col: 100px; --budget-live-col: 68px; --budget-col-gap: 6px; }
+  body.density-compact .budget-list.view-minimal { --budget-alloc-col: 70px; }
+  .budget-row-alloc-col { gap: 2px; }
+  .budget-row-alloc-amt { font-size: 0.76rem; }
+  .budget-row-alloc-pct { font-size: 0.62rem; }
+  .budget-live { font-size: 0.85rem; }
+  body.density-compact .budget-row-alloc-amt { font-size: 0.73rem; }
+  body.density-compact .budget-row-alloc-pct { font-size: 0.6rem; }
+  body.density-compact .budget-live { font-size: 0.81rem; }
   .budget-spend-history { padding: 3px; }
   .spend-month-grid { gap: 3px; }
   .spend-month-col { padding: 2px 4px; }

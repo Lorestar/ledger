@@ -2792,6 +2792,68 @@ async function run() {
   CPL.db.rebuildIndexes();
   console.log('✓ v2.24.8 Compact 1-line Account Totals (Option 1) passed');
 
+  // 8. v2.24.9 Inline % of income beside /mo & description spanning up to Live column
+  assert.ok(/\.budget-row-top\s*\{[^}]*display:\s*grid/.test(css), '.budget-row-top must use display: grid');
+  assert.ok(/\.budget-row-top\s*>\s*\.budget-row-desc\s*\{[^}]*grid-column:\s*1\s*\/\s*3/.test(css), '.budget-row-top > .budget-row-desc must span grid-column: 1 / 3');
+  assert.ok(/\.budget-row-live-col\s*\{[^}]*grid-column:\s*3[^}]*grid-row:\s*1\s*\/\s*span\s*2/.test(css), '.budget-row-live-col must occupy column 3 across rows 1-2');
+  assert.ok(!/\.budget-row-alloc-col\s*\{[^}]*flex-direction:\s*column/.test(css), '.budget-row-alloc-col must render inline rather than stacked');
+  assert.ok(!css.includes('.budget-row-main'), 'Unused .budget-row-main CSS should be removed');
+
+  const blPrevBudgets = CPL.state.budgets;
+  const blPrevMonth = CPL.state.budgetMonth;
+  const blPrevViewMode = CPL.state.settings.budgetViewMode;
+  const blPrevHideZero = CPL.state.budgetHideZero;
+  const blPrevOnlyHl = CPL.state.budgetOnlyHighlighted;
+  const blPrevMonths = CPL.state.months;
+  const blPrevCollapsedCats = new Set(CPL.state.budgetCollapsedCatIds);
+
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.settings.budgetViewMode = 'descriptions';
+  CPL.state.budgetHideZero = false;
+  CPL.state.budgetOnlyHighlighted = false;
+  CPL.state.budgetCollapsedCatIds.clear();
+  CPL.state.months = [{ ym: '2026-12', incomeCents: 400000, prevBalancesCents: {} }];
+  const blSub = CPL.db.getSubcategoriesForCat(CPL.state.categories[0].id)[0];
+  const blAcc = CPL.state.accounts[0];
+  CPL.state.budgets = [
+    CPL.db.sanitizeBudget({
+      id: 'bud_bl_1',
+      subcategoryId: blSub.id,
+      name: 'Wide Desc Item',
+      description: 'Full width description up to the live balance column',
+      accountId: blAcc.id,
+      allocType: 'fixed',
+      allocPeriod: 'month',
+      allocCents: 100000,
+      defaultPrevCents: 0,
+      sortOrder: 0
+    })
+  ];
+  CPL.db.rebuildIndexes();
+  CPL.budget.renderBudgetList();
+  const blHtml = elements.budgetListContainer.innerHTML;
+  const blItemStart = blHtml.lastIndexOf('<div class="budget-item-block">', blHtml.indexOf('data-budget-id="bud_bl_1"'));
+  const blRow = sliceBudgetBlock(blHtml, blItemStart + 1);
+  assert.ok(!blRow.includes('budget-row-main'), 'Flattened .budget-row-top must not render .budget-row-main');
+  assert.ok(blHtml.includes('<div class="budget-col-head"') && blHtml.includes('<div class="budget-row-figures">'), 'Column header must retain .budget-row-figures');
+  const blTitleIdx = blRow.indexOf('class="budget-row-title"');
+  const blAllocIdx = blRow.indexOf('class="budget-row-alloc-col tabular"');
+  const blMoIdx = blRow.indexOf('/mo');
+  const blPctIdx = blRow.indexOf('class="budget-row-alloc-pct"');
+  const blLiveIdx = blRow.indexOf('class="budget-row-live-col"');
+  const blDescIdx = blRow.indexOf('class="budget-row-desc"');
+  assert.ok(blTitleIdx >= 0 && blAllocIdx > blTitleIdx && blMoIdx > blAllocIdx && blPctIdx > blMoIdx && blLiveIdx > blPctIdx && blDescIdx > blLiveIdx, 'Flattened .budget-row-top must order title, alloc (/mo then %), live-col, then desc');
+
+  CPL.state.budgets = blPrevBudgets;
+  CPL.state.budgetMonth = blPrevMonth;
+  CPL.state.settings.budgetViewMode = blPrevViewMode;
+  CPL.state.budgetHideZero = blPrevHideZero;
+  CPL.state.budgetOnlyHighlighted = blPrevOnlyHl;
+  CPL.state.months = blPrevMonths;
+  CPL.state.budgetCollapsedCatIds = blPrevCollapsedCats;
+  CPL.db.rebuildIndexes();
+  console.log('✓ v2.24.9 Inline % of income & full-width description layout passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 
