@@ -2625,6 +2625,107 @@ async function run() {
   assert.strictEqual(aboutVersionMatch[1].trim(), `v${CPL.config.APP_VERSION}`, '#aboutVersion must match APP_VERSION');
   console.log('✓ Mobile bottom navigation bar & version sync checks passed');
 
+  // 6. v2.24.7 Details view deduplication (formatAllocBadge, balance metrics & Option B goal summary)
+  assert.strictEqual(CPL.budget.formatAllocBadge('fixed', 10000, 0, 'month', 10000), '');
+  assert.strictEqual(CPL.budget.formatAllocBadge('fixed', 2500, 0, 'week', 10871), '$25.00/wk');
+  assert.strictEqual(CPL.budget.formatAllocBadge('fixed', 120000, 0, 'year', 10000), '$1,200.00/yr');
+  assert.strictEqual(CPL.budget.formatAllocBadge('pct_income', 0, 10, 'month', 50000), '10% income');
+  assert.strictEqual(CPL.budget.formatAllocBadge('pct_remainder', 0, 25, 'month', 25000), '25% remainder');
+
+  const dvCat = CPL.state.categories[0];
+  const dvSub = CPL.db.getSubcategoriesForCat(dvCat.id)[0];
+  const dvAcc = CPL.state.accounts[0];
+  const prevBudgets = CPL.state.budgets;
+  const prevMonth = CPL.state.budgetMonth;
+  const prevViewMode = CPL.state.settings.budgetViewMode;
+  const prevHideZero = CPL.state.budgetHideZero;
+  const prevOnlyHl = CPL.state.budgetOnlyHighlighted;
+  const prevMonths = CPL.state.months;
+  const prevCollapsedCats = new Set(CPL.state.budgetCollapsedCatIds);
+
+  CPL.state.budgetMonth = '2026-12';
+  CPL.state.settings.budgetViewMode = 'details';
+  CPL.state.budgetHideZero = false;
+  CPL.state.budgetOnlyHighlighted = false;
+  CPL.state.budgetCollapsedCatIds.clear();
+  CPL.state.months = [{ ym: '2026-12', incomeCents: 500000, prevBalancesCents: {} }];
+  CPL.state.budgets = [
+    CPL.db.sanitizeBudget({
+      id: 'bud_dv_due',
+      subcategoryId: dvSub.id,
+      name: 'Due Unmet',
+      accountId: dvAcc.id,
+      allocType: 'fixed',
+      allocPeriod: 'month',
+      allocCents: 10000,
+      defaultPrevCents: 0,
+      goalDate: '2027-02-01',
+      goalAmountCents: 50000,
+      goalMonthlySpendCents: 0,
+      sortOrder: 0
+    }),
+    CPL.db.sanitizeBudget({
+      id: 'bud_dv_amt',
+      subcategoryId: dvSub.id,
+      name: 'Amount Only',
+      accountId: dvAcc.id,
+      allocType: 'fixed',
+      allocPeriod: 'week',
+      allocCents: 2500,
+      defaultPrevCents: 0,
+      goalDate: '',
+      goalAmountCents: 40000,
+      goalMonthlySpendCents: 2000,
+      sortOrder: 1
+    }),
+    CPL.db.sanitizeBudget({
+      id: 'bud_dv_met',
+      subcategoryId: dvSub.id,
+      name: 'Goal Met',
+      accountId: dvAcc.id,
+      allocType: 'fixed',
+      allocPeriod: 'month',
+      allocCents: 10000,
+      defaultPrevCents: 50000,
+      goalDate: '2027-03-01',
+      goalAmountCents: 40000,
+      goalMonthlySpendCents: 0,
+      sortOrder: 2
+    })
+  ];
+  CPL.db.rebuildIndexes();
+  CPL.budget.renderBudgetList();
+  const dvHtml = elements.budgetListContainer.innerHTML;
+
+  const dvDueRow = sliceBudgetBlock(dvHtml, dvHtml.indexOf('data-budget-id="bud_dv_due"'));
+  assert.ok(!dvDueRow.includes('budget-alloc-pill'), 'Fixed monthly item must omit allocation badge in Details');
+  assert.ok(dvDueRow.includes('Last mo ') && dvDueRow.includes('Start ') && dvDueRow.includes('Txns '), 'Details metrics must show Last mo, Start, and Txns');
+  assert.ok(!dvDueRow.includes('Budget/mo:'), 'Details metrics must omit repeated Budget/mo:');
+  assert.ok(dvDueRow.includes('budget-goal-pill') && dvDueRow.includes('-$200.00'), 'Date+Amount pill must remain with projected diff');
+  assert.ok(dvDueRow.includes('Goal:') && dvDueRow.includes('ETA:') && dvDueRow.includes('Ideal:'), 'Date+Amount details must show Goal, ETA, and Ideal');
+  assert.ok(!dvDueRow.includes('At due date:'), 'Date+Amount details must omit repeated At due date:');
+
+  const dvAmtRow = sliceBudgetBlock(dvHtml, dvHtml.indexOf('data-budget-id="bud_dv_amt"'));
+  assert.ok(dvAmtRow.includes('$25.00/wk') && !dvAmtRow.includes('→'), 'Weekly badge must show rule without converted /mo arrow');
+  assert.ok(dvAmtRow.includes('budget-goal-pill') && dvAmtRow.includes('Goal $400.00'), 'Amount-only pill must keep Goal amount and ETA');
+  assert.ok(dvAmtRow.includes('Target:') && dvAmtRow.includes('of budget') && dvAmtRow.includes('Est. spend:'), 'Amount-only details must show Target of budget and Est. spend');
+  assert.ok(!dvAmtRow.includes('<span>Goal:') && !dvAmtRow.includes('<span>ETA:'), 'Amount-only details must omit repeated Goal and ETA');
+
+  const dvMetRow = sliceBudgetBlock(dvHtml, dvHtml.indexOf('data-budget-id="bud_dv_met"'));
+  assert.ok(dvMetRow.includes('budget-goal-pill') && dvMetRow.includes('Funded'), 'Met goal pill must keep Funded label');
+  assert.ok(dvMetRow.includes('<span>Goal: <strong>$400.00</strong>'), 'Met goal details must show Goal amount');
+  assert.ok(!dvMetRow.includes('Status:') && !dvMetRow.includes('At due date:'), 'Met goal details must omit Status: Funded and At due date:');
+
+  CPL.state.budgets = prevBudgets;
+  CPL.state.budgetMonth = prevMonth;
+  CPL.state.settings.budgetViewMode = prevViewMode;
+  CPL.state.budgetHideZero = prevHideZero;
+  CPL.state.budgetOnlyHighlighted = prevOnlyHl;
+  CPL.state.months = prevMonths;
+  CPL.state.budgetCollapsedCatIds = prevCollapsedCats;
+  CPL.db.rebuildIndexes();
+  console.log('✓ v2.24.7 Details view deduplication (alloc pill, metrics & Option B goals) passed');
+
   console.log('\nAll Clear Path Ledger tests passed!');
 }
 

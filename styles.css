@@ -2290,9 +2290,15 @@ body.density-compact .budget-account-tile {
 .budget-metrics {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 0.76rem;
-  color: var(--text-secondary);
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 0.73rem;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+body.density-compact .budget-metrics {
+  font-size: 0.7rem;
+  gap: 1px 8px;
 }
 .budget-metrics strong { font-weight: 600; color: var(--text); }
 .budget-metrics strong.expense-txt { color: var(--expense); }
@@ -2429,9 +2435,25 @@ body.density-compact .budget-account-tile {
 .budget-goal-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 0.76rem;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 2.5px solid #94a3b8;
+  font-size: 0.73rem;
+  line-height: 1.35;
   color: var(--text-secondary);
+}
+.budget-row.goal-soon .budget-goal-summary { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; }
+.budget-row.goal-next .budget-goal-summary { background: #fff7ed; border-color: #fed7aa; border-left-color: #ea580c; }
+.budget-row.goal-urgent .budget-goal-summary { background: #fef2f2; border-color: #fecaca; border-left-color: #dc2626; }
+.budget-row.goal-met .budget-goal-summary { background: #ecfdf5; border-color: #a7f3d0; border-left-color: #059669; }
+body.density-compact .budget-goal-summary {
+  padding: 1px 6px;
+  font-size: 0.7rem;
+  gap: 1px 8px;
 }
 .budget-goal-summary strong { font-weight: 600; color: var(--text); }
 .budget-goal-summary strong.income-txt { color: var(--income); }

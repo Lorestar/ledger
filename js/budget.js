@@ -554,12 +554,12 @@
     if (allocType === 'pct_remainder') return allocPct ? `${Number(allocPct.toFixed(2))}% remainder` : '';
     if (!allocCentsRaw) return '';
     if (allocPeriod === 'week') {
-      return `${formatMoneyCents(allocCentsRaw)}/wk → ${formatMoneyCents(monthlyCents)}/mo`;
+      return `${formatMoneyCents(allocCentsRaw)}/wk`;
     }
     if (allocPeriod === 'year') {
-      return `${formatMoneyCents(allocCentsRaw)}/yr → ${formatMoneyCents(monthlyCents)}/mo`;
+      return `${formatMoneyCents(allocCentsRaw)}/yr`;
     }
-    return `${formatMoneyCents(allocCentsRaw)}/mo`;
+    return '';
   }
 
   function updateRolloverButtonUI() {
@@ -1130,14 +1130,14 @@
     };
 
     const formatGoalDetails = (g) => {
-      if (!g) return '';
+      if (!g || !g.hasAmount) return '';
       const parts = [];
-      if (g.hasAmount) {
-        const rawMo = g.goalMonthsOfBudget !== null ? ` (${fmtMonths(g.goalMonthsOfBudget)} of budget)` : '';
+      const rawMo = g.goalMonthsOfBudget !== null ? ` (${fmtMonths(g.goalMonthsOfBudget)} of budget)` : '';
+      if (g.isMet) {
         parts.push(`<span>Goal: <strong>${formatMoneyCents(g.goalAmountCents)}</strong>${escapeHtml(rawMo)}</span>`);
-        if (g.isMet) {
-          parts.push('<span>Status: <strong class="income-txt">Funded</strong></span>');
-        } else if (Number.isFinite(g.monthsAway)) {
+      } else if (g.hasDate) {
+        parts.push(`<span>Goal: <strong>${formatMoneyCents(g.goalAmountCents)}</strong>${escapeHtml(rawMo)}</span>`);
+        if (Number.isFinite(g.monthsAway)) {
           const spendNote = g.goalMonthlySpendCents > 0
             ? ` (after ${formatMoneyCents(g.goalMonthlySpendCents)}/mo spend)`
             : '';
@@ -1145,15 +1145,15 @@
         } else {
           parts.push('<span>ETA: <strong class="expense-txt">Spend ≥ budget</strong></span>');
         }
-      }
-      if (g.hasDate && g.hasAmount) {
-        const diffCls = g.diffCents < 0 ? 'expense-txt' : g.diffCents > 0 ? 'income-txt' : '';
-        const moDiffStr = Number.isFinite(g.monthsDiff)
-          ? `${g.monthsDiff >= 0 ? '+' : ''}${Number(g.monthsDiff.toFixed(1))} mo`
-          : 'never';
-        parts.push(`<span>At due date: <strong class="${diffCls}">${formatMoneyCents(g.diffCents, { showSign: true })} (${escapeHtml(moDiffStr)})</strong></span>`);
         if (g.idealMonthlyCents !== null && g.diffCents < 0) {
           parts.push(`<span>Ideal: <strong>${formatMoneyCents(g.idealMonthlyCents)}/mo</strong></span>`);
+        }
+      } else {
+        if (g.goalMonthsOfBudget !== null) {
+          parts.push(`<span>Target: <strong>${escapeHtml(fmtMonths(g.goalMonthsOfBudget))}</strong> of budget</span>`);
+        }
+        if (g.goalMonthlySpendCents > 0) {
+          parts.push(`<span>Est. spend: <strong>${formatMoneyCents(g.goalMonthlySpendCents)}/mo</strong></span>`);
         }
       }
       return parts.length ? `<div class="budget-goal-summary tabular">${parts.join('')}</div>` : '';
@@ -1262,9 +1262,9 @@
             ${showDetails ? formatGoalDetails(b.goal) : ''}
             ${showDetails ? `
               <div class="budget-metrics tabular">
-                <span>Last mo: <strong>${formatMoneyCents(b.prevCents)}</strong></span>
-                <span>Budget/mo: <strong>${formatMoneyCents(b.monthlyAllocCents)}</strong></span>
-                <span>Txns: <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
+                <span>Last mo <strong>${formatMoneyCents(b.prevCents)}</strong></span>
+                <span>Start <strong>${formatMoneyCents(b.availableCents)}</strong></span>
+                <span>Txns <strong class="${b.activityCents < 0 ? 'expense-txt' : b.activityCents > 0 ? 'income-txt' : ''}">${actLabel}</strong></span>
               </div>
             ` : ''}
             ${showDesc ? formatBudgetSpendBlockHtml(b) : ''}
