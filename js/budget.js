@@ -815,7 +815,8 @@
     const cols = history
       .map((h, i) => {
         const isCurrent = i === history.length - 1;
-        const pctTxt = showBar && h.pct !== null ? `(${h.pct}%)` : '';
+        const shortLabel = String(h.label || '').replace(/\s+\d{4}$/, '') || h.label;
+        const pctTxt = showBar && h.pct !== null ? `${h.pct}%` : '';
         const barHtml = showBar
           ? (() => {
               const barPct = h.pct !== null
@@ -831,9 +832,11 @@
           : '';
         const colCls = `spend-month-col${isCurrent ? ' is-current-month' : ''}${showBar && h.overBudget ? ' is-over-budget' : ''}`;
         return `
-          <div class="${colCls}">
-            <div class="spend-month-head">${escapeHtml(h.label)}</div>
-            <div class="spend-month-val"><strong>${formatMoneyCents(h.spentCents)}</strong>${pctTxt ? ` <span class="spend-month-pct">${escapeHtml(pctTxt)}</span>` : ''}</div>
+          <div class="${colCls}" title="${escapeHtml(h.label)}">
+            <div class="spend-month-line">
+              <span class="spend-month-head">${escapeHtml(shortLabel)}</span>
+              <span class="spend-month-val"><strong>${formatMoneyCents(h.spentCents)}</strong>${pctTxt ? `<span class="spend-month-pct">${escapeHtml(pctTxt)}</span>` : ''}</span>
+            </div>
             ${barHtml}
           </div>
         `;
@@ -1161,9 +1164,6 @@
       const sbHlCls = sb.highlighted ? ' is-highlighted' : '';
       const sbFlagHtml = sb.highlighted ? '<span class="highlight-pill">⚑ Flagged</span>' : '';
       const sbGoalHtml = sb.goal ? formatGoalPill(sb.goal) : '';
-      const sbRightSpentHtml = !showDesc
-        ? `<div class="subbudget-row-spent tabular" title="Net spent this month (excl. transfers)">${formatMoneyCents(sb.currentMonthSpentCents)}<span class="subbudget-row-spent-lbl">this mo</span></div>`
-        : '';
       return `
         <div class="subbudget-row-wrap">
           <button type="button" class="subbudget-row${sbGoalCls}${sbHlCls}" data-budget-action="edit-subbudget" data-cat-id="${escapeHtml(sb.catId)}" data-sub-id="${escapeHtml(sb.subId)}" data-budget-id="${escapeHtml(sb.budgetId)}" data-subbudget-id="${escapeHtml(sb.id)}">
@@ -1176,7 +1176,6 @@
               ${showDesc && sb.description ? `<div class="budget-row-desc">${escapeHtml(sb.description)}</div>` : ''}
               ${showDesc ? formatSpendHistoryHtml(sb.spendHistory, '', { compactZero: true, showBar: false }) : ''}
             </div>
-            ${sbRightSpentHtml}
           </button>
         </div>
       `;

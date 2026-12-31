@@ -763,7 +763,10 @@ async function run() {
 
   // 4n. Global account ordering (manual / alpha / amount) & 3-column 2-row spend history bars in Desc + Details
   assert.ok(css.includes('.spend-month-grid'), 'Expected 3-column .spend-month-grid CSS');
+  assert.ok(css.includes('.spend-month-line'), 'Expected single-line .spend-month-line CSS');
   assert.ok(css.includes('.spend-month-bar-fill'), 'Expected mini spend bar CSS');
+  assert.ok(css.includes('.budget-list.view-standard .subbudget-row'), 'Expected compact Standard sub-budget CSS');
+  assert.ok(!css.includes('.subbudget-row-spent'), 'Removed .subbudget-row-spent CSS should not remain');
   assert.ok(!css.includes('.budget-progress'), 'Old .budget-progress CSS should be removed');
 
   // Configure 3 accounts with distinct names & budget allocations so manual, alpha, and amount orders all differ
@@ -895,7 +898,10 @@ async function run() {
   const descHtml = elements.budgetListContainer.innerHTML;
   assert.ok(descHtml.includes('budget-spend-history'), 'Desc mode must show 3-month spend history');
   assert.ok(descHtml.includes('spend-month-grid'), 'Desc mode must use 3-column spend-month-grid');
+  assert.ok(descHtml.includes('spend-month-line'), 'Desc mode must render single-line spend-month-line rows');
   assertOrderInHtml(descHtml, ['Oct 2026', 'Nov 2026', 'Dec 2026'], 'Spend history oldest -> latest in Desc');
+  assert.ok(descHtml.includes('<span class="spend-month-head">Oct</span>'), 'Compact month label should omit trailing year');
+  assert.ok(descHtml.includes('<span class="spend-month-pct">20%</span>'), 'Percent label should omit parentheses');
   assert.ok(descHtml.includes('spend-month-bar-fill ok" style="width:20%"'), 'Oct 20% mini bar missing');
   assert.ok(descHtml.includes('spend-month-bar-fill warn" style="width:90%"'), 'Nov 90% warn mini bar missing');
   assert.ok(descHtml.includes('spend-month-bar-fill over" style="width:100%"'), 'Dec 120% over mini bar missing');
@@ -1751,7 +1757,7 @@ async function run() {
   const b1Row = sliceBudgetBlock(netHtml, b1Idx);
   const b2Row = sliceBudgetBlock(netHtml, b2Idx);
   assert.ok(b1Row.includes('-$30.00'), 'Negative net month should display -$30.00');
-  assert.ok(b1Row.includes('(-7%)'), 'Negative net month should display (-7%)');
+  assert.ok(b1Row.includes('<span class="spend-month-pct">-7%</span>'), 'Negative net month should display -7% without parentheses');
   assert.ok(b1Row.includes('style="width:0%"'), 'Negative net month mini bar must clamp to 0% width');
   assert.ok(b1Row.includes('$350.00'), 'Dec net spent should display $350.00');
   assert.ok(b2Row.includes('spend-zero-pill'), 'Budget item whose net spend is $0 across all 3 months should show zero-spend pill');
@@ -1852,12 +1858,13 @@ async function run() {
   assert.ok(descSbHtml.includes('Annual vehicle rego'), 'Desc view must display sub-budget description');
   assert.ok(descSbHtml.includes('$200.00'), 'Desc view must show sub-budget 3-month net spent');
 
-  // Standard view: shows sub-budget rows with this mo spent & goal date pill; collapse toggle hides them and shows summary pill
+  // Standard view: shows compact 1-line sub-budget rows with goal date pill (no this mo spend); collapse toggle hides them and shows summary pill
   CPL.state.settings.budgetViewMode = 'standard';
   CPL.budget.renderBudgetList(sbSnap);
   const stdSbHtml = elements.budgetListContainer.innerHTML;
   assert.ok(stdSbHtml.includes(`data-subbudget-id="${sbRego.id}"`), 'Standard view must show sub-budgets expanded by default');
-  assert.ok(stdSbHtml.includes('$200.00') && stdSbHtml.includes('this mo'), 'Standard view must show sub-budget this-month net spent');
+  assert.ok(!stdSbHtml.includes('subbudget-row-spent') && !stdSbHtml.includes('this mo'), 'Standard view must omit sub-budget this-month spend block');
+  assert.ok(stdSbHtml.includes('budget-goal-pill'), 'Standard view must keep sub-budget goal date pill');
 
   // Toggle collapse on mfBudA1
   const toggleBtnTarget = {
